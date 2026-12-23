@@ -1,8 +1,10 @@
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { Card, EmptyState, Money, NotBuiltYet, Pill, Stat } from '@/components/ui';
 import { AdminConsole, type InvoiceRow, type JobRunRow, type OverviewRow, type PlanRow } from './console';
 import type { FeatureFlagRow, PlanCatalogueRow } from './plan-builder';
 import { SupportScreen } from '../(staff)/support/support';
+import { AppReleases, type ReleaseRow } from './app-releases';
 import type { TicketRow } from '../(staff)/support/types';
 
 export const dynamic = 'force-dynamic';
@@ -17,7 +19,12 @@ export const dynamic = 'force-dynamic';
 export default async function AdminPage() {
   const supabase = await createClient();
 
-  const [{ data: restaurants }, plans, invoices, jobRuns, catalogue, features, tickets] =
+  const { data: me } = await supabase.auth.getUser();
+  const { data: adminRow } = me.user
+    ? await supabase.from('platform_admins').select('id').eq('auth_user_id', me.user.id).maybeSingle()
+    : { data: null };
+
+  const [{ data: restaurants }, plans, invoices, jobRuns, catalogue, features, tickets, releases] =
     await Promise.all([
     supabase.from('v_platform_overview').select('*').order('onboarded_at', { ascending: false }),
     supabase
@@ -51,6 +58,14 @@ export default async function AdminPage() {
       .select('*')
       .order('created_at', { ascending: false })
       .limit(100),
+    // Every build ever uploaded, newest first: the published one and the
+    // ones it replaced. Unpublishing is how a bad build is withdrawn, so
+    // the history has to stay visible.
+    supabase
+      .from('app_releases')
+      .select('id, platform, version_name, version_code, file_url, file_size_bytes, release_notes, is_published, published_at, created_at')
+      .eq('platform', 'android')
+      .order('version_code', { ascending: false }),
   ]);
 
   const rows = restaurants ?? [];
@@ -63,7 +78,19 @@ export default async function AdminPage() {
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-6">
-      <h1 className="text-lg font-semibold text-ink-900">Platform</h1>
+      <div className="flex items-baseline justify-between gap-3">
+        <h1 className="text-lg font-semibold text-ink-900">Platform</h1>
+        {/* The console has no header of its own, and an administrator needs
+            the same account page as everyone else — not least to change a
+            password nobody else in this system is allowed to change for
+            them. */}
+        <Link
+          href="/account"
+          className="rounded-lg px-2 py-1 text-sm text-ink-500 transition-colors hover:bg-ink-50 hover:text-ink-900"
+        >
+          Your account
+        </Link>
+      </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-4">
         <Stat label="Restaurants" value={rows.length} hint={`${active} active · ${trialing} on trial`} />
@@ -114,7 +141,9 @@ export default async function AdminPage() {
       </Card>
 
       <div className="mt-6">
-        <AdminConsole
+        <AppReleases releases={(releases.data ?? []) as ReleaseRow[]} adminId={adminRow?.id ?? null} />
+
+      <AdminConsole
           overview={rows as OverviewRow[]}
           plans={(plans.data ?? []) as PlanRow[]}
           planCatalogue={(catalogue.data ?? []) as PlanCatalogueRow[]}

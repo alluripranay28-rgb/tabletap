@@ -72,10 +72,18 @@ export default async function StaffLayout({ children }: { children: React.ReactN
           </nav>
 
           <div className="ml-auto flex items-center gap-3">
-            <div className="hidden text-right sm:block">
+            {/* The name was already here and already the only thing in the
+                header about who you are, so it is where someone looks for
+                their own account. A link rather than a menu: there is one
+                thing on that page. */}
+            <Link
+              href="/account"
+              className="hidden rounded-lg px-2 py-1 text-right transition-colors hover:bg-ink-50 sm:block"
+              title="Your account"
+            >
               <div className="text-sm font-medium text-ink-800">{identity.fullName}</div>
               <div className="text-xs capitalize text-ink-500">{identity.role}</div>
-            </div>
+            </Link>
             {showsDuty && (
               <DutyToggle
                 initialOnDuty={identity.isOnDuty}
