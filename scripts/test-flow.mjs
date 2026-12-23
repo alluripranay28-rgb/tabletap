@@ -2410,8 +2410,16 @@ console.log('\nScheduled work');
  */
 await test('a restaurant cannot run the platform’s jobs', async () => {
   await actAs(AUTH.owner);
+  // Refused by the GRANT now, before the body runs: EXECUTE on run_job
+  // belongs to service_role alone. A missing privilege is a stronger
+  // guarantee than a check inside the function, which could only test
+  // something the caller is able to set.
   await expectError(() => db.query(`select run_job('event_retention')`),
-    'only the platform may run jobs', 'not an owner’s to run');
+    'permission denied', 'not an owner’s to run');
+  // And the operator's door refuses them by name rather than by privilege,
+  // because they are allowed to knock on it and not to come in.
+  await expectError(() => db.query(`select run_job_now('event_retention')`),
+    'only the platform may run jobs', 'nor through the door that is open to them');
   // Readable at the privilege layer, empty at the policy layer: a restaurant
   // is refused by RLS rather than by a missing grant, which is how every
   // other table in this schema draws the line.
@@ -2442,12 +2450,12 @@ await test('an unanswered request is reminded, then escalated to a manager', asy
                    where id = $1`, [target.id]);
 
   await actAs(ADMIN_AUTH);
-  const first = await one(`select run_job('service_reminders') as r`);
+  const first = await one(`select run_job_now('service_reminders') as r`);
   assertEq(first.r.outcome, 'ok', 'the sweep ran');
   assert(Number(first.r.reminded) >= 1, 'the waiter was reminded');
 
   // Immediately again: the reminder window has not passed, so nothing more.
-  const again = await one(`select run_job('service_reminders') as r`);
+  const again = await one(`select run_job_now('service_reminders') as r`);
   assertEq(Number(again.r.reminded), 0, 'a second run inside the window sends nothing');
 
   // Now old enough to escalate.
@@ -2455,7 +2463,7 @@ await test('an unanswered request is reminded, then escalated to a manager', asy
   await db.query(`update service_requests set requested_at = now() - interval '10 minutes'
                    where id = $1`, [target.id]);
   await actAs(ADMIN_AUTH);
-  const esc = await one(`select run_job('service_reminders') as r`);
+  const esc = await one(`select run_job_now('service_reminders') as r`);
   assert(Number(esc.r.escalated) >= 1, 'and then escalated');
 
   await actAsService();
@@ -2486,9 +2494,9 @@ await test('trimming the event ledger is safe to repeat', async () => {
   const before = await one(`select count(*)::int as n from realtime_events`);
 
   await actAs(ADMIN_AUTH);
-  const first = await one(`select run_job('event_retention') as r`);
+  const first = await one(`select run_job_now('event_retention') as r`);
   assertEq(Number(first.r.trimmed), 5, 'the old rows went');
-  const second = await one(`select run_job('event_retention') as r`);
+  const second = await one(`select run_job_now('event_retention') as r`);
   assertEq(Number(second.r.trimmed), 0, 'and a second run finds nothing left to do');
 
   await actAsService();
@@ -2513,7 +2521,7 @@ await test('an approval nobody answered expires, and frees its refund', async ()
   await db.query(`update staff set max_refund_paise = null where id = $1`, [STAFF.manager]);
 
   await actAs(ADMIN_AUTH);
-  const r = await one(`select run_job('expired_approvals') as r`);
+  const r = await one(`select run_job_now('expired_approvals') as r`);
   assert(Number(r.r.expired) >= 1, 'it expired');
   assert(Number(r.r.refunds_released) >= 1, 'and the refund holding room was closed');
 
@@ -2532,22 +2540,22 @@ await test('low stock is reported once, not on every sweep', async () => {
     ['22222222-0000-0000-0000-000000000001', BRANCH]);
 
   await actAs(ADMIN_AUTH);
-  const first = await one(`select run_job('low_stock') as r`);
+  const first = await one(`select run_job_now('low_stock') as r`);
   assert(Number(first.r.alerts) >= 1, 'the kitchen and the manager were told');
-  const second = await one(`select run_job('low_stock') as r`);
+  const second = await one(`select run_job_now('low_stock') as r`);
   assertEq(Number(second.r.alerts), 0, 'and not told again on the next sweep');
 
   // Restocked, then short again: two shortages are two alerts.
   await actAsService();
   await db.query(`update ingredients set stock_quantity = 10 where id = $1`, [ing.id]);
   await actAs(ADMIN_AUTH);
-  const cleared = await one(`select run_job('low_stock') as r`);
+  const cleared = await one(`select run_job_now('low_stock') as r`);
   assert(Number(cleared.r.recovered) >= 1, 'the quiet period was lifted when it came back');
 
   await actAsService();
   await db.query(`update ingredients set stock_quantity = 0.25 where id = $1`, [ing.id]);
   await actAs(ADMIN_AUTH);
-  const third = await one(`select run_job('low_stock') as r`);
+  const third = await one(`select run_job_now('low_stock') as r`);
   assert(Number(third.r.alerts) >= 1, 'and the second shortage is its own alert');
 });
 
@@ -2559,7 +2567,7 @@ await test('a trial that runs out becomes a paying subscription', async () => {
                    where restaurant_id = $1`, ['22222222-0000-0000-0000-000000000001']);
 
   await actAs(ADMIN_AUTH);
-  const r = await one(`select run_job('subscription_lifecycle') as r`);
+  const r = await one(`select run_job_now('subscription_lifecycle') as r`);
   assert(Number(r.r.activated) >= 1, 'it activated');
 
   await actAsService();
@@ -2575,9 +2583,9 @@ await test('the next period is billed once, however often the sweep runs', async
                    where restaurant_id = $1`, ['22222222-0000-0000-0000-000000000001']);
 
   await actAs(ADMIN_AUTH);
-  const first = await one(`select run_job('subscription_billing') as r`);
+  const first = await one(`select run_job_now('subscription_billing') as r`);
   assertEq(Number(first.r.invoices_raised), 1, 'one invoice');
-  const second = await one(`select run_job('subscription_billing') as r`);
+  const second = await one(`select run_job_now('subscription_billing') as r`);
   assertEq(Number(second.r.invoices_raised), 0, 'and not a second for the same period');
 
   await actAsService();
@@ -2600,7 +2608,7 @@ await test('an unpaid period goes past due, then suspends, then comes back', asy
                    where restaurant_id = $1`, ['22222222-0000-0000-0000-000000000001']);
 
   await actAs(ADMIN_AUTH);
-  await db.query(`select run_job('subscription_lifecycle')`);
+  await db.query(`select run_job_now('subscription_lifecycle')`);
   await actAsService();
   let sub = await one(`select status, grace_ends_at from subscriptions where restaurant_id = $1`,
     ['22222222-0000-0000-0000-000000000001']);
@@ -2611,7 +2619,7 @@ await test('an unpaid period goes past due, then suspends, then comes back', asy
   await db.query(`update subscriptions set grace_ends_at = now() - interval '1 minute'
                    where restaurant_id = $1`, ['22222222-0000-0000-0000-000000000001']);
   await actAs(ADMIN_AUTH);
-  await db.query(`select run_job('subscription_lifecycle')`);
+  await db.query(`select run_job_now('subscription_lifecycle')`);
   await actAsService();
   sub = await one(`select status, suspended_at from subscriptions where restaurant_id = $1`,
     ['22222222-0000-0000-0000-000000000001']);
@@ -2647,9 +2655,9 @@ await test('a lifetime subscription is never billed or suspended', async () => {
                     current_period_end = now() - interval '30 days'
                    where restaurant_id = $1`, ['22222222-0000-0000-0000-000000000001']);
   await actAs(ADMIN_AUTH);
-  const life = await one(`select run_job('subscription_billing') as r`);
+  const life = await one(`select run_job_now('subscription_billing') as r`);
   assertEq(Number(life.r.invoices_raised), 0, 'nothing to bill');
-  await db.query(`select run_job('subscription_lifecycle')`);
+  await db.query(`select run_job_now('subscription_lifecycle')`);
   await actAsService();
   const sub = await one(`select status from subscriptions where restaurant_id = $1`,
     ['22222222-0000-0000-0000-000000000001']);
@@ -2658,7 +2666,7 @@ await test('a lifetime subscription is never billed or suspended', async () => {
 
 await test('a failing job is recorded rather than thrown at the worker', async () => {
   await actAs(ADMIN_AUTH);
-  const r = await one(`select run_job('no_such_job') as r`);
+  const r = await one(`select run_job_now('no_such_job') as r`);
   assertEq(r.r.outcome, 'failed', 'the worker is told in the result, not by an exception');
   assert(r.r.error.includes('unknown job'), 'with what went wrong');
 
@@ -2669,11 +2677,13 @@ await test('a failing job is recorded rather than thrown at the worker', async (
 });
 
 await test('every job in the schedule is one run_job knows', async () => {
+  // Through run_job_now, the operator's door: run_job itself is the
+  // worker's, granted to service_role alone.
   await actAs(ADMIN_AUTH);
   const jobs = await q(`select job_name, every_seconds from v_job_schedule`);
   assert(jobs.length >= 6, 'the schedule is published for the worker to read');
   for (const j of jobs) {
-    const r = await one(`select run_job($1) as r`, [j.job_name]);
+    const r = await one(`select run_job_now($1) as r`, [j.job_name]);
     assertEq(r.r.outcome, 'ok', `${j.job_name} is a job that exists`);
     assert(Number(j.every_seconds) > 0, 'with an interval');
   }
@@ -3163,8 +3173,19 @@ await test('every RPC a screen calls is executable by the role that calls it', a
     'set_upi_account', 'create_reservation', 'seat_reservation', 'close_reservation',
     'onboard_restaurant', 'change_subscription_plan', 'set_restaurant_suspended',
     'settle_subscription_invoice', 'raise_support_ticket', 'reply_to_ticket',
-    'anonymise_customer', 'run_job',
+    'anonymise_customer',
+    // run_job is deliberately NOT here. No screen calls it — only the
+    // worker does — and 0067 took EXECUTE away from `authenticated` so the
+    // grant itself is what keeps a tenant out. Listing it here asserted the
+    // opposite of what the system now guarantees.
   ];
+
+  // And the one that must NOT be: the worker's door, which no screen opens.
+  const workerOnly = await one(
+    `select has_function_privilege('authenticated', p.oid, 'execute') as granted
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname = 'run_job' limit 1`);
+  assertEq(workerOnly.granted, false, 'run_job is not a signed-in staff member\u2019s to call');
 
   for (const name of staffFunctions) {
     const row = await one(
@@ -4289,6 +4310,209 @@ await test('a status change that is not a settlement queues nothing', async () =
   await db.query(`update invoices set notes = 'touched' where id = $1`, [posInvoice]);
   const after = await one(`select count(*)::int as n from pos_sync_records`);
   assertEq(after.n, before.n, 'reopening and editing are not things to push');
+});
+
+
+// --- integration health (0066) ---------------------------------------------
+
+const HEALTH_REST = '22222222-0000-0000-0000-000000000001';
+
+await test('the health sweep judges a print agent by its heartbeat', async () => {
+  await actAsService();
+  const agent = (await one(`insert into print_agents (restaurant_id, branch_id, name, platform,
+                                api_key_hash, api_key_prefix, status, last_heartbeat_at)
+    values ($1, $2, 'Health test PC', 'windows', digest('k1','sha256'), 'tta_health1',
+            'online', now()) returning id`, [HEALTH_REST, BRANCH])).id;
+  const dead = (await one(`insert into print_agents (restaurant_id, branch_id, name, platform,
+                               api_key_hash, api_key_prefix, status, last_heartbeat_at)
+    values ($1, $2, 'Switched off PC', 'windows', digest('k2','sha256'), 'tta_health2',
+            'online', now() - interval '30 minutes') returning id`, [HEALTH_REST, BRANCH])).id;
+
+  await db.query(`select app.sweep_integration_health()`);
+
+  const live = await one(`select status, detail from v_integration_health
+                           where integration_kind = 'print_agent' and subject_id = $1`, [agent]);
+  assertEq(live.status, 'ok', `a recent heartbeat is healthy: ${live.detail}`);
+
+  // Its own column still says 'online'. The heartbeat says otherwise, and the
+  // heartbeat is the evidence.
+  const gone = await one(`select status, detail from v_integration_health
+                           where integration_kind = 'print_agent' and subject_id = $1`, [dead]);
+  assertEq(gone.status, 'error', 'a PC that has gone quiet is an error');
+  assert(/Last heard from/.test(gone.detail), `and says how long: ${gone.detail}`);
+});
+
+await test('a WhatsApp connection is judged by what got out, not by its status column', async () => {
+  await actAsService();
+  const conn = (await one(`insert into whatsapp_connections (restaurant_id, provider,
+                               connection_status, phone_number_id, display_phone_number)
+    values ($1, 'meta_cloud', 'connected', 'pn-health', '+919000000001') returning id`,
+    [HEALTH_REST])).id;
+  // Connected, with a number, and every recent send failed.
+  for (let i = 0; i < 4; i += 1) {
+    await db.query(`insert into whatsapp_messages (restaurant_id, connection_id, to_phone,
+                        kind, status, queued_at)
+      values ($1, $2, '+919000000002', 'transactional', 'failed', now())`,
+      [HEALTH_REST, conn]);
+  }
+  await db.query(`select app.sweep_integration_health()`);
+
+  const h = await one(`select status, detail from v_integration_health
+                        where integration_kind = 'whatsapp' and subject_id = $1`, [conn]);
+  assertEq(h.status, 'error', `a connection whose sends all fail is not healthy: ${h.detail}`);
+  assert(/4 of the last 4/.test(h.detail), `and counts them: ${h.detail}`);
+});
+
+await test('a token about to expire is a warning before it is a failure', async () => {
+  await actAsService();
+  const conn = (await one(`insert into whatsapp_connections (restaurant_id, provider,
+                               connection_status, phone_number_id, display_phone_number,
+                               token_expires_at)
+    values ($1, 'meta_cloud', 'connected', 'pn-expiring', '+919000000003',
+            now() + interval '3 days') returning id`, [HEALTH_REST])).id;
+  await db.query(`select app.sweep_integration_health()`);
+
+  const h = await one(`select status, detail from v_integration_health
+                        where integration_kind = 'whatsapp' and subject_id = $1`, [conn]);
+  // Degraded, not error: it is still working today, and the point of saying
+  // so now is that somebody can renew it before it stops.
+  assertEq(h.status, 'degraded', `warned early: ${h.detail}`);
+  assert(/expires on/.test(h.detail), `with the date: ${h.detail}`);
+});
+
+await test('a POS queue that is not draining is an error even with no failures', async () => {
+  await actAsService();
+  const pos = (await one(`insert into pos_integrations (restaurant_id, vendor, mode, base_url,
+                              is_enabled, status)
+    values ($1, 'health_pos', 'api_push', 'https://example.invalid', true, 'ok')
+    returning id`, [HEALTH_REST])).id;
+  const inv = await one(`select id from invoices where restaurant_id = $1 limit 1`, [HEALTH_REST]);
+  await db.query(`insert into pos_sync_records (restaurant_id, integration_id, invoice_id,
+                      direction, status, created_at)
+    values ($1, $2, $3, 'push', 'pending', now() - interval '3 hours')`,
+    [HEALTH_REST, pos, inv.id]);
+
+  await db.query(`select app.sweep_integration_health()`);
+  const h = await one(`select status, detail from v_integration_health
+                        where integration_kind = 'pos' and subject_id = $1`, [pos]);
+  // Nothing has failed. Nothing is moving either, and no single column on
+  // pos_integrations records that.
+  assertEq(h.status, 'error', `a stalled queue is a problem: ${h.detail}`);
+  assert(/waiting over an hour/.test(h.detail), `and says so plainly: ${h.detail}`);
+});
+
+await test('a bill nobody can pay is the worst UPI state, and it is reachable', async () => {
+  await actAsService();
+  // A blank or malformed UPI ID is NOT tested, because upi_configs enforces
+  // the format as a CHECK and such a row cannot exist. Checking for it would
+  // be dead code wearing the costume of a safeguard. What can really happen
+  // is both payment methods being switched off.
+  await expectError(() => db.query(
+    `insert into upi_configs (restaurant_id, branch_id, upi_vpa, payee_name, is_current)
+     values ($1, $2, '   ', 'Nobody', false)`, [HEALTH_REST, BRANCH]),
+    'upi_vpa', 'the schema itself refuses a malformed UPI ID');
+
+  const bad = (await one(`insert into upi_configs (restaurant_id, branch_id, upi_vpa,
+                              payee_name, upi_enabled, cash_enabled, is_current)
+    values ($1, $2, 'shop@okaxis', 'Spice Garden', false, false, false)
+    returning id`, [HEALTH_REST, BRANCH])).id;
+  // Only one config may be current per branch, which is right: two current
+  // payees is a question with no answer. So the real one stands down first.
+  const was = await one(`select id from upi_configs where branch_id = $1 and is_current`,
+    [BRANCH]);
+  await db.query(`update upi_configs set is_current = false where id = $1`, [was.id]);
+  await db.query(`update upi_configs set is_current = true where id = $1`, [bad]);
+
+  await db.query(`select app.sweep_integration_health()`);
+  const h = await one(`select status, detail from v_integration_health
+                        where integration_kind = 'upi_config' and subject_id = $1`, [bad]);
+  assertEq(h.status, 'error', 'no way to pay at all is an error');
+  assert(/no bill can be paid/.test(h.detail), `said plainly: ${h.detail}`);
+
+  // UPI off but cash on is a choice, not a fault — worth saying, not alarming.
+  await db.query(`update upi_configs set cash_enabled = true where id = $1`, [bad]);
+  await db.query(`select app.sweep_integration_health()`);
+  const h2 = await one(`select status, detail from v_integration_health
+                         where integration_kind = 'upi_config' and subject_id = $1`, [bad]);
+  assertEq(h2.status, 'degraded', 'cash only is a warning, not a failure');
+
+  // Put the restaurant's real payee back, so later tests see the branch as
+  // it was.
+  await db.query(`update upi_configs set is_current = false where id = $1`, [bad]);
+  await db.query(`update upi_configs set is_current = true where id = $1`, [was.id]);
+});
+
+await test('storage is left unchecked rather than claimed to be fine', async () => {
+  await actAsService();
+  const n = await one(`select count(*)::int as n from integration_health_checks
+                        where integration_kind = 'storage'`);
+  // Proving object storage works needs a round trip. A row saying 'ok' on no
+  // evidence would be worse than no row at all.
+  assertEq(n.n, 0, 'nothing pretends to have checked storage');
+});
+
+await test('the sweep keeps only the latest answer per integration in the view', async () => {
+  await actAsService();
+  const before = await one(`select count(*)::int as n from v_integration_health
+                             where integration_kind = 'print_agent'`);
+  await db.query(`select app.sweep_integration_health()`);
+  const after = await one(`select count(*)::int as n from v_integration_health
+                            where integration_kind = 'print_agent'`);
+  assertEq(after.n, before.n, 'running it twice does not double the answers');
+
+  const history = await one(`select count(*)::int as n from integration_health_checks
+                              where integration_kind = 'print_agent'`);
+  // The history is kept, because "how long has it been broken" is the next
+  // question after "is it broken".
+  assert(history.n > after.n, `the history is still there: ${history.n} rows`);
+});
+
+await test('the job runner knows the health sweep', async () => {
+  await actAsService();
+  const sched = await one(`select every_seconds from v_job_schedule
+                            where job_name = 'integration_health'`);
+  assertEq(sched.every_seconds, 300, 'every five minutes');
+
+  // The worker's own door: run_job, whose gate is the GRANT. actAsService is
+  // the privileged principal here, standing in for service_role.
+  const r = await one(`select run_job('integration_health') as r`);
+  assertEq(r.r.outcome, 'ok', `the worker can run it: ${JSON.stringify(r.r)}`);
+  assert(typeof r.r.affected === 'number', 'and reports how many it judged');
+
+  // The operator's door, which is a different principal and a different
+  // check, reaching the same sweep.
+  await actAs(ADMIN_AUTH);
+  const byHand = await one(`select run_job_now('integration_health') as r`);
+  assertEq(byHand.r.outcome, 'ok', 'and a platform admin can start it by hand');
+
+  // The older sweeps must still work: the CASE was re-emitted to add a branch.
+  const old = await one(`select run_job_now('low_stock') as r`);
+  assertEq(old.r.outcome, 'ok', 'and the sweeps that were already there still run');
+});
+
+await test('a restaurant cannot run jobs or read another restaurant health', async () => {
+  await actAs(AUTH.owner);
+  // Refused by the grant, before the body runs — not by a check inside it
+  // that reads something the caller could have set.
+  await expectError(() => db.query(`select run_job('integration_health')`),
+    'permission denied', 'EXECUTE belongs to service_role alone');
+
+  // The view is security_invoker, so RLS on the table underneath applies.
+  const mine = await db.query(`select distinct restaurant_id from v_integration_health`);
+  assertEq(mine.rows.every((r) => r.restaurant_id === HEALTH_REST), true,
+    'an owner sees only their own');
+});
+
+await test('naming yourself the service role does not make you it', async () => {
+  // The first fix tried reading the caller's role inside run_job. This is
+  // why it is not there: a session that can reach SET ROLE can call itself
+  // anything, so a GUC is not authorisation. The grant is checked by
+  // Postgres before the function body starts and cannot be talked round.
+  await actAs(AUTH.owner);
+  await db.query(`select set_config('role', 'service_role', true)`).catch(() => {});
+  await expectError(() => db.query(`select run_job('low_stock')`),
+    'permission denied', 'still refused after claiming to be service_role');
+  await actAsService();
 });
 
 // --- summary --------------------------------------------------------------

@@ -52,6 +52,15 @@ export type InvoiceRow = {
   status: string;
 };
 
+export type HealthRow = {
+  restaurant_id: string;
+  integration_kind: string;
+  subject_id: string | null;
+  status: string;
+  detail: string | null;
+  checked_at: string;
+};
+
 export type JobRunRow = {
   id: number;
   job_name: string;
@@ -68,6 +77,7 @@ type Props = {
   plans: PlanRow[];
   invoices: InvoiceRow[];
   jobRuns: JobRunRow[];
+  health: HealthRow[];
 };
 
 /**
@@ -83,6 +93,7 @@ export function AdminConsole({
   plans,
   invoices,
   jobRuns,
+  health,
   planCatalogue,
   features,
 }: Props) {
@@ -233,6 +244,39 @@ export function AdminConsole({
                 ) : (
                   <Pill tone="neutral">{run.affected} affected</Pill>
                 )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      {/*
+        Every integration, judged from the evidence the database already
+        holds rather than from a probe. A probe answers "can I reach the
+        vendor this instant"; the owner's question is "are my guests getting
+        their messages", and the queue answers that better than a ping does.
+      */}
+      <Card title="Integrations">
+        {health.length === 0 ? (
+          <p className="text-sm text-ink-500">
+            Nothing to judge yet. The health sweep writes a row per connected integration every
+            five minutes.
+          </p>
+        ) : (
+          <ul className="space-y-1 text-sm">
+            {health.map((h) => (
+              <li
+                key={`${h.integration_kind}:${h.subject_id ?? 'all'}`}
+                className="flex flex-wrap items-baseline gap-2"
+              >
+                <span className="flex-1 font-mono text-xs">{h.integration_kind}</span>
+                <span className="flex-[2] text-xs text-ink-600">{h.detail}</span>
+                <span className="text-xs text-ink-400">{ago(h.checked_at)}</span>
+                <Pill
+                  tone={h.status === 'ok' ? 'success' : h.status === 'degraded' ? 'warn' : 'danger'}
+                >
+                  {h.status}
+                </Pill>
               </li>
             ))}
           </ul>

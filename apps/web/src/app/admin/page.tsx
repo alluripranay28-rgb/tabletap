@@ -1,7 +1,15 @@
+import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { Card, EmptyState, Money, NotBuiltYet, Pill, Stat } from '@/components/ui';
-import { AdminConsole, type InvoiceRow, type JobRunRow, type OverviewRow, type PlanRow } from './console';
+import {
+  AdminConsole,
+  type HealthRow,
+  type InvoiceRow,
+  type JobRunRow,
+  type OverviewRow,
+  type PlanRow,
+} from './console';
 import type { FeatureFlagRow, PlanCatalogueRow } from './plan-builder';
 import { SupportScreen } from '../(staff)/support/support';
 import { AppReleases, type ReleaseRow } from './app-releases';
@@ -13,9 +21,19 @@ export const dynamic = 'force-dynamic';
 /**
  * Super Admin (module 54).
  *
- * v_platform_overview is readable only by a platform_admins row, so a
- * restaurant owner who navigates here sees an empty table rather than a
- * permission error — the boundary is in the database, not in this file.
+ * The comment that stood here claimed the database was the whole boundary —
+ * that a restaurant owner who navigated here would see an empty table. That
+ * was not true, and driving the page proved it: v_platform_overview is
+ * security_invoker over `restaurants`, and a tenant's own RLS policy lets an
+ * owner read their own row. So an owner reached a console headed "Platform"
+ * showing one restaurant, its monthly recurring revenue and its outstanding
+ * invoices — all their own data, no cross-tenant leak, and still a screen
+ * they have no business being on.
+ *
+ * adminRow was already being fetched and used for nothing but two props.
+ * Now it is the gate as well. The database boundary still holds underneath
+ * and is what keeps one tenant out of another's data; this stops the screen
+ * rendering at all for somebody who is not the platform.
  */
 export default async function AdminPage() {
   const supabase = await createClient();
@@ -24,12 +42,14 @@ export default async function AdminPage() {
   const { data: adminRow } = me.user
     ? await supabase.from('platform_admins').select('id').eq('auth_user_id', me.user.id).maybeSingle()
     : { data: null };
+  if (!adminRow) redirect('/');
 
   const [
     { data: restaurants },
     plans,
     invoices,
     jobRuns,
+    health,
     catalogue,
     features,
     tickets,
@@ -53,6 +73,13 @@ export default async function AdminPage() {
       .select('id, job_name, started_at, outcome, affected, error_message')
       .order('started_at', { ascending: false })
       .limit(50),
+    // The latest answer per integration across every tenant. The admin policy
+    // on the table underneath is what makes this one query rather than one
+    // per restaurant.
+    supabase
+      .from('v_integration_health')
+      .select('restaurant_id, integration_kind, subject_id, status, detail, checked_at')
+      .order('status'),
     // Across every restaurant: the admin policy on support_tickets is what
     // makes this one query rather than one per tenant.
     supabase
@@ -170,6 +197,7 @@ export default async function AdminPage() {
           features={(features.data ?? []) as FeatureFlagRow[]}
           invoices={(invoices.data ?? []) as InvoiceRow[]}
           jobRuns={(jobRuns.data ?? []) as JobRunRow[]}
+          health={(health.data ?? []) as HealthRow[]}
         />
       </div>
 
