@@ -98,8 +98,8 @@ export default async function OwnerPage() {
       </div>
 
       <NotBuiltYet
-        what="Menu editing, QR designer, staff and permissions, payment, printer, voice and WhatsApp settings, and full reports"
-        modules="3, 5, 14, 23, 29, 31, 37, 46, 66, 67"
+        what="The QR code designer and the full reporting screens — the figures above are the summary, not the whole of module 66"
+        modules="3, 66"
       />
     </div>
   );

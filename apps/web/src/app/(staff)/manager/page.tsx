@@ -156,8 +156,8 @@ export default async function ManagerPage() {
       </div>
 
       <NotBuiltYet
-        what="Reservations and the floor-plan layout editor"
-        modules="17, 16"
+        what="The drag-and-drop floor-plan editor — tables sit in a grid, not at their stored pos_x/pos_y"
+        modules="16"
         calls={[]}
       />
     </div>

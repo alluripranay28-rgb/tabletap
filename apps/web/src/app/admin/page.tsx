@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
-import { Card, EmptyState, Money, NotBuiltYet, Pill, Stat } from '@/components/ui';
+import { Card, EmptyState, Money, Pill, Stat } from '@/components/ui';
 import {
   AdminConsole,
   type HealthRow,
@@ -206,13 +206,6 @@ export default async function AdminPage() {
           initialTickets={(tickets.data ?? []) as TicketRow[]}
           canRaise={false}
           asPlatform
-        />
-      </div>
-
-      <div className="mt-6">
-        <NotBuiltYet
-          what="Integration monitoring — WhatsApp and printer connection health across every restaurant"
-          modules="61"
         />
       </div>
     </main>

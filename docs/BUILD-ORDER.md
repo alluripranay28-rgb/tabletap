@@ -55,9 +55,10 @@ Five requirements are waiting on the same absent thing, which is why it is one
 phase rather than five.
 
 7. ~~**A worker process.**~~ Done:
-   [0030](../supabase/migrations/0030_jobs.sql) holds six sweeps and
-   [`apps/worker`](../apps/worker/src/index.ts) calls them on the intervals
-   `v_job_schedule` publishes. Reminders and escalation (15), the WhatsApp
+   [0030](../supabase/migrations/0030_jobs.sql) holds six sweeps, [0066](../supabase/migrations/0066_integration_health.sql)
+   adds a seventh, and [`apps/worker`](../apps/worker/src/index.ts) calls
+   them on the intervals `v_job_schedule` publishes — which is why the
+   seventh needed no change to the worker at all. Reminders and escalation (15), the WhatsApp
    sender (33, 34), event retention (7), subscription lifecycle and billing
    (58, 59) and low-stock alerts (50) all run, and expired approvals (47)
    came with them — `decide_approval` could mark one expired when an owner
@@ -65,8 +66,22 @@ phase rather than five.
 
    The decisions stayed in SQL rather than moving into the worker, which is
    what lets the test suite exercise them with no network and no clock. The
-   worker's own share is the HTTP request to Meta and the choice of when to
-   call each sweep.
+   worker's own share is the HTTP request to Meta or the POS and the choice
+   of when to call each sweep.
+
+   **None of it ran until much later, and the suite could not see that.**
+   The worker was first actually started against the live project while
+   module 61 was being built, and two things stopped it dead: `@tabletap/shared`
+   imported its siblings without a file extension, which Next.js resolves
+   through its bundler and Node's ESM resolver does not, so the process died
+   on its first import; and once it started, `run_job` refused every sweep,
+   because it asked `app.is_platform_admin()`, which reads `auth.uid()`, and
+   the worker is the service role and has none. `job_runs` holding zero rows
+   was the only evidence, and nobody had looked. Fixed in
+   [0067](../supabase/migrations/0067_worker_can_run_jobs.sql) by making the
+   GRANT the gate. The lesson is the one this file keeps repeating in other
+   forms: a passing suite says the SQL is right, not that anything is
+   calling it.
 
    **What this did not close:** a restaurant that brings its own WhatsApp
    number (31). Connection tokens are stored encrypted and there is no key
