@@ -17,6 +17,7 @@ import {
 } from '@/lib/rpc';
 import { useRealtimeFeed } from '@/lib/realtime';
 import { ReviewSheet, type ReviewLine } from './review-sheet';
+import type { Suggestion } from './upsell-strip';
 import { OrderTracker, type TrackedOrder } from './order-tracker';
 import { ServiceSheet, type RequestType, type OpenRequest } from './service-sheet';
 import { BillPanel, type BillPreview } from './bill-panel';
@@ -208,6 +209,7 @@ function GuestAppBody({
   const [search, setSearch] = useState('');
 
   const [reviewing, setReviewing] = useState(false);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<PlaceOrderResult | null>(null);
@@ -453,12 +455,23 @@ function GuestAppBody({
 
   const visibleItems = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return items.filter(
-      (i) =>
-        (!vegOnly || i.diet === 'veg' || i.diet === 'vegan' || i.diet === 'jain') &&
-        (!needle || i.name.toLowerCase().includes(needle) || (i.short_description ?? '').toLowerCase().includes(needle)),
-    );
-  }, [items, vegOnly, search]);
+    return items.filter((i) => {
+      if (vegOnly && i.diet !== 'veg' && i.diet !== 'vegan' && i.diet !== 'jain') return false;
+      if (!needle) return true;
+      // Match what the guest can actually see. Searching only the English
+      // name means a guest reading the Telugu menu types what is on their
+      // screen and the list goes empty — the one result that makes a
+      // search box feel broken. The original is still searched, so a name
+      // the restaurant has not translated stays findable either way.
+      const haystack = [
+        i.name,
+        own(i.name, i.name_translations),
+        i.short_description ?? '',
+        own(i.short_description ?? '', i.description_translations),
+      ];
+      return haystack.some((text) => text.toLowerCase().includes(needle));
+    });
+  }, [items, vegOnly, search, own]);
 
   function priceOf(item: Item): number {
     const def = item.menu_item_variants.find((v) => v.is_default);
@@ -487,7 +500,7 @@ function GuestAppBody({
         return [
           {
             itemId: item.id,
-            name: item.name,
+            name: own(item.name, item.name_translations),
             imageUrl: photoFor(item),
             // No variant is sent to the server: place_order resolves the
             // default itself, from the live menu. Naming it here would be a
@@ -499,7 +512,7 @@ function GuestAppBody({
           },
         ];
       }),
-    [cart, items],
+    [cart, items, own],
   );
 
   /** What the sheet says about location, if anything. Silence means fine. */
@@ -687,6 +700,31 @@ function GuestAppBody({
     },
     [client, sessionId, submitting, checkLocation, branch.geofence_enabled, reviewLines, refreshAll, t],
   );
+
+  // Suggestions, fetched when the review sheet opens rather than kept
+  // fresh as the cart changes. A list that reshuffles under a guest's
+  // thumb while they are reading it is worse than a slightly stale one,
+  // and this is read once, on the way to the button.
+  useEffect(() => {
+    if (!reviewing || !client || !sessionId) return;
+    let cancelled = false;
+    void client
+      .rpc('suggest_upsell', {
+        p_session_id: sessionId,
+        p_item_ids: Object.keys(cart),
+        p_limit: 2,
+      })
+      .then(({ data, error }) => {
+        // A failed suggestion is not worth a word to the guest: the order
+        // is the point and it is unaffected.
+        if (!cancelled && !error && Array.isArray(data)) setSuggestions(data as Suggestion[]);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // cart is deliberately absent: see the note above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewing, client, sessionId]);
 
   // Recorded for the restaurant, not for the guest: their choice already
   // applies from localStorage. This is so a waiter walks up speaking the
@@ -1015,6 +1053,9 @@ function GuestAppBody({
 
       {reviewing && (
         <ReviewSheet
+          suggestions={suggestions}
+          inCart={cart}
+          onAddSuggestion={(id) => setCart((c) => ({ ...c, [id]: (c[id] ?? 0) + 1 }))}
           lines={reviewLines}
           totalPaise={cartTotal}
           pricesIncludeTax={branch.prices_include_tax}

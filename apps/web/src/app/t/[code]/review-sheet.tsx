@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useT } from './locale';
+import { UpsellStrip, type Suggestion } from './upsell-strip';
 import { formatPaise } from '@tabletap/shared';
 
 export type ReviewLine = {
@@ -25,6 +26,9 @@ export type ReviewLine = {
  * from this screen. That is the correct direction for the disagreement to go.
  */
 export function ReviewSheet({
+  suggestions,
+  inCart,
+  onAddSuggestion,
   lines,
   totalPaise,
   pricesIncludeTax,
@@ -35,6 +39,9 @@ export function ReviewSheet({
   onClose,
   onPlace,
 }: {
+  suggestions: Suggestion[];
+  inCart: Record<string, number>;
+  onAddSuggestion: (id: string) => void;
   lines: ReviewLine[];
   totalPaise: number;
   pricesIncludeTax: boolean;
@@ -103,6 +110,12 @@ export function ReviewSheet({
             </li>
           ))}
         </ul>
+
+        {/* Between the order and the note, so it is read on the way to the
+            button rather than in place of it. See upsell-strip.tsx. */}
+        <div className="px-5">
+          <UpsellStrip suggestions={suggestions} inCart={inCart} onAdd={onAddSuggestion} />
+        </div>
 
         <div className="px-5 pt-3">
           <label htmlFor="order-instructions" className="text-xs font-medium text-ink-700">{t('kitchenNote')}</label>

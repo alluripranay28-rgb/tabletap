@@ -347,6 +347,27 @@ const STRINGS = {
     te: 'మీరు సుమారు {distance} దూరంలో ఉన్నట్టున్నారు. మెనూ హాయిగా చూడండి — రెస్టారెంట్‌కు వచ్చాక ఆర్డర్ చేయవచ్చు.',
     hi: 'आप लगभग {distance} दूर लग रहे हैं। मेन्यू आराम से देखें — रेस्टोरेंट पहुँचने पर ऑर्डर करना खुल जाएगा।',
   },
+  // The upsell. suggest_upsell (0056) returns these keys, never a sentence.
+  upsellTitle: {
+    en: 'Anything else?',
+    te: 'ఇంకేమైనా కావాలా?',
+    hi: 'और कुछ?',
+  },
+  upsellSkip: { en: 'No thanks', te: 'వద్దు, ధన్యవాదాలు', hi: 'नहीं, धन्यवाद' },
+  upsellPairs: {
+    en: 'Often ordered with this',
+    te: 'దీంతో పాటు తరచూ తీసుకుంటారు',
+    hi: 'अक्सर इसके साथ मँगाया जाता है',
+  },
+  upsellDrink: { en: 'Something to drink', te: 'తాగడానికి ఏదైనా', hi: 'पीने के लिए कुछ' },
+  upsellWithCurry: {
+    en: 'Goes with your curry',
+    te: 'మీ కూరతో బాగుంటుంది',
+    hi: 'आपकी सब्ज़ी के साथ अच्छा लगेगा',
+  },
+  upsellToFinish: { en: 'To finish', te: 'చివరగా', hi: 'अंत में' },
+  upsellPopular: { en: 'Popular here', te: 'ఇక్కడ బాగా ఇష్టపడతారు', hi: 'यहाँ लोकप्रिय' },
+  upsellMightLike: { en: 'You might like', te: 'మీకు నచ్చవచ్చు', hi: 'आपको पसंद आ सकता है' },
   codeNotActive: { en: 'This code is not active', te: 'ఈ కోడ్ పనిచేయడం లేదు', hi: 'यह कोड सक्रिय नहीं है' },
   codeNotActiveBody: {
     en: 'The QR code on this table is not currently in use. Please ask a member of staff.',
