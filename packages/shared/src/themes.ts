@@ -55,6 +55,27 @@
  * So the themes differ mainly in register — what kind of place this is —
  * and each keeps the same structural rules. That is a defensible claim; a
  * promised uplift would not be.
+ *
+ * ON TELLING THEM APART. The first version of these three had classic at
+ * #faf8f5 and cafe at #faf9f7. Those are the same off-white. An owner
+ * switching between them in Settings saw the preview card not move, which
+ * made the choice look broken and, worse, made it meaningless: a register
+ * nobody can perceive is not a register. The page backgrounds are now
+ * separated on purpose — warm ivory, bright warm yellow, cool sage — so
+ * the three are distinguishable at a glance on a phone.
+ *
+ * "Distinguishable" is measured, not eyeballed. Contrast ratio is the wrong
+ * tool for it: it compares luminance, so two colours of different hue and
+ * equal lightness score about 1.0 and look nothing alike. These were
+ * separated on CIELAB dE76 instead, where ~1 is invisible and over 5 reads
+ * as a different colour. The pair that started this — #faf8f5 and #faf9f7 —
+ * measures 0.7, which is why switching between them moved nothing on screen.
+ * The three now sit at 11.1, 8.4 and 6.4 apart.
+ *
+ * Every text pairing was then re-checked against WCAG AA; the worst anywhere
+ * is 4.78. Nothing here trades legibility for distinctiveness, because point
+ * 2 above outranks all of this, and an earlier attempt at these values put
+ * cafe's muted text at 4.40 and had to be darkened.
  */
 
 export type ThemeKey = 'classic' | 'quick' | 'cafe';
@@ -100,8 +121,8 @@ export const THEMES: Record<ThemeKey, Theme> = {
     label: 'Classic dining',
     suits: 'Full-service restaurants, family dining',
     tokens: {
-      bg: '#faf8f5', surface: '#ffffff', text: '#1c1917', muted: '#78716c',
-      border: '#e7e5e4', action: '#9a3412', onAction: '#ffffff', accent: '#c2410c',
+      bg: '#f8edd6', surface: '#ffffff', text: '#1c1917', muted: '#6f6760',
+      border: '#e8dcc4', action: '#9a3412', onAction: '#ffffff', accent: '#c2410c',
       headingFont: SERIF, bodyFont: SANS, radius: 12,
     },
   },
@@ -122,8 +143,8 @@ export const THEMES: Record<ThemeKey, Theme> = {
     label: 'Cafe',
     suits: 'Cafes, bakeries, breakfast places',
     tokens: {
-      bg: '#faf9f7', surface: '#ffffff', text: '#292524', muted: '#79716b',
-      border: '#e7e5e4', action: '#57534e', onAction: '#ffffff', accent: '#84a98c',
+      bg: '#e6eee8', surface: '#ffffff', text: '#232a24', muted: '#5d6a5f',
+      border: '#cfddd3', action: '#4a6350', onAction: '#ffffff', accent: '#84a98c',
       headingFont: ROUNDED, bodyFont: ROUNDED, radius: 18,
     },
   },
