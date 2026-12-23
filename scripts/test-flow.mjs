@@ -5017,6 +5017,117 @@ await test('who may see reports is a permission, not a quirk of the data', async
   assert(seen.n >= 0, `the function itself does not raise for them: ${seen.n}`);
 });
 
+
+// --- the floor plan editor (0073) ------------------------------------------
+
+console.log('\nFloor plan');
+
+await test('a layout is saved as one action, or not at all', async () => {
+  await actAsService();
+  const tables = (await db.query(`select id, label from restaurant_tables
+                                   where branch_id = $1 order by label limit 4`, [BRANCH])).rows;
+  assert(tables.length >= 3, `there are tables to place: ${tables.length}`);
+
+  await actAs(AUTH.manager);
+  const ok = await one(`select save_floor_layout($1, $2::jsonb) as r`, [BRANCH,
+    JSON.stringify(tables.map((t, n) => ({ id: t.id, x: 100 + n * 120, y: 250, shape: 'round' })))]);
+  assertEq(ok.r.saved, tables.length, 'every table in the payload was placed');
+
+  await actAsService();
+  const placed = await db.query(`select label, pos_x, pos_y, shape from restaurant_tables
+                                  where id = any($1) order by pos_x`,
+    [tables.map((t) => t.id)]);
+  assertEq(Number(placed.rows[0].pos_x), 100, 'at the coordinates given');
+  assertEq(Number(placed.rows[0].pos_y), 250, 'on both axes');
+  assertEq(placed.rows[0].shape, 'round', 'and the shape came with it');
+});
+
+await test('one table outside the floor rolls the whole layout back', async () => {
+  await actAsService();
+  const tables = (await db.query(`select id from restaurant_tables
+                                   where branch_id = $1 order by label limit 3`, [BRANCH])).rows;
+  const before = await db.query(`select id, pos_x, pos_y from restaurant_tables
+                                  where id = any($1) order by id`, [tables.map((t) => t.id)]);
+
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select save_floor_layout($1, $2::jsonb)`, [BRANCH,
+    JSON.stringify([
+      { id: tables[0].id, x: 400, y: 400, shape: 'square' },
+      { id: tables[1].id, x: 450, y: 400, shape: 'square' },
+      // Past the right-hand wall. Clamping this would pile it on the edge
+      // and leave the manager to work out why.
+      { id: tables[2].id, x: 1600, y: 400, shape: 'square' },
+    ])]), 'outside the floor', 'the bad coordinate is named');
+
+  await actAsService();
+  const after = await db.query(`select id, pos_x, pos_y from restaurant_tables
+                                 where id = any($1) order by id`, [tables.map((t) => t.id)]);
+  // Six tables moved and nine not is worse than no save at all, so the
+  // function is one statement's worth of atomic and the first two moves go
+  // back with the third.
+  for (let i = 0; i < after.rows.length; i++) {
+    assertEq(Number(after.rows[i].pos_x), Number(before.rows[i].pos_x),
+      'nothing moved, including the tables that were fine');
+  }
+});
+
+await test('a table from another branch is refused, not skipped', async () => {
+  await actAsService();
+  const mine = await one(`select id from restaurant_tables where branch_id = $1 limit 1`, [BRANCH]);
+  const other = await one(`select id from restaurant_tables where branch_id <> $1
+                            and restaurant_id = '22222222-0000-0000-0000-000000000001' limit 1`,
+    [BRANCH]);
+  if (!other) return; // a single-branch fixture has nothing to test here
+
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select save_floor_layout($1, $2::jsonb)`, [BRANCH,
+    JSON.stringify([
+      { id: mine.id, x: 100, y: 100, shape: 'square' },
+      { id: other.id, x: 200, y: 100, shape: 'square' },
+    ])]), 'not on this branch',
+    'a row the editor thought it saved must never be dropped in silence');
+});
+
+await test('clearing the plan returns the floor to its grid', async () => {
+  await actAs(AUTH.manager);
+  await db.query(`select save_floor_layout($1, $2::jsonb)`, [BRANCH,
+    JSON.stringify([{ id: (await one(`select id from restaurant_tables where branch_id = $1 limit 1`,
+      [BRANCH])).id, x: 500, y: 500, shape: 'booth' }])]);
+
+  const cleared = await one(`select clear_floor_layout($1) as r`, [BRANCH]);
+  assert(cleared.r.cleared > 0, `positions were cleared: ${cleared.r.cleared}`);
+
+  await actAsService();
+  const left = await one(`select count(*)::int as n from restaurant_tables
+                           where branch_id = $1 and (pos_x is not null or pos_y is not null)`,
+    [BRANCH]);
+  assertEq(left.n, 0, 'nothing is positioned any more');
+  // Undo the plan, not delete the tables.
+  const still = await one(`select count(*)::int as n from restaurant_tables where branch_id = $1`,
+    [BRANCH]);
+  assert(still.n > 0, 'and every table is still there');
+});
+
+await test('a waiter cannot rearrange the floor', async () => {
+  await actAsService();
+  const t = await one(`select id from restaurant_tables where branch_id = $1 limit 1`, [BRANCH]);
+  await actAs(AUTH.waiter1);
+  await expectError(() => db.query(`select save_floor_layout($1, $2::jsonb)`,
+    [BRANCH, JSON.stringify([{ id: t.id, x: 10, y: 10, shape: 'square' }])]),
+    'not allowed', 'table.manage is not a waiter right');
+  await expectError(() => db.query(`select clear_floor_layout($1)`, [BRANCH]),
+    'not allowed', 'nor is wiping the plan');
+});
+
+await test('a rival restaurant cannot lay out this one\u2019s floor', async () => {
+  await actAsService();
+  const t = await one(`select id from restaurant_tables where branch_id = $1 limit 1`, [BRANCH]);
+  await actAs(RIVAL_AUTH);
+  await expectError(() => db.query(`select save_floor_layout($1, $2::jsonb)`,
+    [BRANCH, JSON.stringify([{ id: t.id, x: 10, y: 10, shape: 'square' }])]),
+    'no such branch', 'the branch is not theirs to name');
+});
+
 // --- summary --------------------------------------------------------------
 await db.exec('reset role');
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);

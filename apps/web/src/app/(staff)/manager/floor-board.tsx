@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
@@ -33,10 +34,15 @@ const STATE_STYLE: Record<string, TableStyle> = {
 /**
  * The floor, live.
  *
- * Tables are laid out in a grid by zone rather than at their stored pos_x /
- * pos_y. The coordinates exist and a drag-and-drop plan editor can use them,
- * but a plan drawn to scale is only readable once someone has drawn it, and
- * until then a grid a manager can scan beats an accurate scatter of boxes.
+ * Two views. The grid groups tables by zone and shows each one's money,
+ * minutes and waiter; the plan draws them where they stand in the room, as
+ * laid out in the editor (module 16, 0073).
+ *
+ * The grid is the default and the plan appears only once somebody has drawn
+ * one, because an accurate scatter of boxes is worse than a scannable grid
+ * until it is actually accurate. On the plan a table is a tile and not a
+ * card: a map's job is to say where, and the detail belongs in the panel
+ * that opens when you tap one — which is the same panel the grid opens.
  *
  * Everything that changes a table goes through an RPC and then a refetch of
  * the whole floor. Merging alone touches two tables, a session group and both
@@ -136,17 +142,29 @@ export function FloorBoard({
   }
 
   const open = tables.find((t) => t.table_id === openTableId) ?? null;
+  const [view, setView] = useState<'grid' | 'plan'>('plan');
 
   const seated = tables.filter((t) => t.session_id).length;
   const onTables = tables.reduce((sum, t) => sum + Number(t.running_total_paise ?? 0), 0);
   const needCleaning = tables.filter((t) => t.cleaning_task_id).length;
   const zones = [...new Set(tables.map((t) => t.zone ?? 'Floor'))];
+  // A plan exists when somebody has placed tables. Derived from the rows
+  // rather than kept as a flag on the branch, so clearing the plan in the
+  // editor is enough to bring the grid back.
+  const hasPlan = tables.some((t) => t.pos_x !== null && t.pos_y !== null);
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-lg font-semibold text-ink-900">Floor</h1>
-        <ConnectionBadge state={state} />
+        <div className="flex items-center gap-3">
+          {can.transfer && (
+            <Link href="/manager/layout" className="text-sm text-ink-600 underline">
+              {hasPlan ? 'Edit plan' : 'Draw the plan'}
+            </Link>
+          )}
+          <ConnectionBadge state={state} />
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-4">
@@ -160,7 +178,77 @@ export function FloorBoard({
         />
       </div>
 
-      {zones.map((zone) => (
+      {hasPlan && (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className={`rounded-lg border px-3 py-1.5 text-sm ${
+              view === 'plan' ? 'border-ink-900 bg-ink-900 text-white' : 'border-ink-300'}`}
+            onClick={() => setView('plan')}
+          >
+            Plan
+          </button>
+          <button
+            type="button"
+            className={`rounded-lg border px-3 py-1.5 text-sm ${
+              view === 'grid' ? 'border-ink-900 bg-ink-900 text-white' : 'border-ink-300'}`}
+            onClick={() => setView('grid')}
+          >
+            Grid
+          </button>
+        </div>
+      )}
+
+      {hasPlan && view === 'plan' && (
+        <div className="relative aspect-square w-full overflow-hidden rounded-xl border border-ink-200 bg-ink-50">
+          {tables.filter((t) => t.pos_x !== null && t.pos_y !== null).map((t) => {
+            const style = STATE_STYLE[t.state] ?? UNKNOWN_STATE;
+            return (
+              <button
+                key={t.table_id}
+                type="button"
+                aria-label={`Table ${t.label}, ${style.label}`}
+                onClick={() => { setError(null); setOpenTableId(t.table_id); }}
+                // One radius, chosen. Writing rounded-md and then adding
+                // rounded-full for circles leaves both on the element, and
+                // which wins is decided by the order Tailwind happens to
+                // emit the two utilities in — not by the order they are
+                // written here.
+                className={`absolute flex flex-col items-center justify-center
+                  text-[10px] font-semibold leading-tight ring-1 ${style.bg} ${style.ring}
+                  ${t.shape === 'round' ? 'rounded-full' : t.shape === 'booth' ? 'rounded-t-2xl' : 'rounded-md'}`}
+                style={{
+                  left: `${(Number(t.pos_x) / 1000) * 100}%`,
+                  top: `${(Number(t.pos_y) / 1000) * 100}%`,
+                  width: t.shape === 'rect' || t.shape === 'bar' ? '13%' : '9%',
+                  height: '9%',
+                  transform: 'translate(-50%, -50%)',
+                }}
+              >
+                <span className="text-ink-900">{t.label}</span>
+                {t.session_id ? (
+                  <span className="font-normal text-ink-700">
+                    {formatPaise(t.running_total_paise)}
+                  </span>
+                ) : (
+                  <span className="font-normal text-ink-500">{style.label}</span>
+                )}
+              </button>
+            );
+          })}
+          {/* A table placed in the editor but since deactivated, or added
+              after the plan was drawn, has no position — it would be
+              invisible here, so it is named rather than lost. */}
+          {tables.some((t) => t.pos_x === null || t.pos_y === null) && (
+            <p className="absolute bottom-2 left-2 right-2 rounded bg-amber-50/90 px-2 py-1 text-[11px] text-amber-900">
+              {tables.filter((t) => t.pos_x === null || t.pos_y === null).map((t) => t.label).join(', ')}
+              {' '}not on the plan yet — place them in the editor.
+            </p>
+          )}
+        </div>
+      )}
+
+      {(!hasPlan || view === 'grid') && zones.map((zone) => (
         <section key={zone}>
           {zones.length > 1 && (
             <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-500">{zone}</h2>

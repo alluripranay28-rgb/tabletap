@@ -7,6 +7,11 @@ export type FloorRow = {
   seats: number;
   state: string;
   ordering_disabled: boolean;
+  // Floor plan geometry (module 16). Null until somebody has laid the room
+  // out in the editor, which is what makes the board fall back to its grid.
+  pos_x: number | null;
+  pos_y: number | null;
+  shape: string;
   session_id: string | null;
   session_status: string | null;
   session_group_id: string | null;

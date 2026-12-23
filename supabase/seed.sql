@@ -121,8 +121,12 @@ select
   n::text,
   case when n <= 4 then 'AC Hall' else 'Garden' end,
   case when n % 3 = 0 then 6 else 4 end,
-  ((n - 1) % 4) * 120 + 40,
-  ((n - 1) / 4) * 120 + 40,
+  -- The floor plan space is 0..1000 on both axes (see 0073): abstract
+  -- units, not pixels, so the plan reads the same on a phone and a monitor.
+  -- These were 40..400, which predated the space being defined at all and
+  -- put all eight tables in its top-left eighth.
+  ((n - 1) % 4) * 180 + 180,
+  case when n <= 4 then 280 else 680 end,
   (case when n <= 4 then '44444444-0000-0000-0000-000000000005'
         else '44444444-0000-0000-0000-000000000006' end)::uuid,
   n * 10
