@@ -13,7 +13,7 @@ because its tables exist.
 | **Not started** | Nothing beyond what other modules needed. |
 
 Modules 1 and 71 are the overview and the architecture, so 69 are functional
-requirements. Of those: **55 working, 3 server done, 9 schema only, 2 not
+requirements. Of those: **56 working, 3 server done, 8 schema only, 2 not
 started** — modules 1 and 71 are the overview and the architecture, so they
 carry no status. The two not started are the staff PWA and the Android
 wrapper, which are packaging rather than code this repository can finish. Where a row qualifies its status in brackets, the bracket is the
@@ -26,7 +26,7 @@ honest part.
 | # | Requirement | Status | Where |
 | --- | --- | --- | --- |
 | 2 | Customer QR-Based Self-Ordering | **Working** | `open_table_session()` in [0024](../supabase/migrations/0024_rpc_operations.sql), [`/api/session`](../apps/web/src/app/api/session/route.ts), [`/t/[code]`](../apps/web/src/app/t/[code]/page.tsx). No download, no registration, no OTP. 4 tests. |
-| 3 | Customised Restaurant QR Codes | Schema only | `qr_templates` (5 seeded), `table_qr_codes` with a permanent `public_code`, `qr_scan_events` for analytics, in [0006](../supabase/migrations/0006_tables_sessions.sql). The designer and the PNG/PDF renderer are not written. |
+| 3 | Customised Restaurant QR Codes | **Working** | [0068](../supabase/migrations/0068_qr_designer.sql) over the 0006 tables, with the designer at [`/settings`](../apps/web/src/app/%28staff%29/settings/qr-designer.tsx). Five templates render from one SVG generator ([`qr-poster.ts`](../apps/web/src/lib/qr-poster.ts)) that also produces the 3× PNG and the A4 print sheet, so the preview is the artefact rather than a picture of it. `public_code` never changes: restyling is presentation only, and issuing a new code is a separate act that demands a reason because it stops every sticker already on a table from working. The `design` column is a snapshot of the branding at generation time, so a replacement sticker matches the thirty around it rather than the brand that changed in May. A bulk restyle skips codes already printed by default. Error correction H, because the house emblem in the middle covers modules. 13 tests. |
 | 4 | Location-Based Order Security | **Working** | `app.distance_metres()` haversine, checked in `place_order()`; configured on [`/settings`](../apps/web/src/app/%28staff%29/settings/screen.tsx). The screen states the limit rather than implying the check is airtight — a phone can report any position, so this stops the accidental order from the car park, not fraud. |
 | 5 | Digital Menu Management | **Working** | Full editor at [`/menu`](../apps/web/src/app/%28staff%29/menu/editor.tsx) — categories, items, sizes, prices, prep times, sold-out with a reason, pausing a whole category. Writes are plain table writes, not RPCs: the 0020 policies already gate them on `menu.manage`, and an RPC would restate the policy in a second place. |
 | 6 | Shopping Cart and Order Management | **Working** | `place_order()` in [0022](../supabase/migrations/0022_rpc_ordering.sql) — server-side pricing, idempotency, availability, station routing — called from [`review-sheet.tsx`](../apps/web/src/app/t/%5Bcode%5D/review-sheet.tsx) via the cart. 8 tests, including that a retry after a rejection places the order once and a third tap collapses. |

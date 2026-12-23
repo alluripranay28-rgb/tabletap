@@ -4515,6 +4515,256 @@ await test('naming yourself the service role does not make you it', async () => 
   await actAsService();
 });
 
+
+await test('two checks at the same instant resolve to the later one', async () => {
+  await actAsService();
+  const subject = '22222222-0000-0000-0000-000000000001';
+  await db.query(`delete from integration_health_checks where subject_id = $1`, [subject]);
+  // The same checked_at on both, which is what made this ambiguous: without a
+  // tiebreaker the view could return either, and one run in three returned
+  // the older verdict.
+  await db.query(`insert into integration_health_checks
+                    (restaurant_id, branch_id, integration_kind, subject_id, status, detail, checked_at)
+                  values ($1, null, 'pos', $1, 'error', 'older', '2026-01-01T00:00:00Z'),
+                         ($1, null, 'pos', $1, 'ok', 'newer', '2026-01-01T00:00:00Z')`,
+    [subject]);
+  const row = await one(`select status, detail from v_integration_health
+                          where integration_kind = 'pos' and subject_id = $1`, [subject]);
+  assertEq(row.detail, 'newer', 'the row written last is the one shown');
+  assertEq(row.status, 'ok', 'so a fixed integration does not keep reporting broken');
+  await db.query(`delete from integration_health_checks where subject_id = $1`, [subject]);
+});
+
+// --- the QR designer (0068) ------------------------------------------------
+
+let qrOne, qrCodeBefore;
+
+await test('a table added later gets a code, and the code is readable aloud', async () => {
+  await actAsService();
+  // The seed gives every table it lays out a code, which is the steady state.
+  // The case this function exists for is the table added in March: nobody
+  // notices it has no sticker until a guest sits at it.
+  await db.query(`insert into restaurant_tables (restaurant_id, branch_id, label, zone, seats, sort_order)
+                  values ($1, $2, '11', 'Garden', 2, 110)`,
+    ['22222222-0000-0000-0000-000000000001', BRANCH]);
+  const before = (await db.query(`select id from table_qr_codes where branch_id = $1`,
+    [BRANCH])).rows.map((x) => x.id);
+
+  await actAs(AUTH.owner);
+  const r = await one(`select ensure_table_qr_codes($1) as r`, [BRANCH]);
+  assertEq(r.r.created, 1, 'exactly the new table, not a second code for the other ten');
+
+  await actAsService();
+  const missing = await one(`select count(*)::int as n from restaurant_tables t
+                              where t.branch_id = $1
+                                and not exists (select 1 from table_qr_codes q
+                                                 where q.table_id = t.id and q.is_active)`,
+    [BRANCH]);
+  assertEq(missing.n, 0, 'no table is left without one');
+
+  // The fixture seeds tables 9 and 10 by hand, so what this call generated is
+  // the rest — compared against the ids that existed a moment ago rather than
+  // assumed, because a seeded code is not evidence about the generator.
+  const made = await db.query(`select public_code from table_qr_codes
+                                where branch_id = $1 and is_active and not (id = any($2))`,
+    [BRANCH, before]);
+  assertEq(made.rows.length, r.r.created, 'it created what it said it did');
+  assert(made.rows.length > 0, `there were tables needing one: ${JSON.stringify(r.r)}`);
+  for (const c of made.rows) {
+    assertEq(/^[A-Za-z0-9_-]{8,32}$/.test(c.public_code), true, `${c.public_code} is URL-safe`);
+    // Somebody reads these over a phone when a sticker is damaged and types
+    // them when a camera will not focus, so the ambiguous glyphs are out.
+    assertEq(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{10}$/.test(c.public_code), true,
+      `${c.public_code} avoids O, 0, I, 1 and l`);
+  }
+});
+
+await test('running it again creates nothing', async () => {
+  await actAs(AUTH.owner);
+  const r = await one(`select ensure_table_qr_codes($1) as r`, [BRANCH]);
+  assertEq(r.r.created, 0, 'a second run is a no-op, so a stuck worker cannot duplicate stickers');
+});
+
+await test('restyling marks a code as needing reprinting', async () => {
+  await actAsService();
+  qrOne = (await one(`select id, public_code from v_table_qr_codes
+                       where branch_id = $1 limit 1`, [BRANCH]));
+  qrCodeBefore = qrOne.public_code;
+  await db.query(`update table_qr_codes set printed_at = now() where id = $1`, [qrOne.id]);
+
+  await actAs(AUTH.owner);
+  const r = await one(`select set_qr_design($1, 'sticker_branded', 'Scan to order') as r`,
+    [qrOne.id]);
+  assertEq(r.r.needs_reprint, true, 'the design changed, so the sticker is out of date');
+
+  await actAsService();
+  const after = await one(`select template_key, custom_caption, printed_at, public_code
+                             from table_qr_codes where id = $1`, [qrOne.id]);
+  assertEq(after.template_key, 'sticker_branded', 'the template changed');
+  assertEq(after.custom_caption, 'Scan to order', 'and the caption');
+  assertEq(after.printed_at, null, 'and it no longer counts as printed');
+  // The whole point of the module.
+  assertEq(after.public_code, qrCodeBefore, 'but the code itself did not change');
+});
+
+await test('changing only the caption does not invalidate a printed sticker', async () => {
+  await actAsService();
+  await db.query(`update table_qr_codes set printed_at = now() where id = $1`, [qrOne.id]);
+  await actAs(AUTH.owner);
+  const r = await one(`select set_qr_design($1, null, 'Table service available') as r`, [qrOne.id]);
+  assertEq(r.r.needs_reprint, false, 'a caption is not a redesign');
+  await actAsService();
+  const after = await one(`select printed_at from table_qr_codes where id = $1`, [qrOne.id]);
+  assert(after.printed_at, 'so the sticker on the table is still the current one');
+});
+
+await test('the design is merged, so one colour does not drop the logo', async () => {
+  await actAsService();
+  await db.query(`update table_qr_codes
+                     set design = '{"primary":"#18221f","logo_url":"https://x.test/l.png"}'::jsonb
+                   where id = $1`, [qrOne.id]);
+  await actAs(AUTH.owner);
+  await db.query(`select set_qr_design($1, null, null, '{"primary":"#ec5a45"}'::jsonb)`, [qrOne.id]);
+
+  await actAsService();
+  const d = await one(`select design from table_qr_codes where id = $1`, [qrOne.id]);
+  assertEq(d.design.primary, '#ec5a45', 'the colour changed');
+  assertEq(d.design.logo_url, 'https://x.test/l.png', 'and the logo survived');
+});
+
+await test('a bulk restyle leaves printed stickers alone by default', async () => {
+  await actAsService();
+  const all = await db.query(`select id, template_key from table_qr_codes
+                               where branch_id = $1 and is_active order by id`, [BRANCH]);
+  assert(all.rows.length >= 3, `there are codes to work with: ${all.rows.length}`);
+  // Half of them are on tables already. Ordered, because an unordered slice
+  // makes which rows these are depend on the planner.
+  const printed = all.rows.slice(0, 2).map((r) => r.id);
+  const templatesBefore = new Map(all.rows.map((r) => [r.id, r.template_key]));
+  await db.query(`update table_qr_codes set printed_at = now() where id = any($1)`, [printed]);
+  await db.query(`update table_qr_codes set printed_at = null
+                   where branch_id = $1 and not (id = any($2))`, [BRANCH, printed]);
+
+  await actAs(AUTH.owner);
+  const r = await one(`select apply_qr_design($1, 'standee_a5') as r`, [BRANCH]);
+  assertEq(r.r.only_unprinted, true, 'the safe default');
+  assertEq(r.r.restyled, all.rows.length - printed.length, 'only the ones not yet on a table');
+
+  await actAsService();
+  const untouched = await db.query(`select id, template_key, printed_at from table_qr_codes
+                                     where id = any($1)`, [printed]);
+  for (const row of untouched.rows) {
+    // Restyling a printed row would leave the row and the thing in the room
+    // disagreeing, with nobody told. The fixture's own rows are already
+    // standee_a5, so the question is whether they CHANGED, not what they say.
+    assertEq(row.template_key, templatesBefore.get(row.id),
+      'the stickers already stuck down were not quietly invalidated');
+    assert(row.printed_at, 'and they still count as printed');
+  }
+
+  // And when the owner means it, they can say so.
+  await actAs(AUTH.owner);
+  const forced = await one(`select apply_qr_design($1, 'standee_a5', null, null, false) as r`,
+    [BRANCH]);
+  assertEq(forced.r.restyled, all.rows.length, 'all of them, on purpose');
+});
+
+await test('a bulk restyle takes the brand as it stands now', async () => {
+  await actAsService();
+  await db.query(`update restaurants set brand_primary = '#123456'
+                   where id = '22222222-0000-0000-0000-000000000001'`);
+  await actAs(AUTH.owner);
+  await db.query(`select apply_qr_design($1, 'sticker_minimal', null, null, false)`, [BRANCH]);
+  await actAsService();
+  const d = await one(`select design from v_table_qr_codes where id = $1`, [qrOne.id]);
+  // An explicit restyle is exactly when the snapshot should catch up. A brand
+  // change on its own must not reach back into rows already generated.
+  assertEq(d.design.primary, '#123456', 'the snapshot caught up on purpose');
+  await db.query(`update restaurants set brand_primary = null
+                   where id = '22222222-0000-0000-0000-000000000001'`);
+});
+
+await test('changing the brand does not silently restyle existing codes', async () => {
+  await actAsService();
+  const before = await one(`select design from table_qr_codes where id = $1`, [qrOne.id]);
+  await db.query(`update restaurants set brand_primary = '#ff0000'
+                   where id = '22222222-0000-0000-0000-000000000001'`);
+  const after = await one(`select design from table_qr_codes where id = $1`, [qrOne.id]);
+  // Table 7's sticker peels off in June and the replacement has to match the
+  // thirty around it, not the brand the owner changed in May.
+  assertEq(after.design.primary, before.design.primary,
+    'a reprint still matches the stickers already on the tables');
+  await db.query(`update restaurants set brand_primary = null
+                   where id = '22222222-0000-0000-0000-000000000001'`);
+});
+
+await test('replacing a code needs a reason, and keeps the old row', async () => {
+  await actAs(AUTH.owner);
+  await expectError(() => db.query(`select rotate_qr_code($1, '  ')`, [qrOne.id]),
+    'reason is required', 'this throws away something physical');
+
+  const r = await one(`select rotate_qr_code($1, 'sticker was photographed and shared') as r`,
+    [qrOne.id]);
+  assertEq(r.r.rotated, true, 'replaced');
+  assert(r.r.public_code !== qrCodeBefore, 'with a different code');
+
+  await actAsService();
+  const old = await one(`select is_active, deactivated_reason, public_code
+                           from table_qr_codes where id = $1`, [qrOne.id]);
+  assertEq(old.is_active, false, 'the old one stops working');
+  assertEq(old.deactivated_reason, 'sticker was photographed and shared', 'and says why');
+  // Kept, not deleted: qr_scan_events point at it, and a scan of the retired
+  // code needs an answer better than "unknown".
+  assertEq(old.public_code, qrCodeBefore, 'the old code is still on the record');
+
+  const fresh = await one(`select template_key, design, custom_caption, printed_at
+                             from table_qr_codes where id = $1`, [r.r.qr_id]);
+  assertEq(fresh.template_key, 'sticker_minimal', 'the replacement inherits the design');
+  assertEq(fresh.printed_at, null, 'and obviously has not been printed');
+});
+
+await test('a retired code cannot open a session', async () => {
+  await actAsGuest(null);
+  await expectError(() => db.query(`select open_table_session($1, 2::smallint)`, [qrCodeBefore]),
+    'QR', 'a sticker whose code was retired stops working, which is the point of retiring it');
+});
+
+await test('marking printed is what the reprint list is built from', async () => {
+  await actAsService();
+  const ids = (await db.query(`select id from v_table_qr_codes where branch_id = $1
+                                and needs_printing limit 3`, [BRANCH])).rows.map((r) => r.id);
+  assert(ids.length > 0, `there is something to print: ${ids.length}`);
+
+  await actAs(AUTH.owner);
+  const r = await one(`select mark_qr_printed($1) as r`, [ids]);
+  assertEq(r.r.marked, ids.length, 'marked');
+
+  await actAsService();
+  const left = await one(`select count(*)::int as n from v_table_qr_codes
+                           where id = any($1) and needs_printing`, [ids]);
+  assertEq(left.n, 0, 'and they drop off the list of what still needs printing');
+});
+
+await test('a waiter cannot redesign or replace a QR code', async () => {
+  await actAsService();
+  const q = await one(`select id from v_table_qr_codes where branch_id = $1 limit 1`, [BRANCH]);
+  await actAs(AUTH.waiter1);
+  await expectError(() => db.query(`select set_qr_design($1, 'standee_tent')`, [q.id]),
+    'not allowed', 'table.manage is not a waiter right');
+  await expectError(() => db.query(`select rotate_qr_code($1, 'because')`, [q.id]),
+    'not allowed', 'nor is replacing a code');
+  await expectError(() => db.query(`select ensure_table_qr_codes($1)`, [BRANCH]),
+    'not allowed', 'nor creating them');
+});
+
+await test('a rival restaurant cannot restyle this one', async () => {
+  await actAsService();
+  const q = await one(`select id from v_table_qr_codes where branch_id = $1 limit 1`, [BRANCH]);
+  await actAs(RIVAL_AUTH);
+  await expectError(() => db.query(`select set_qr_design($1, 'standee_tent')`, [q.id]),
+    'no such QR code', 'another tenant\u2019s code is not theirs to touch');
+});
+
 // --- summary --------------------------------------------------------------
 await db.exec('reset role');
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);

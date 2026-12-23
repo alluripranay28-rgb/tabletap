@@ -5,9 +5,9 @@ waiter service, billing, UPI and cash payments, and the back office around them.
 
 This repository currently holds **the complete data model and the transactional
 core, with working screens over most of it**. The database is the finished
-part: 114 tables, 434 row-level security policies, 67 migrations and 82
+part: 114 tables, 434 row-level security policies, 68 migrations and 87
 client-callable entry points over 153 functions of our own, exercised end to
-end by 260 tests. The whole service
+end by 274 tests. The whole service
 loop works: a guest can scan, order, track, ask for
 things, request the bill and pay; a kitchen can cook; a waiter can serve, answer,
 collect and hand over; a cashier can issue, charge, verify and collect; a
@@ -20,9 +20,9 @@ settings, support, and the platform's own onboarding, plan building and
 feature overrides all have working screens, as do printers and the print
 agents that drive them, WhatsApp connection and campaigns, offers, coupons
 and loyalty points, deliveries and wastage, the waitlist, and pushing settled
-bills to the restaurant's own POS. What is still missing: the QR designer
-(module 3), the drag-and-drop floor-plan editor — table positions are stored
-and read but nothing writes them (16) — the full reporting screens (66), and
+bills to the restaurant's own POS. What is still missing: the drag-and-drop
+floor-plan editor — table positions are stored and read but nothing writes
+them (16) — the full reporting screens (66), and
 push notifications, which have a table of subscriptions and no sender at all
 (62). [docs/MODULE-MAP.md](docs/MODULE-MAP.md) says
 exactly which of the 71 requirements are implemented and which are not, and

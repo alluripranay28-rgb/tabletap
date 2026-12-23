@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client';
 import { AppearanceSection } from './appearance';
 import { Pos, type PosRow } from './pos';
 import { Printers, type AgentRow, type PrinterRow } from './printers';
+import { QrDesigner, type QrRow, type TemplateRow } from './qr-designer';
 import { WhatsAppConnection } from './whatsapp-connection';
 import { Card, Pill } from '@/components/ui';
 import { LOCALES, WHATSAPP_EVENTS, type BranchRow, type BrandingRow, type UpiRow, type WhatsAppConnectionRow, type WhatsAppRow } from './types';
@@ -14,6 +15,7 @@ import { LOCALES, WHATSAPP_EVENTS, type BranchRow, type BrandingRow, type UpiRow
 type Props = {
   allowed: { payments: boolean; whatsapp: boolean; branding: boolean; geofence: boolean;
     printers: boolean;
+    qr: boolean;
     pos: boolean };
   restaurant: BrandingRow | null;
   branches: BranchRow[];
@@ -23,12 +25,14 @@ type Props = {
   agents: AgentRow[];
   printers: PrinterRow[];
   pos: PosRow[];
+  qrCodes: QrRow[];
+  qrTemplates: TemplateRow[];
   branchId: string | null;
   restaurantId: string;
 };
 
 export function SettingsScreen({ allowed, restaurant, branches, upi, whatsapp, restaurantId,
-  connections, agents, printers, pos, branchId,
+  connections, agents, printers, pos, qrCodes, qrTemplates, branchId,
 }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const [saved, setSaved] = useState<string | null>(null);
@@ -147,6 +151,18 @@ export function SettingsScreen({ allowed, restaurant, branches, upi, whatsapp, r
               supabase.from('restaurants').update(patch).eq('id', restaurantId),
             )
           }
+        />
+      ) : null}
+
+      {allowed.qr ? (
+        <QrDesigner
+          codes={qrCodes}
+          templates={qrTemplates}
+          branches={branches}
+          branchId={branchId}
+          restaurantName={restaurant?.name ?? 'Your restaurant'}
+          brandPrimary={restaurant?.brand_primary ?? null}
+          brandAccent={restaurant?.brand_accent ?? null}
         />
       ) : null}
 

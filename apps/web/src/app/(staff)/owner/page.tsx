@@ -98,8 +98,8 @@ export default async function OwnerPage() {
       </div>
 
       <NotBuiltYet
-        what="The QR code designer and the full reporting screens — the figures above are the summary, not the whole of module 66"
-        modules="3, 66"
+        what="The full reporting screens — the figures above are the summary, not the whole of module 66"
+        modules="66"
       />
     </div>
   );

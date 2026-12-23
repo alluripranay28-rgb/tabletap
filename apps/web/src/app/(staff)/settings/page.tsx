@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { can, getStaffIdentity } from '@/lib/auth';
 import { type PosRow } from './pos';
 import { type AgentRow, type PrinterRow } from './printers';
+import { type QrRow, type TemplateRow } from './qr-designer';
 import { SettingsScreen } from './screen';
 import type { BrandingRow, BranchRow, UpiRow, WhatsAppConnectionRow, WhatsAppRow } from './types';
 
@@ -30,11 +31,15 @@ export default async function SettingsPage() {
     geofence: can(identity, 'config.geofence'),
     printers: can(identity, 'config.printers'),
     pos: can(identity, 'config.integrations'),
+    // Not a config.* key: the QR code belongs to the table, and whoever is
+    // trusted to configure tables is who prints their stickers.
+    qr: can(identity, 'table.manage'),
   };
   if (!Object.values(allowed).some(Boolean)) redirect('/');
 
   const supabase = await createClient();
-  const [restaurant, branches, upi, whatsapp, connections, agents, printers, pos] =
+  const [restaurant, branches, upi, whatsapp, connections, agents, printers, pos,
+         qrCodes, qrTemplates] =
     await Promise.all([
     supabase
       .from('restaurants')
@@ -60,6 +65,13 @@ export default async function SettingsPage() {
     allowed.pos
       ? supabase.from('v_pos_integrations').select('*').order('vendor')
       : Promise.resolve({ data: [] }),
+    allowed.qr
+      ? supabase.from('v_table_qr_codes').select('*').order('table_label')
+      : Promise.resolve({ data: [] }),
+    allowed.qr
+      ? supabase.from('qr_templates').select('key, name, description')
+          .eq('is_active', true).order('sort_order')
+      : Promise.resolve({ data: [] }),
   ]);
 
   return (
@@ -73,6 +85,8 @@ export default async function SettingsPage() {
       agents={(agents.data ?? []) as AgentRow[]}
       printers={(printers.data ?? []) as PrinterRow[]}
       pos={(pos.data ?? []) as PosRow[]}
+      qrCodes={(qrCodes.data ?? []) as QrRow[]}
+      qrTemplates={(qrTemplates.data ?? []) as TemplateRow[]}
       branchId={identity.branchId}
       restaurantId={identity.restaurantId}
     />
