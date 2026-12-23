@@ -5,6 +5,7 @@ import { formatPaise, parseRupeesToPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
 import { Card, EmptyState, Money, Pill } from '@/components/ui';
 import { DIETS, type Category, type Item, type Variant } from './types';
+import { TranslationFields } from './translations';
 
 type Props = {
   initialCategories: Category[];
@@ -583,6 +584,15 @@ function ItemRow({
               />
             </label>
           ) : null}
+
+          <TranslationFields
+            name={item.name}
+            description={item.short_description}
+            nameTranslations={item.name_translations}
+            descriptionTranslations={item.description_translations}
+            busy={working}
+            onPatch={onPatch}
+          />
 
           <div>
             <p className="mb-1 text-xs font-medium text-neutral-500">Sizes and portions</p>

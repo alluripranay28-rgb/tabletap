@@ -13,6 +13,9 @@ export type Item = {
   category_id: string;
   name: string;
   short_description: string | null;
+  /** The restaurant's own translations (0052). Never machine generated. */
+  name_translations: Record<string, string> | null;
+  description_translations: Record<string, string> | null;
   base_price_paise: number;
   tax_rate_bp: number | null;
   diet: 'veg' | 'non_veg' | 'egg' | 'vegan' | 'jain';
