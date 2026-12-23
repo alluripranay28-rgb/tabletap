@@ -1,0 +1,945 @@
+[
+ {
+  "slug": "paneer-tikka",
+  "name": "Paneer Tikka",
+  "wiki": "Paneer tikka",
+  "keywords": [
+   "paneer tikka",
+   "panir tikka",
+   "tandoori paneer"
+  ],
+  "course": "starter",
+  "diet": "veg"
+ },
+ {
+  "slug": "chicken-65",
+  "name": "Chicken 65",
+  "wiki": "Chicken 65",
+  "keywords": [
+   "chicken 65",
+   "chicken sixty five"
+  ],
+  "course": "starter",
+  "diet": "non_veg"
+ },
+ {
+  "slug": "samosa",
+  "name": "Samosa",
+  "wiki": "Samosa",
+  "keywords": [
+   "samosa",
+   "singara",
+   "samoosa"
+  ],
+  "course": "starter",
+  "diet": "veg"
+ },
+ {
+  "slug": "pakora",
+  "name": "Pakora",
+  "wiki": "Pakora",
+  "keywords": [
+   "pakora",
+   "pakoda",
+   "bhaji",
+   "bajji",
+   "fritters"
+  ],
+  "course": "starter",
+  "diet": "veg"
+ },
+ {
+  "slug": "tandoori-chicken",
+  "name": "Tandoori Chicken",
+  "wiki": "Tandoori chicken",
+  "keywords": [
+   "tandoori chicken",
+   "tandoori murgh"
+  ],
+  "course": "starter",
+  "diet": "non_veg"
+ },
+ {
+  "slug": "seekh-kebab",
+  "name": "Seekh Kebab",
+  "wiki": "Seekh kebab",
+  "keywords": [
+   "seekh kebab",
+   "seekh kabab",
+   "mutton seekh"
+  ],
+  "course": "starter",
+  "diet": "non_veg"
+ },
+ {
+  "slug": "aloo-tikki",
+  "name": "Aloo Tikki",
+  "wiki": "Aloo tikki",
+  "keywords": [
+   "aloo tikki",
+   "alu tikki",
+   "potato patty"
+  ],
+  "course": "starter",
+  "diet": "veg"
+ },
+ {
+  "slug": "gobi-manchurian",
+  "name": "Gobi Manchurian",
+  "wiki": "Gobi manchurian",
+  "keywords": [
+   "gobi manchurian",
+   "cauliflower manchurian"
+  ],
+  "course": "starter",
+  "diet": "veg"
+ },
+ {
+  "slug": "chicken-tikka",
+  "name": "Chicken Tikka",
+  "wiki": "Chicken tikka",
+  "keywords": [
+   "chicken tikka",
+   "murgh tikka"
+  ],
+  "course": "starter",
+  "diet": "non_veg"
+ },
+ {
+  "slug": "papadum",
+  "name": "Papad",
+  "wiki": "Papadum",
+  "keywords": [
+   "papad",
+   "papadum",
+   "appalam"
+  ],
+  "course": "side",
+  "diet": "veg"
+ },
+ {
+  "slug": "pani-puri",
+  "name": "Pani Puri",
+  "wiki": "Panipuri",
+  "keywords": [
+   "pani puri",
+   "golgappa",
+   "puchka",
+   "gup chup"
+  ],
+  "course": "starter",
+  "diet": "veg"
+ },
+ {
+  "slug": "bhel-puri",
+  "name": "Bhel Puri",
+  "wiki": "Bhelpuri",
+  "keywords": [
+   "bhel puri",
+   "bhelpuri",
+   "bhel"
+  ],
+  "course": "starter",
+  "diet": "veg"
+ },
+ {
+  "slug": "momo",
+  "name": "Momo",
+  "wiki": "Momo (food)",
+  "keywords": [
+   "momo",
+   "momos",
+   "dumpling"
+  ],
+  "course": "starter",
+  "diet": null
+ },
+ {
+  "slug": "spring-roll",
+  "name": "Spring Roll",
+  "wiki": "Spring roll",
+  "keywords": [
+   "spring roll",
+   "spring rolls"
+  ],
+  "course": "starter",
+  "diet": null
+ },
+ {
+  "slug": "butter-chicken",
+  "name": "Butter Chicken",
+  "wiki": "Butter chicken",
+  "keywords": [
+   "butter chicken",
+   "murgh makhani",
+   "makhani chicken"
+  ],
+  "course": "main",
+  "diet": "non_veg"
+ },
+ {
+  "slug": "dal-makhani",
+  "name": "Dal Makhani",
+  "wiki": "Dal makhani",
+  "keywords": [
+   "dal makhani",
+   "daal makhani",
+   "black dal"
+  ],
+  "course": "main",
+  "diet": "veg"
+ },
+ {
+  "slug": "palak-paneer",
+  "name": "Palak Paneer",
+  "wiki": "Palak paneer",
+  "keywords": [
+   "palak paneer",
+   "saag paneer",
+   "spinach paneer"
+  ],
+  "course": "main",
+  "diet": "veg"
+ },
+ {
+  "slug": "chana-masala",
+  "name": "Chana Masala",
+  "wiki": "Chana masala",
+  "keywords": [
+   "chana masala",
+   "chole",
+   "channa masala"
+  ],
+  "course": "main",
+  "diet": "veg"
+ },
+ {
+  "slug": "rajma",
+  "name": "Rajma",
+  "wiki": "Rajma",
+  "keywords": [
+   "rajma",
+   "kidney bean curry"
+  ],
+  "course": "main",
+  "diet": "veg"
+ },
+ {
+  "slug": "rogan-josh",
+  "name": "Rogan Josh",
+  "wiki": "Rogan josh",
+  "keywords": [
+   "rogan josh",
+   "roganjosh",
+   "mutton rogan josh"
+  ],
+  "course": "main",
+  "diet": "non_veg"
+ },
+ {
+  "slug": "korma",
+  "name": "Korma",
+  "wiki": "Korma",
+  "keywords": [
+   "korma",
+   "kurma",
+   "navratan korma"
+  ],
+  "course": "main",
+  "diet": null
+ },
+ {
+  "slug": "vindaloo",
+  "name": "Vindaloo",
+  "wiki": "Vindaloo",
+  "keywords": [
+   "vindaloo",
+   "vindalu"
+  ],
+  "course": "main",
+  "diet": "non_veg"
+ },
+ {
+  "slug": "malai-kofta",
+  "name": "Malai Kofta",
+  "wiki": "Kofta",
+  "keywords": [
+   "malai kofta",
+   "kofta curry"
+  ],
+  "course": "main",
+  "diet": "veg"
+ },
+ {
+  "slug": "paneer-butter-masala",
+  "name": "Paneer Butter Masala",
+  "wiki": "Paneer makhani",
+  "keywords": [
+   "paneer butter masala",
+   "paneer makhani",
+   "butter paneer"
+  ],
+  "course": "main",
+  "diet": "veg"
+ },
+ {
+  "slug": "kadai-paneer",
+  "name": "Kadai Paneer",
+  "wiki": "Karahi",
+  "keywords": [
+   "kadai paneer",
+   "karahi paneer",
+   "kadhai paneer"
+  ],
+  "course": "main",
+  "diet": "veg"
+ },
+ {
+  "slug": "aloo-gobi",
+  "name": "Aloo Gobi",
+  "wiki": "Aloo gobi",
+  "keywords": [
+   "aloo gobi",
+   "alu gobhi",
+   "potato cauliflower"
+  ],
+  "course": "main",
+  "diet": "veg"
+ },
+ {
+  "slug": "baingan-bharta",
+  "name": "Baingan Bharta",
+  "wiki": "Bharta",
+  "keywords": [
+   "baingan bharta",
+   "brinjal bharta",
+   "eggplant mash"
+  ],
+  "course": "main",
+  "diet": "veg"
+ },
+ {
+  "slug": "sambar",
+  "name": "Sambar",
+  "wiki": "Sambar (dish)",
+  "keywords": [
+   "sambar",
+   "sambhar"
+  ],
+  "course": "main",
+  "diet": "veg"
+ },
+ {
+  "slug": "rasam",
+  "name": "Rasam",
+  "wiki": "Rasam",
+  "keywords": [
+   "rasam",
+   "charu",
+   "saaru"
+  ],
+  "course": "main",
+  "diet": "veg"
+ },
+ {
+  "slug": "avial",
+  "name": "Avial",
+  "wiki": "Avial",
+  "keywords": [
+   "avial",
+   "aviyal"
+  ],
+  "course": "main",
+  "diet": "veg"
+ },
+ {
+  "slug": "chicken-chettinad",
+  "name": "Chettinad Chicken",
+  "wiki": "Chettinad cuisine",
+  "keywords": [
+   "chettinad chicken",
+   "chicken chettinad"
+  ],
+  "course": "main",
+  "diet": "non_veg"
+ },
+ {
+  "slug": "fish-curry",
+  "name": "Fish Curry",
+  "wiki": "Fish curry",
+  "keywords": [
+   "fish curry",
+   "meen kuzhambu",
+   "macher jhol"
+  ],
+  "course": "main",
+  "diet": "non_veg"
+ },
+ {
+  "slug": "prawn-curry",
+  "name": "Prawn Curry",
+  "wiki": "Prawn curry",
+  "keywords": [
+   "prawn curry",
+   "shrimp curry",
+   "chemmeen curry"
+  ],
+  "course": "main",
+  "diet": "non_veg"
+ },
+ {
+  "slug": "egg-curry",
+  "name": "Egg Curry",
+  "wiki": "Egg curry",
+  "keywords": [
+   "egg curry",
+   "anda curry",
+   "muttai kuzhambu"
+  ],
+  "course": "main",
+  "diet": "egg"
+ },
+ {
+  "slug": "keema",
+  "name": "Keema",
+  "wiki": "Keema",
+  "keywords": [
+   "keema",
+   "kheema",
+   "minced mutton"
+  ],
+  "course": "main",
+  "diet": "non_veg"
+ },
+ {
+  "slug": "chicken-curry",
+  "name": "Chicken Curry",
+  "wiki": "Chicken curry",
+  "keywords": [
+   "chicken curry",
+   "murgh curry",
+   "kozhi curry"
+  ],
+  "course": "main",
+  "diet": "non_veg"
+ },
+ {
+  "slug": "biryani",
+  "name": "Biryani",
+  "wiki": "Biryani",
+  "keywords": [
+   "biryani",
+   "biriyani",
+   "dum biryani"
+  ],
+  "course": "rice",
+  "diet": null
+ },
+ {
+  "slug": "chicken-biryani",
+  "name": "Chicken Biryani",
+  "wiki": "Chicken biryani",
+  "keywords": [
+   "chicken biryani",
+   "murgh biryani",
+   "chicken dum biryani"
+  ],
+  "course": "rice",
+  "diet": "non_veg"
+ },
+ {
+  "slug": "veg-biryani",
+  "name": "Vegetable Biryani",
+  "wiki": "Vegetable biryani",
+  "keywords": [
+   "veg biryani",
+   "vegetable biryani",
+   "tarkari biryani"
+  ],
+  "course": "rice",
+  "diet": "veg"
+ },
+ {
+  "slug": "pulao",
+  "name": "Pulao",
+  "wiki": "Pilaf",
+  "keywords": [
+   "pulao",
+   "pilaf",
+   "pulav",
+   "veg pulao"
+  ],
+  "course": "rice",
+  "diet": "veg"
+ },
+ {
+  "slug": "jeera-rice",
+  "name": "Jeera Rice",
+  "wiki": "Cumin",
+  "keywords": [
+   "jeera rice",
+   "cumin rice"
+  ],
+  "course": "rice",
+  "diet": "veg"
+ },
+ {
+  "slug": "curd-rice",
+  "name": "Curd Rice",
+  "wiki": "Curd rice",
+  "keywords": [
+   "curd rice",
+   "thayir sadam",
+   "daddojanam"
+  ],
+  "course": "rice",
+  "diet": "veg"
+ },
+ {
+  "slug": "lemon-rice",
+  "name": "Lemon Rice",
+  "wiki": "Lemon rice",
+  "keywords": [
+   "lemon rice",
+   "chitranna",
+   "elumichai sadam"
+  ],
+  "course": "rice",
+  "diet": "veg"
+ },
+ {
+  "slug": "khichdi",
+  "name": "Khichdi",
+  "wiki": "Khichdi",
+  "keywords": [
+   "khichdi",
+   "khichri",
+   "pongal"
+  ],
+  "course": "rice",
+  "diet": "veg"
+ },
+ {
+  "slug": "naan",
+  "name": "Naan",
+  "wiki": "Naan",
+  "keywords": [
+   "naan",
+   "nan",
+   "plain naan"
+  ],
+  "course": "bread",
+  "diet": "veg"
+ },
+ {
+  "slug": "butter-naan",
+  "name": "Butter Naan",
+  "wiki": "Naan",
+  "keywords": [
+   "butter naan",
+   "makhani naan"
+  ],
+  "course": "bread",
+  "diet": "veg"
+ },
+ {
+  "slug": "garlic-naan",
+  "name": "Garlic Naan",
+  "wiki": "Naan",
+  "keywords": [
+   "garlic naan",
+   "lehsuni naan"
+  ],
+  "course": "bread",
+  "diet": "veg"
+ },
+ {
+  "slug": "roti",
+  "name": "Roti",
+  "wiki": "Roti",
+  "keywords": [
+   "roti",
+   "chapati",
+   "chapathi",
+   "phulka"
+  ],
+  "course": "bread",
+  "diet": "veg"
+ },
+ {
+  "slug": "paratha",
+  "name": "Paratha",
+  "wiki": "Paratha",
+  "keywords": [
+   "paratha",
+   "parantha",
+   "lachha paratha"
+  ],
+  "course": "bread",
+  "diet": "veg"
+ },
+ {
+  "slug": "aloo-paratha",
+  "name": "Aloo Paratha",
+  "wiki": "Aloo paratha",
+  "keywords": [
+   "aloo paratha",
+   "potato paratha"
+  ],
+  "course": "bread",
+  "diet": "veg"
+ },
+ {
+  "slug": "kulcha",
+  "name": "Kulcha",
+  "wiki": "Kulcha",
+  "keywords": [
+   "kulcha",
+   "amritsari kulcha"
+  ],
+  "course": "bread",
+  "diet": "veg"
+ },
+ {
+  "slug": "bhatura",
+  "name": "Bhatura",
+  "wiki": "Bhatoora",
+  "keywords": [
+   "bhatura",
+   "bhature",
+   "chole bhature"
+  ],
+  "course": "bread",
+  "diet": "veg"
+ },
+ {
+  "slug": "puri",
+  "name": "Puri",
+  "wiki": "Puri (food)",
+  "keywords": [
+   "puri",
+   "poori"
+  ],
+  "course": "bread",
+  "diet": "veg"
+ },
+ {
+  "slug": "dosa",
+  "name": "Dosa",
+  "wiki": "Dosa",
+  "keywords": [
+   "dosa",
+   "dosai",
+   "plain dosa"
+  ],
+  "course": "bread",
+  "diet": "veg"
+ },
+ {
+  "slug": "masala-dosa",
+  "name": "Masala Dosa",
+  "wiki": "Masala dosa",
+  "keywords": [
+   "masala dosa",
+   "masala dosai"
+  ],
+  "course": "bread",
+  "diet": "veg"
+ },
+ {
+  "slug": "idli",
+  "name": "Idli",
+  "wiki": "Idli",
+  "keywords": [
+   "idli",
+   "idly",
+   "iddli"
+  ],
+  "course": "bread",
+  "diet": "veg"
+ },
+ {
+  "slug": "uttapam",
+  "name": "Uttapam",
+  "wiki": "Uttapam",
+  "keywords": [
+   "uttapam",
+   "uthappam",
+   "ooththappam"
+  ],
+  "course": "bread",
+  "diet": "veg"
+ },
+ {
+  "slug": "appam",
+  "name": "Appam",
+  "wiki": "Appam",
+  "keywords": [
+   "appam",
+   "aappam",
+   "palappam"
+  ],
+  "course": "bread",
+  "diet": "veg"
+ },
+ {
+  "slug": "vada",
+  "name": "Vada",
+  "wiki": "Vada (food)",
+  "keywords": [
+   "vada",
+   "vadai",
+   "medu vada"
+  ],
+  "course": "starter",
+  "diet": "veg"
+ },
+ {
+  "slug": "gulab-jamun",
+  "name": "Gulab Jamun",
+  "wiki": "Gulab jamun",
+  "keywords": [
+   "gulab jamun",
+   "gulab jamoon"
+  ],
+  "course": "dessert",
+  "diet": "veg"
+ },
+ {
+  "slug": "rasgulla",
+  "name": "Rasgulla",
+  "wiki": "Rosogolla",
+  "keywords": [
+   "rasgulla",
+   "roshogolla",
+   "rosogolla"
+  ],
+  "course": "dessert",
+  "diet": "veg"
+ },
+ {
+  "slug": "jalebi",
+  "name": "Jalebi",
+  "wiki": "Jalebi",
+  "keywords": [
+   "jalebi",
+   "jilebi",
+   "jangiri"
+  ],
+  "course": "dessert",
+  "diet": "veg"
+ },
+ {
+  "slug": "kheer",
+  "name": "Kheer",
+  "wiki": "Kheer",
+  "keywords": [
+   "kheer",
+   "payasam",
+   "payesh",
+   "rice pudding"
+  ],
+  "course": "dessert",
+  "diet": "veg"
+ },
+ {
+  "slug": "gajar-ka-halwa",
+  "name": "Gajar Ka Halwa",
+  "wiki": "Gajar ka halwa",
+  "keywords": [
+   "gajar ka halwa",
+   "carrot halwa",
+   "gajrela"
+  ],
+  "course": "dessert",
+  "diet": "veg"
+ },
+ {
+  "slug": "rasmalai",
+  "name": "Rasmalai",
+  "wiki": "Rasmalai",
+  "keywords": [
+   "rasmalai",
+   "ras malai"
+  ],
+  "course": "dessert",
+  "diet": "veg"
+ },
+ {
+  "slug": "kulfi",
+  "name": "Kulfi",
+  "wiki": "Kulfi",
+  "keywords": [
+   "kulfi",
+   "kulfi falooda"
+  ],
+  "course": "dessert",
+  "diet": "veg"
+ },
+ {
+  "slug": "ladoo",
+  "name": "Ladoo",
+  "wiki": "Laddu",
+  "keywords": [
+   "ladoo",
+   "laddu",
+   "boondi ladoo",
+   "motichoor"
+  ],
+  "course": "dessert",
+  "diet": "veg"
+ },
+ {
+  "slug": "barfi",
+  "name": "Barfi",
+  "wiki": "Barfi",
+  "keywords": [
+   "barfi",
+   "burfi",
+   "kaju katli"
+  ],
+  "course": "dessert",
+  "diet": "veg"
+ },
+ {
+  "slug": "falooda",
+  "name": "Falooda",
+  "wiki": "Falooda",
+  "keywords": [
+   "falooda",
+   "faluda"
+  ],
+  "course": "dessert",
+  "diet": "veg"
+ },
+ {
+  "slug": "masala-chai",
+  "name": "Masala Chai",
+  "wiki": "Masala chai",
+  "keywords": [
+   "masala chai",
+   "chai",
+   "tea",
+   "masala tea"
+  ],
+  "course": "beverage",
+  "diet": "veg"
+ },
+ {
+  "slug": "filter-coffee",
+  "name": "Filter Coffee",
+  "wiki": "Indian filter coffee",
+  "keywords": [
+   "filter coffee",
+   "filter kaapi",
+   "south indian coffee"
+  ],
+  "course": "beverage",
+  "diet": "veg"
+ },
+ {
+  "slug": "lassi",
+  "name": "Lassi",
+  "wiki": "Lassi",
+  "keywords": [
+   "lassi",
+   "sweet lassi",
+   "salted lassi"
+  ],
+  "course": "beverage",
+  "diet": "veg"
+ },
+ {
+  "slug": "mango-lassi",
+  "name": "Mango Lassi",
+  "wiki": "Lassi",
+  "keywords": [
+   "mango lassi",
+   "aam lassi"
+  ],
+  "course": "beverage",
+  "diet": "veg"
+ },
+ {
+  "slug": "nimbu-pani",
+  "name": "Fresh Lime Soda",
+  "wiki": "Shikanjvi",
+  "keywords": [
+   "nimbu pani",
+   "lime soda",
+   "fresh lime soda",
+   "shikanji",
+   "lemonade"
+  ],
+  "course": "beverage",
+  "diet": "veg"
+ },
+ {
+  "slug": "chaas",
+  "name": "Buttermilk",
+  "wiki": "Chaas",
+  "keywords": [
+   "chaas",
+   "buttermilk",
+   "majjige",
+   "mor"
+  ],
+  "course": "beverage",
+  "diet": "veg"
+ },
+ {
+  "slug": "thandai",
+  "name": "Thandai",
+  "wiki": "Thandai",
+  "keywords": [
+   "thandai"
+  ],
+  "course": "beverage",
+  "diet": "veg"
+ },
+ {
+  "slug": "sugarcane-juice",
+  "name": "Sugarcane Juice",
+  "wiki": "Sugarcane juice",
+  "keywords": [
+   "sugarcane juice",
+   "ganne ka ras"
+  ],
+  "course": "beverage",
+  "diet": "vegan"
+ },
+ {
+  "slug": "badam-milk",
+  "name": "Badam Milk",
+  "wiki": "Badam milk",
+  "keywords": [
+   "badam milk",
+   "almond milk",
+   "badam doodh"
+  ],
+  "course": "beverage",
+  "diet": "veg"
+ },
+ {
+  "slug": "tandoori-roti",
+  "name": "Tandoori Roti",
+  "wiki": "Roti",
+  "keywords": [
+   "tandoori roti"
+  ],
+  "course": "bread",
+  "diet": "veg"
+ },
+ {
+  "slug": "raita",
+  "name": "Raita",
+  "wiki": "Raita",
+  "keywords": [
+   "raita",
+   "raitha",
+   "boondi raita"
+  ],
+  "course": "side",
+  "diet": "veg"
+ }
+]

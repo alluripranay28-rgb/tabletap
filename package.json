@@ -19,6 +19,7 @@
     "worker:once": "npm run once --workspace @tabletap/worker"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.3.11"
+    "@electric-sql/pglite": "^0.3.11",
+    "pg": "^8.23.1"
   }
 }

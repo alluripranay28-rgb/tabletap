@@ -9,3 +9,6 @@ dist/
 .DS_Store
 supabase/.branches/
 supabase/.temp/
+
+# Demo logins written by scripts/seed-live.mjs
+.demo-credentials.txt

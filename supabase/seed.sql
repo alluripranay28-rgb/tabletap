@@ -35,7 +35,7 @@ insert into restaurants (id, name, legal_name, slug, owner_name, contact_phone, 
 values ('22222222-0000-0000-0000-000000000001', 'Spice Garden',
         'Spice Garden Hospitality Pvt Ltd', 'spice-garden',
         'Ramesh Iyer', '+919876543210', 'owner@spicegarden.example',
-        '29ABCDE1234F1Z5', '#7c2d12', '#f59e0b', 'thali',
+        '29ABCDE1234F1Z5', '#7c2d12', '#f59e0b', 'classic',
         'Welcome to Spice Garden. Scan, order, and we will bring it over.', 'en');
 
 insert into branches (id, restaurant_id, name, code, is_primary, address_line1, city, state,

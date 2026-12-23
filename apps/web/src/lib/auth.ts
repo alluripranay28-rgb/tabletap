@@ -27,13 +27,33 @@ export const getStaffIdentity = cache(async (): Promise<StaffIdentity | null> =>
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return null;
 
-  const { data: staff } = await supabase
+  // `branches!staff_branch_id_fkey`, not `branches`.
+  //
+  // There are two foreign keys between these tables: staff.branch_id points
+  // at a branch, and branches.ordering_paused_by points back at the staff
+  // member who paused it (module 43). PostgREST will not guess which one an
+  // embed means — it answers 300 with PGRST201 and embeds nothing.
+  //
+  // This cost an afternoon, because the failure did not look like itself:
+  // the error was discarded, `staff` came back null, and every sign-in
+  // redirected to /login?reason=no_staff_record. Nobody could sign in at
+  // all, and the 192 tests all passed, because they speak SQL to the
+  // database directly and never go through PostgREST, which is the only
+  // layer that has this rule. Hence also the throw below: an unreadable
+  // staff row and a malformed query are not the same thing, and the second
+  // one should never again be able to impersonate the first.
+  const { data: staff, error } = await supabase
     .from('staff')
-    .select('id, restaurant_id, branch_id, role, full_name, is_on_duty, restaurants(name), branches(name)')
+    .select('id, restaurant_id, branch_id, role, full_name, is_on_duty, restaurants(name), branches!staff_branch_id_fkey(name)')
     .eq('auth_user_id', auth.user.id)
     .eq('is_active', true)
     .maybeSingle();
 
+  if (error) {
+    throw new Error(
+      `staff lookup failed (${error.code ?? 'no code'}): ${error.message}`,
+    );
+  }
   if (!staff) return null;
 
   // Role defaults plus this person's overrides, resolved the same way
