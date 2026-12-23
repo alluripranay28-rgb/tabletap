@@ -972,7 +972,7 @@ function GuestAppBody({
                             />
                           </span>
                           <h3 className="text-sm font-medium leading-snug text-ink-900">{own(item.name, item.name_translations)}</h3>
-                          {item.is_bestseller && <Pill tone="warn">{t('bestseller')}</Pill>}
+                          {item.is_bestseller && <Pill tone="badge">{t('bestseller')}</Pill>}
                         </div>
                         {item.short_description && (
                           <p className="mt-0.5 line-clamp-2 text-xs text-ink-500">{own(item.short_description, item.description_translations)}</p>
@@ -993,8 +993,8 @@ function GuestAppBody({
                           <button
                             type="button"
                             onClick={() => setCart((c) => ({ ...c, [item.id]: 1 }))}
-                            className="h-fit shrink-0 self-center rounded-lg px-3 py-1.5 text-sm font-semibold text-white"
-                            style={{ background: 'var(--accent)' }}
+                            className="pressable h-fit shrink-0 self-center rounded-lg px-3 py-1.5 text-sm font-semibold"
+                            style={{ background: 'var(--action)', color: 'var(--on-action)' }}
                           >
                             {t('add')}
                           </button>

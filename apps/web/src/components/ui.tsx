@@ -9,6 +9,10 @@ const TONES = {
   neutral: 'bg-ink-100 text-ink-700 ring-ink-200',
   info: 'bg-sky-50 text-sky-800 ring-sky-200',
   warn: 'bg-amber-50 text-amber-900 ring-amber-200',
+  /* Bestseller, chef's pick — a merchandising badge, in the restaurant's
+     own badge colour. Distinct from `warn`, which means something is wrong
+     and is read that way on the staff screens. */
+  badge: 'bg-[var(--accent)] text-[var(--on-accent)] ring-transparent',
   danger: 'bg-rose-50 text-rose-800 ring-rose-200',
   success: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
 } as const;

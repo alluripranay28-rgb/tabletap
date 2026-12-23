@@ -36,7 +36,10 @@
      page still has a colour. */
   --action: #0f172a;
   --on-action: #ffffff;
+  --action-text: #0f172a;
   --accent: #f97316;
+  --on-accent: #111111;
+  --accent-text: #b45309;
 }
 
 /* Put `.themed` on a wrapper that also sets the theme tokens (--bg,

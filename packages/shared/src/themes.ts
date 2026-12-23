@@ -219,8 +219,13 @@ export const THEMES: Record<ThemeKey, Theme> = {
     // card to cast a shadow onto, so separation comes from `surface` sitting
     // a step above `bg`.
     tokens: {
-      bg: '#0e1512', surface: '#1a2420', text: '#f5f8f6', muted: '#a3aea8',
-      border: '#2e3b36', action: '#f0604a', onAction: '#160f0c', accent: '#f0b429',
+      // bg, action and accent are the owner's own values, used as given.
+      // surface sits a step ABOVE bg, not below: on a dark page a card has
+      // nothing to cast a shadow onto, so it separates by being lighter.
+      // The given bg is lighter than a typical dark page, so the card was
+      // moved up to keep that separation rather than moving their value.
+      bg: '#18221f', surface: '#212e29', text: '#f5f8f6', muted: '#a3aea8',
+      border: '#2f3e38', action: '#ec5a45', onAction: '#111111', accent: '#e3a13c',
       headingFont: SERIF, bodyFont: SANS, radius: 12,
     },
   },
