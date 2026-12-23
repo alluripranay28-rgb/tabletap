@@ -1,24 +1,19 @@
 @import "tailwindcss";
 
-/* The ink scale is the app's only grey, used by every screen about 500
-   times. Each step is a variable rather than a literal, so setting the
-   theme tokens on a wrapper re-colours everything inside it — guest menu,
-   kitchen board, owner reports — without touching a single class name.
-
-   The themes were defined and then applied nowhere but their own preview
-   in Settings: an owner could pick one, see it, save it, and the customer
-   menu would ignore it. This is what connects them. */
+/* The app's only grey, and its default. A theme overrides these by
+   redeclaring --color-ink-* on `.themed` itself — see below for why it has
+   to be done there and not here. */
 @theme {
-  --color-ink-50:  var(--tt-ink-50,  #f8fafc);
-  --color-ink-100: var(--tt-ink-100, #f1f5f9);
-  --color-ink-200: var(--tt-ink-200, #e2e8f0);
-  --color-ink-300: var(--tt-ink-300, #cbd5e1);
-  --color-ink-400: var(--tt-ink-400, #94a3b8);
-  --color-ink-500: var(--tt-ink-500, #64748b);
-  --color-ink-600: var(--tt-ink-600, #475569);
-  --color-ink-700: var(--tt-ink-700, #334155);
-  --color-ink-800: var(--tt-ink-800, #1e293b);
-  --color-ink-900: var(--tt-ink-900, #0f172a);
+  --color-ink-50:  #f8fafc;
+  --color-ink-100: #f1f5f9;
+  --color-ink-200: #e2e8f0;
+  --color-ink-300: #cbd5e1;
+  --color-ink-400: #94a3b8;
+  --color-ink-500: #64748b;
+  --color-ink-600: #475569;
+  --color-ink-700: #334155;
+  --color-ink-800: #1e293b;
+  --color-ink-900: #0f172a;
 
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
@@ -26,9 +21,9 @@
   /* A theme's corner radius is one of the three things that actually tells
      it apart from another (12 classic, 16 quick, 18 cafe). rounded-full is
      left alone: a pill is a pill in every theme. */
-  --radius-lg:  var(--tt-radius-lg,  0.5rem);
-  --radius-xl:  var(--tt-radius-xl,  0.75rem);
-  --radius-2xl: var(--tt-radius-2xl, 1rem);
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
 }
 
 :root {
@@ -53,16 +48,31 @@
    mixing in sRGB would make the mid-greys sink and muddy, which on a menu
    photographed under warm restaurant light is exactly the wrong direction. */
 .themed {
-  --tt-ink-50:  var(--bg);
-  --tt-ink-100: color-mix(in oklab, var(--border) 35%, var(--bg));
-  --tt-ink-200: var(--border);
-  --tt-ink-300: color-mix(in oklab, var(--muted) 35%, var(--border));
-  --tt-ink-400: color-mix(in oklab, var(--muted) 70%, var(--border));
-  --tt-ink-500: var(--muted);
-  --tt-ink-600: color-mix(in oklab, var(--text) 35%, var(--muted));
-  --tt-ink-700: color-mix(in oklab, var(--text) 55%, var(--muted));
-  --tt-ink-800: color-mix(in oklab, var(--text) 78%, var(--muted));
-  --tt-ink-900: var(--text);
+  /* These redeclare Tailwind's own tokens rather than feeding an indirection
+     declared in @theme, and that distinction is the whole thing.
+
+     A custom property's value is substituted in the scope where the property
+     is DECLARED, not where it is used. @theme compiles to :root, so a
+     `--color-ink-900: var(--tt-ink-900, #0f172a)` written there resolves
+     --tt-ink-900 against :root — where a value set on .themed does not exist
+     — and silently takes the fallback. Every themed page kept the default
+     greys while reporting the right values if you read the variables back,
+     which is exactly how it got past me the first time: the page background
+     did change, because that comes straight from var(--bg), so it looked
+     like the whole scale had.
+
+     Declared here, every element inside .themed inherits these, and the
+     utility classes resolve against them. */
+  --color-ink-50:  var(--bg);
+  --color-ink-100: color-mix(in oklab, var(--border) 35%, var(--bg));
+  --color-ink-200: var(--border);
+  --color-ink-300: color-mix(in oklab, var(--muted) 35%, var(--border));
+  --color-ink-400: color-mix(in oklab, var(--muted) 70%, var(--border));
+  --color-ink-500: var(--muted);
+  --color-ink-600: color-mix(in oklab, var(--text) 35%, var(--muted));
+  --color-ink-700: color-mix(in oklab, var(--text) 55%, var(--muted));
+  --color-ink-800: color-mix(in oklab, var(--text) 78%, var(--muted));
+  --color-ink-900: var(--text);
 
   background-color: var(--bg);
   color: var(--text);
@@ -74,9 +84,9 @@
      values and nothing else — which is exactly what it looked like. */
   font-family: var(--body-font, var(--font-sans));
 
-  --tt-radius-lg:  calc(var(--radius, 12px) * 0.7);
-  --tt-radius-xl:  var(--radius, 12px);
-  --tt-radius-2xl: calc(var(--radius, 12px) * 1.35);
+  --radius-lg:  calc(var(--radius, 12px) * 0.7);
+  --radius-xl:  var(--radius, 12px);
+  --radius-2xl: calc(var(--radius, 12px) * 1.35);
 }
 
 .themed h1, .themed h2, .themed h3 {

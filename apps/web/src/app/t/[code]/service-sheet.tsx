@@ -56,7 +56,7 @@ export function ServiceSheet({
 
   return (
     <div className="fixed inset-0 z-30 flex items-end justify-center" role="dialog" aria-modal="true" aria-label="Ask for something">
-      <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-ink-900/40" />
+      <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/50" />
 
       <div className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-2xl surface pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl">
         <div className="sticky top-0 flex items-center justify-between border-b border-ink-200 surface px-5 py-3">

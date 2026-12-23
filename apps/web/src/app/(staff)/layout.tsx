@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { themeVars } from '@tabletap/shared';
+import { themeFor } from '@tabletap/shared';
 import { StaffNav } from '@/components/staff-nav';
 import { redirect } from 'next/navigation';
 import { ROLE_HOME, type Permission } from '@tabletap/shared';
@@ -46,22 +46,35 @@ export default async function StaffLayout({ children }: { children: React.ReactN
       (!n.roles || n.roles.includes(identity.role)),
   );
 
+  // Resolve the same way themeVars does — the restaurant's own colour wins,
+  // otherwise the theme's — without taking the rest of the palette.
+  const themeTokens = themeFor(identity.menuThemeKey).tokens;
+  const actionColour = identity.brandPrimary || themeTokens.action;
+  const accentColour = identity.brandAccent || themeTokens.accent;
+
   const showsDuty = identity.role === 'waiter' || identity.role === 'kitchen' || identity.role === 'cashier';
 
   return (
     // The owner picks these in Settings and, until now, only guests ever
     // saw them. Staff spend their whole shift in here; a tool that looks
     // like the restaurant is a tool that feels like the restaurant's.
+    // Deliberately NOT `.themed`. The staff screens take the restaurant's
+    // action and accent colours — so the floor is recognisably this
+    // restaurant's — but not the theme's page palette.
+    //
+    // The guest theme can be dark, and a kitchen display is lit for a
+    // twelve-hour service on a tablet bolted to a wall under kitchen
+    // lighting. A dark page there is not the same decision as a dark page
+    // on a guest's own phone for ten minutes, and it is not the owner's to
+    // make for their staff from a menu-appearance screen.
     <div
-      className="themed flex min-h-dvh flex-col"
+      className="flex min-h-dvh flex-col"
       style={
         {
-          ...themeVars(identity.menuThemeKey, {
-            primary: identity.brandPrimary,
-            accent: identity.brandAccent,
-          }),
-          '--brand-primary': identity.brandPrimary,
-          '--brand-accent': identity.brandAccent,
+          '--action': actionColour,
+          '--accent': accentColour,
+          '--brand-primary': actionColour,
+          '--brand-accent': accentColour,
         } as React.CSSProperties
       }
     >

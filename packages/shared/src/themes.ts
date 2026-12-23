@@ -78,6 +78,90 @@
  * cafe's muted text at 4.40 and had to be darkened.
  */
 
+
+/* --------------------------------------------------------------------------
+ * Making a restaurant's own colour survive a theme it was not chosen for.
+ *
+ * brand_primary is picked once, by an owner looking at a light preview. A
+ * dark theme then puts that colour on a near-black card, and a deep colour
+ * like #7c2d12 disappears into it — the button is still there, the label on
+ * it is unreadable, and nothing in the system noticed.
+ *
+ * Rather than ban dark brand colours or ignore the owner's choice, these
+ * keep the hue and move only the lightness until the pairing is legible.
+ * The colour still reads as the restaurant's; it is simply the version of
+ * it that works on this background.
+ * -------------------------------------------------------------------------- */
+
+function toRgb(hex: string): [number, number, number] {
+  const h = hex.replace('#', '');
+  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+  return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16)) as [number, number, number];
+}
+
+function luminance(hex: string): number {
+  const [r, g, b] = toRgb(hex).map((v) => {
+    const x = v / 255;
+    return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG contrast ratio between two opaque colours. */
+export function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+function toHsl(hex: string): [number, number, number] {
+  const [r, g, b] = toRgb(hex).map((v) => v / 255) as [number, number, number];
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h: number;
+  if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+  else if (max === g) h = ((b - r) / d + 2) / 6;
+  else h = ((r - g) / d + 4) / 6;
+  return [h, sat, l];
+}
+
+function fromHsl(h: number, s: number, l: number): string {
+  const f = (n: number) => {
+    const k = (n + h * 12) % 12;
+    const a = s * Math.min(l, 1 - l);
+    const v = l - a * Math.max(-1, Math.min(k - 3, Math.min(9 - k, 1)));
+    return Math.round(v * 255).toString(16).padStart(2, '0');
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
+
+/**
+ * The nearest version of `colour`, by lightness only, that reaches `min`
+ * contrast against `against`. Hue and saturation are untouched, so a rust
+ * stays rust. Falls back to plain white or black if even the extremes of
+ * that hue cannot reach the target.
+ */
+export function readableOn(colour: string, against: string, min = 4.5): string {
+  if (contrast(colour, against) >= min) return colour;
+  const [h, sat, l0] = toHsl(colour);
+  // Move towards whichever end of the scale is further from the background.
+  const up = luminance(against) < 0.5;
+  for (let step = 1; step <= 100; step++) {
+    const l = up ? Math.min(1, l0 + step / 100) : Math.max(0, l0 - step / 100);
+    const next = fromHsl(h, sat, l);
+    if (contrast(next, against) >= min) return next;
+    if (l === 0 || l === 1) break;
+  }
+  return up ? '#ffffff' : '#000000';
+}
+
+/** Black or white, whichever is legible on `fill`. */
+export function labelOn(fill: string): string {
+  return contrast('#ffffff', fill) >= contrast('#111111', fill) ? '#ffffff' : '#111111';
+}
+
 export type ThemeKey = 'classic' | 'quick' | 'cafe';
 
 export type Theme = {
@@ -120,9 +204,23 @@ export const THEMES: Record<ThemeKey, Theme> = {
     key: 'classic',
     label: 'Classic dining',
     suits: 'Full-service restaurants, family dining',
+    // The only dark theme of the three, taken from a reference the owner
+    // supplied: a near-black green-charcoal page, cards lifted off it rather
+    // than outlined, coral for anything you press, amber for a badge.
+    //
+    // The button label is near-black, not white, and that is not a stylistic
+    // choice. White on this coral measures 3.24 against WCAG AA's 4.5 — it
+    // is the one pairing on a dark screen people get wrong, because white on
+    // a mid-bright fill looks fine to a designer on a good monitor and
+    // disappears on a phone held at arm's length in a dim room. Near-black
+    // measures 5.85.
+    //
+    // A dark page also changes what a shadow is for: there is nothing for a
+    // card to cast a shadow onto, so separation comes from `surface` sitting
+    // a step above `bg`.
     tokens: {
-      bg: '#f8edd6', surface: '#ffffff', text: '#1c1917', muted: '#6f6760',
-      border: '#e8dcc4', action: '#9a3412', onAction: '#ffffff', accent: '#c2410c',
+      bg: '#0e1512', surface: '#1a2420', text: '#f5f8f6', muted: '#a3aea8',
+      border: '#2e3b36', action: '#f0604a', onAction: '#160f0c', accent: '#f0b429',
       headingFont: SERIF, bodyFont: SANS, radius: 12,
     },
   },
@@ -170,15 +268,28 @@ export function themeVars(
   brand?: { primary?: string | null; accent?: string | null },
 ): Record<string, string> {
   const t = themeFor(key).tokens;
+  // The owner's colour wins where they set one — but it has to survive the
+  // theme. `action` is the fill, lifted only if it would be invisible
+  // against the card it sits on (WCAG asks 3:1 of a UI component, not 4.5);
+  // `on-action` is the label, chosen for whatever that fill ended up being,
+  // which is why a dark brand gets white text and a bright one gets black;
+  // `action-text` is the same hue made legible as TEXT on the card, for
+  // headings, prices and anything else that is read rather than pressed.
+  const rawAction = brand?.primary || t.action;
+  const action = readableOn(rawAction, t.surface, 3);
+  const rawAccent = brand?.accent || t.accent;
   return {
     '--bg': t.bg,
     '--surface': t.surface,
     '--text': t.text,
     '--muted': t.muted,
     '--border': t.border,
-    '--action': brand?.primary || t.action,
-    '--on-action': t.onAction,
-    '--accent': brand?.accent || t.accent,
+    '--action': action,
+    '--on-action': labelOn(action),
+    '--action-text': readableOn(rawAction, t.surface, 4.5),
+    '--accent': readableOn(rawAccent, t.surface, 3),
+    '--accent-text': readableOn(rawAccent, t.surface, 4.5),
+    '--on-accent': labelOn(readableOn(rawAccent, t.surface, 3)),
     '--heading-font': t.headingFont,
     '--body-font': t.bodyFont,
     '--radius': `${t.radius}px`,

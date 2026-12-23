@@ -189,7 +189,7 @@ export function LanguagePicker({ variant }: { variant: 'welcome' | 'header' }) {
             aria-pressed={l.code === locale}
             className={`rounded-md px-2 py-1 text-xs transition-colors ${
               l.code === locale
-                ? 'bg-ink-900 text-white'
+                ? 'bg-[var(--action)] text-[var(--on-action)]'
                 : 'text-ink-500 hover:bg-ink-100 hover:text-ink-900'
             }`}
           >

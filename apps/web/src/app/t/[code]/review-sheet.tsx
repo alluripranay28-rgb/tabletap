@@ -62,7 +62,7 @@ export function ReviewSheet({
         aria-label="Close"
         onClick={onClose}
         disabled={submitting}
-        className="absolute inset-0 bg-ink-900/40"
+        className="absolute inset-0 bg-black/50"
       />
 
       <div className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-2xl surface pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl">

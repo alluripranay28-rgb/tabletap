@@ -782,7 +782,7 @@ function GuestAppBody({
         } as React.CSSProperties
       }
     >
-      <header className="px-5 pt-6" style={{ color: 'var(--action)' }}>
+      <header className="px-5 pt-6" style={{ color: 'var(--action-text)' }}>
         <div className="flex items-center gap-3">
           {restaurant.logo_url && (
             // The size the class already gives it, stated so the browser
