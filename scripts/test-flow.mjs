@@ -4765,6 +4765,258 @@ await test('a rival restaurant cannot restyle this one', async () => {
     'no such QR code', 'another tenant\u2019s code is not theirs to touch');
 });
 
+
+
+await test('a waiter can place an order for a guest at the table', async () => {
+  // The suite placed every order as a guest, so the staff branch of
+  // place_order — the one the geofence exists to SKIP — was never run. It
+  // had been broken since 0022: `geo := null` leaves a record unassigned,
+  // and the later `geo is null` raised instead of answering.
+  await actAsService();
+  const tbl = await one(`select t.id, q.public_code from restaurant_tables t
+                           join table_qr_codes q on q.table_id = t.id and q.is_active
+                          where t.branch_id = $1 and t.state = 'available' limit 1`, [BRANCH]);
+  const item = await one(`select id from menu_items where is_active and is_available limit 1`);
+
+  await actAs(AUTH.waiter1);
+  const sess = await one(`select open_table_session($1, 2::smallint) as r`, [tbl.public_code]);
+  const sessionId = sess.r.session_id;
+
+  // No coordinates at all: a waiter's tablet is behind the counter, and the
+  // geofence is not what decides whether they may order.
+  const placed = await one(`select place_order($1, $2, $3::jsonb, null, null, null, null) as r`,
+    [sessionId, `staff-order-${Date.now()}`, JSON.stringify([{ item_id: item.id, quantity: 1 }])]);
+  assert(placed.r.order_id, `the order was placed: ${JSON.stringify(placed.r).slice(0, 120)}`);
+
+  await actAsService();
+  const row = await one(`select placed_by, geo_verdict, geo_distance_m from orders where id = $1`,
+    [placed.r.order_id]);
+  assertEq(row.placed_by, 'waiter', 'recorded as the waiter\u2019s, not the guest\u2019s');
+  // The exemption is recorded rather than silently applied, which is what
+  // module 4 asks for.
+  assertEq(row.geo_verdict, 'staff_bypass', 'and the bypass is on the record');
+  assertEq(row.geo_distance_m, null, 'with no distance, because none was measured');
+});
+
+await test('a write from a direct connection does not need a guest token', async () => {
+  // audit_row() runs on every audited write and calls
+  // app.current_dining_session_id(). That parsed request.jwt.claims with
+  // current_setting(..., true), which guards a MISSING setting and not an
+  // empty one — so a connection that had never set it got
+  // ''::jsonb and "invalid input syntax for type json", from inside a
+  // trigger, on an ordinary DELETE.
+  await actAsService();
+  await db.query(`select set_config('request.jwt.claims', '', false)`);
+  const got = await one(`select app.current_dining_session_id() as id`);
+  assertEq(got.id, null, 'an empty token is nobody, not an error');
+
+  // And the audited write it was breaking.
+  const t = await one(`insert into menu_categories (restaurant_id, branch_id, name, sort_order)
+                       values ($1, $2, 'Audit probe', 999) returning id`,
+    ['22222222-0000-0000-0000-000000000001', BRANCH]);
+  await db.query(`delete from menu_categories where id = $1`, [t.id]);
+  await db.query(`select set_config('request.jwt.claims', '{}', false)`);
+});
+
+// --- business reports (0070) -----------------------------------------------
+
+console.log('\nBusiness reports');
+
+const WIDE = ["'2000-01-01'::date", "'2100-01-01'::date"];
+
+await test('the reports run as the caller, so a rival sees none of this one\u2019s trade', async () => {
+  await actAs(AUTH.owner);
+  const mine = await one(`select count(*)::int as n from report_items(${WIDE[0]}, ${WIDE[1]})`);
+  assert(mine.n > 0, `the owner sees their own items: ${mine.n}`);
+
+  await actAs(RIVAL_AUTH);
+  // These are plain stable functions, not security definer, so the 0020
+  // policies do the work. If one were ever changed to definer without a
+  // tenant check, this is the test that fails.
+  const theirs = await one(`select count(*)::int as n from report_items(${WIDE[0]}, ${WIDE[1]})`);
+  assertEq(theirs.n, 0, 'and a rival restaurant sees nothing at all');
+
+  for (const fn of ['report_categories', 'report_busy', 'report_staff', 'report_tables']) {
+    const r = await one(`select count(*)::int as n from ${fn}(${WIDE[0]}, ${WIDE[1]})`);
+    assertEq(r.n, 0, `${fn} leaks nothing either`);
+  }
+});
+
+await test('a date range excludes what falls outside it', async () => {
+  await actAs(AUTH.owner);
+  const all = await one(`select count(*)::int as n from report_items(${WIDE[0]}, ${WIDE[1]})`);
+  const none = await one(`select count(*)::int as n
+                            from report_items('1990-01-01'::date, '1990-12-31'::date)`);
+  assertEq(none.n, 0, 'a year with no trade reports nothing');
+  assert(all.n > 0, `and a range that covers everything reports something: ${all.n}`);
+
+  // Both ends inclusive: an owner asking for the 1st to the 31st means the 31st.
+  await actAsService();
+  const day = await one(`select (oi.created_at at time zone b.timezone)::date as d
+                           from order_items oi join branches b on b.id = oi.branch_id
+                          limit 1`);
+  await actAs(AUTH.owner);
+  const sameDay = await one(`select count(*)::int as n from report_items($1::date, $1::date)`,
+    [day.d]);
+  assert(sameDay.n > 0, 'a single-day range includes that day at both ends');
+});
+
+await test('item revenue excludes what was given away and what was cancelled', async () => {
+  await actAsService();
+  const row = await one(`select item_id, session_id, branch_id, restaurant_id, order_id,
+                                unit_price_paise, item_name_snapshot
+                           from order_items where status <> 'cancelled'
+                            and not is_complimentary limit 1`);
+  const before = await (async () => {
+    await actAs(AUTH.owner);
+    return one(`select revenue_paise, units_sold, complimentary_count, cancelled_count
+                  from report_items(${WIDE[0]}, ${WIDE[1]}) where item_id = $1`, [row.item_id]);
+  })();
+
+  // One of the same dish, given away.
+  await actAsService();
+  await db.query(`insert into order_items
+    (restaurant_id, branch_id, session_id, order_id, item_id, item_name_snapshot,
+     unit_price_paise, quantity, tax_rate_bp, status, is_complimentary, complimentary_reason)
+    values ($1, $2, $3, $4, $5, $6, $7, 1, 500, 'served', true, 'on the house')`,
+    [row.restaurant_id, row.branch_id, row.session_id, row.order_id, row.item_id,
+     row.item_name_snapshot, row.unit_price_paise]);
+  // And one cancelled.
+  await db.query(`insert into order_items
+    (restaurant_id, branch_id, session_id, order_id, item_id, item_name_snapshot,
+     unit_price_paise, quantity, tax_rate_bp, status, cancelled_at, cancel_reason)
+    values ($1, $2, $3, $4, $5, $6, $7, 1, 500, 'cancelled', now(), 'guest changed their mind')`,
+    [row.restaurant_id, row.branch_id, row.session_id, row.order_id, row.item_id,
+     row.item_name_snapshot, row.unit_price_paise]);
+
+  await actAs(AUTH.owner);
+  const after = await one(`select revenue_paise, units_sold, complimentary_count, cancelled_count
+                             from report_items(${WIDE[0]}, ${WIDE[1]}) where item_id = $1`,
+    [row.item_id]);
+  assertEq(Number(after.revenue_paise), Number(before.revenue_paise),
+    'neither a free dish nor a cancelled one adds a rupee of revenue');
+  assertEq(Number(after.units_sold), Number(before.units_sold) + 1,
+    'the free one still sold a unit — it left the kitchen');
+  assertEq(Number(after.complimentary_count), Number(before.complimentary_count) + 1,
+    'and it is counted where it can be seen');
+  assertEq(Number(after.cancelled_count), Number(before.cancelled_count) + 1,
+    'as is the cancellation');
+});
+
+await test('category shares are basis points that add up', async () => {
+  await actAs(AUTH.owner);
+  const rows = await db.query(`select category_name, revenue_paise, share_bp
+                                 from report_categories(${WIDE[0]}, ${WIDE[1]})`);
+  assert(rows.rows.length > 0, 'there are categories');
+  const earning = rows.rows.filter((r) => Number(r.revenue_paise) > 0);
+  if (earning.length > 0) {
+    const total = earning.reduce((n, r) => n + Number(r.share_bp), 0);
+    // Rounding can move the total by one basis point per category.
+    assert(Math.abs(total - 10000) <= earning.length,
+      `the shares add to 100%: ${total} bp across ${earning.length} categories`);
+  }
+  const uncategorised = rows.rows.find((r) => r.category_name === 'Uncategorised');
+  if (uncategorised) {
+    // An item whose category was deleted still sold; dropping it would make
+    // the report disagree with the till.
+    assert(Number(uncategorised.revenue_paise) >= 0, 'an orphaned item still reports');
+  }
+});
+
+await test('covers are counted once per table, not once per order', async () => {
+  await actAsService();
+  const s = await one(`select ds.id, ds.guest_count, ds.branch_id, ds.restaurant_id, ds.table_id
+                         from dining_sessions ds
+                        where ds.guest_count > 0 and exists
+                          (select 1 from orders o where o.session_id = ds.id) limit 1`);
+  const seq = await one(`select coalesce(max(sequence_in_session), 0) + 1 as next
+                           from orders where session_id = $1`, [s.id]);
+  // A second order from the same party.
+  await db.query(`insert into orders (restaurant_id, branch_id, session_id, table_id,
+                    order_number, sequence_in_session, status, placed_by, client_request_id,
+                    placed_at, subtotal_paise)
+                  values ($1, $2, $3, $4, 999001, $5, 'served', 'customer', 'test-covers-999001',
+                          now(), 10000)`,
+    [s.restaurant_id, s.branch_id, s.id, s.table_id, seq.next]);
+
+  await actAs(AUTH.owner);
+  const rows = await db.query(`select covers, orders from report_busy(${WIDE[0]}, ${WIDE[1]})`);
+  const covers = rows.rows.reduce((n, r) => n + Number(r.covers), 0);
+  await actAsService();
+  const sessions = await one(`select coalesce(sum(guest_count), 0)::int as n
+                                from dining_sessions ds
+                               where exists (select 1 from orders o
+                                              where o.session_id = ds.id
+                                                and o.sequence_in_session = 1
+                                                and o.status <> 'cancelled')`);
+  // A table of four that orders three times is four covers, not twelve.
+  assertEq(covers, sessions.n, 'covers follow the party, not the order count');
+  await db.query(`delete from orders where order_number = 999001`);
+});
+
+await test('a table\u2019s revenue is what was ordered there, even on a merged bill', async () => {
+  await actAs(AUTH.owner);
+  const rows = await db.query(`select table_label, sessions, covers, items_revenue_paise,
+                                      seats, revenue_per_seat_paise
+                                 from report_tables(${WIDE[0]}, ${WIDE[1]})`);
+  assert(rows.rows.length > 0, 'tables report');
+  for (const r of rows.rows) {
+    assert(Number(r.sessions) > 0, `${r.table_label} only appears if it was used`);
+    if (Number(r.seats) > 0) {
+      // Rounded, not truncated: sum() of bigint is numeric, and casting
+      // numeric to bigint rounds. For an average that is the better answer,
+      // and it is the schema's only derived figure that is not exact paise.
+      assertEq(Number(r.revenue_per_seat_paise),
+        Math.round(Number(r.items_revenue_paise) / Number(r.seats)),
+        // A four-seater taking the same money as a two-seater is the worse
+        // table, and only this column says so.
+        `${r.table_label}: revenue per seat is the money divided by the seats`);
+    }
+  }
+});
+
+await test('staff appear only for what they did inside the period', async () => {
+  await actAsService();
+  const served = await one(`select served_by, count(*)::int as n from order_items
+                             where served_by is not null and served_at is not null
+                             group by served_by order by n desc limit 1`);
+  await actAs(AUTH.owner);
+  const inRange = await one(`select items_served from report_staff(${WIDE[0]}, ${WIDE[1]})
+                              where staff_id = $1`, [served.served_by]);
+  assertEq(Number(inRange.items_served), served.n, 'everything they served is counted');
+
+  const outOfRange = await db.query(`select * from report_staff('1990-01-01'::date, '1990-12-31'::date)`);
+  // Somebody who did nothing in the period is not a row worth reading.
+  assertEq(outOfRange.rows.length, 0, 'and a period they did not work in lists nobody');
+});
+
+await test('who may see reports is a permission, not a quirk of the data', async () => {
+  // Worth writing down because the first version of this test asserted the
+  // opposite and failed: a waiter CAN read invoices, because
+  // invoices_staff_select is tenant-scoped and a waiter needs the bill for
+  // the table they are serving. So the database is not what keeps the day's
+  // takings off a waiter's screen — reports.view is, and the reports page
+  // checks it. Anyone who moves that check must fail this test first.
+  await actAsService();
+  const rows = await db.query(`select role, bool_or(permission_key = 'reports.view') as v
+                                 from role_default_permissions group by role`);
+  const byRole = Object.fromEntries(rows.rows.map((r) => [r.role, r.v]));
+  assertEq(byRole.waiter, false, 'a waiter does not get business reports');
+  assertEq(byRole.kitchen, false, 'nor does the kitchen');
+  assertEq(byRole.manager, true, 'a manager does');
+  assertEq(byRole.cashier, true, 'and so does a cashier, who already handles the money');
+
+  // And the financial detail is a second, sensitive key that no role carries
+  // by default — the owner has it because an owner has everything.
+  const fin = await one(`select count(*)::int as n from role_default_permissions
+                          where permission_key = 'reports.financial'`);
+  assertEq(fin.n, 0, 'profit figures are not in any role bundle');
+
+  await actAs(AUTH.waiter1);
+  const seen = await one(`select count(*)::int as n from report_tables(${WIDE[0]}, ${WIDE[1]})`);
+  assert(seen.n >= 0, `the function itself does not raise for them: ${seen.n}`);
+});
+
 // --- summary --------------------------------------------------------------
 await db.exec('reset role');
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);

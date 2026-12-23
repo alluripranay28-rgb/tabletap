@@ -1,6 +1,7 @@
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { can, getStaffIdentity } from '@/lib/auth';
-import { Card, EmptyState, Money, NotBuiltYet, Stat } from '@/components/ui';
+import { Card, EmptyState, Money, Stat } from '@/components/ui';
 import { Approvals, type ApprovalRow } from './approvals';
 
 export const dynamic = 'force-dynamic';
@@ -97,10 +98,11 @@ export default async function OwnerPage() {
         </Card>
       </div>
 
-      <NotBuiltYet
-        what="The full reporting screens — the figures above are the summary, not the whole of module 66"
-        modules="66"
-      />
+      <p className="mt-4 text-sm text-ink-600">
+        These are today&apos;s figures. For any other period, and for dishes,
+        categories, peak hours, staff and tables, see{' '}
+        <Link href="/reports" className="underline">Reports</Link>.
+      </p>
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { useCallback, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { Card, EmptyState, Pill } from '@/components/ui';
+import { downloadCsv, rupees } from '@/lib/csv';
 
 export type PosRow = {
   id: string; branch_id: string | null; vendor: string; mode: string;
@@ -20,13 +21,6 @@ const MODES = [
 ] as const;
 const field =
   'rounded-lg border border-ink-300 surface px-3 py-2 text-sm text-ink-900 outline-none focus:border-ink-500';
-
-function csvCell(v: unknown): string {
-  const s = v === null || v === undefined ? '' : String(v);
-  // Quote anything that would otherwise break the row apart, and double any
-  // quote inside it. A dish called 3" Pizza, Large has both.
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
 
 /**
  * The restaurant's own POS, and the export that works without one.
@@ -82,27 +76,19 @@ export function Pos({
     }
 
     // Rupees in the file, paise in the database. An accountant's import
-    // expects rupees, and this is the one place the conversion belongs.
-    const money = (p: unknown) => (Number(p ?? 0) / 100).toFixed(2);
-    const header = ['Invoice', 'Settled at', 'Table', 'Guests', 'Gross', 'Discount',
-      'Taxable', 'Tax', 'Service charge', 'Total', 'Status', 'Paid by'];
-    const body = bills.map((b) => [
-      b.invoice_number, b.settled_at, b.table_label, b.guests,
-      money(b.gross_paise), money(b.discount_paise), money(b.taxable_paise),
-      money(b.tax_paise), money(b.service_charge_paise), money(b.total_paise),
-      b.status, b.methods,
-    ].map(csvCell).join(','));
-
-    // A BOM, because Excel on a Hindi or Telugu Windows install otherwise
-    // reads a UTF-8 file as the local code page and mangles every name.
-    const blob = new Blob([`\ufeff${[header.join(','), ...body].join('\r\n')}\r\n`],
-      { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `bills-${from}-to-${to}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    // expects rupees, and the conversion belongs at this edge only.
+    downloadCsv(
+      `bills-${from}-to-${to}.csv`,
+      ['Invoice', 'Settled at', 'Table', 'Guests', 'Gross', 'Discount',
+        'Taxable', 'Tax', 'Service charge', 'Total', 'Status', 'Paid by'],
+      bills.map((b) => [
+        b.invoice_number, b.settled_at, b.table_label, b.guests,
+        rupees(Number(b.gross_paise)), rupees(Number(b.discount_paise)),
+        rupees(Number(b.taxable_paise)), rupees(Number(b.tax_paise)),
+        rupees(Number(b.service_charge_paise)), rupees(Number(b.total_paise)),
+        b.status, b.methods,
+      ]),
+    );
 
     setNote(`${bills.length} bill${bills.length === 1 ? '' : 's'} exported.`);
     setBusy(false);

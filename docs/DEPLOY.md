@@ -7,9 +7,9 @@ can be restarted at any moment.
 ## Before anything else
 
 **This schema now runs on a live Supabase project**: `TableTap`,
-`jpqdsybyovomkaisrlmp`, in `ap-south-1` (Mumbai), Postgres 17.12. All 69
+`jpqdsybyovomkaisrlmp`, in `ap-south-1` (Mumbai), Postgres 17.12. All 72
 migrations are applied and recorded. It currently holds 114 tables, 27 views,
-434 policies, 76 triggers, 325 indexes and 153 functions of our own, 82 of
+434 policies, 76 triggers, 325 indexes and 165 functions of our own, 92 of
 them callable by a client.
 
 At the first live apply, when there were 53 migrations, the project was

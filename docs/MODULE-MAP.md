@@ -13,7 +13,7 @@ because its tables exist.
 | **Not started** | Nothing beyond what other modules needed. |
 
 Modules 1 and 71 are the overview and the architecture, so 69 are functional
-requirements. Of those: **56 working, 3 server done, 8 schema only, 2 not
+requirements. Of those: **57 working, 3 server done, 7 schema only, 2 not
 started** — modules 1 and 71 are the overview and the architecture, so they
 carry no status. The two not started are the staff PWA and the Android
 wrapper, which are packaging rather than code this repository can finish. Where a row qualifies its status in brackets, the bracket is the
@@ -118,7 +118,7 @@ honest part.
 | 60 | Plan-Based Feature Access Control | **Working** | `app.restaurant_has_feature()` has resolved core → unexpired override → plan since 0003; [0041](../supabase/migrations/0041_rpc_plans.sql) adds `set_restaurant_feature()` / `clear_restaurant_feature()` and [0042](../supabase/migrations/0042_views_plans.sql) the `v_restaurant_features` view, which reports **which layer decided**. A test walks every feature and asserts the view and the function agree, so the screen is not a third copy of the rule. An override demands a reason and warns when it has no end date. 7 tests. |
 | 64 | Staff Progressive Web Application | **Not started** | No manifest, no service worker, no offline cache. The staff routes are plain web pages. |
 | 65 | Native Android Staff Application | **Not started** | No Capacitor project. |
-| 66 | Business Reports and Analytics | Schema only | Five reporting views in [0021](../supabase/migrations/0021_views.sql). No report screens and no exports. |
+| 66 | Business Reports and Analytics | **Working** | [0070](../supabase/migrations/0070_reports.sql) and [`/reports`](../apps/web/src/app/%28staff%29/reports/screen.tsx). Six questions and no more: what did I take, what sells, when am I busy, who served, which tables earn, and how did guests pay — each over a date range, each exporting to CSV. v_daily_sales and v_daily_collections already carried a business_date so the range is a filter; the other four are new, because v_item_performance and v_staff_performance were lifetime totals and a lifetime total cannot answer "better than last month". The functions are plain stable SQL rather than SECURITY DEFINER, so the 0020 policies apply to the caller and no tenant check is hand-written — a test asserts a rival restaurant reads nothing through them. Table revenue is summed from items, not invoices, so a merged bill still credits each table. Gated on `reports.view`, which is NOT what the database enforces: invoices_staff_select is tenant-scoped because a waiter needs the bill for their table. 10 tests. |
 | 68 | Customer Support and Ticket Management | **Working** | `raise_support_ticket()` / `reply_to_ticket()` with [`support.tsx`](../apps/web/src/app/%28staff%29/support/support.tsx) serving **both sides** — the restaurant at `/support`, the platform on `/admin`, one component because they differ only in who may raise, whether a note can be internal, and whose name to show. `first_response_at` is stamped on the platform's first real reply, and an internal note does not count: it answers nobody, so it neither starts the clock nor moves the ticket. 9 tests. |
 | 71 | Recommended Technical Architecture | **Followed** | Next.js + Supabase + Postgres RLS, as recommended. The departures and the reasons are in [ARCHITECTURE.md](ARCHITECTURE.md) — chiefly no PostGIS, and no job runner yet. |
 
