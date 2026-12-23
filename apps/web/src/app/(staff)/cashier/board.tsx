@@ -14,6 +14,7 @@ import {
   type UpiPaymentRequest,
 } from '@/lib/rpc';
 import { ConnectionBadge } from '@/components/connection-badge';
+import { SplitPanel } from './split-panel';
 import { Card, EmptyState, Money, Pill, Stat } from '@/components/ui';
 import { UpiQr } from './qr';
 import { VerifyForm } from './verify-form';
@@ -57,6 +58,10 @@ export function CashierBoard({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [qr, setQr] = useState<UpiPaymentRequest | null>(null);
+  // Which bill's split panel is open. One at a time: four sets of shares on
+  // screen at once is how a cashier takes money against the wrong table.
+  const [splitFor, setSplitFor] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [overrideFor, setOverrideFor] = useState<string | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
   const [received, setReceived] = useState<Record<string, string>>({});
@@ -101,6 +106,12 @@ export function CashierBoard({
         .order('requested_at', { ascending: true }),
     ]);
     if (mine !== seq.current) return;
+    // Bumped on every committed refresh so an open split panel re-reads with
+    // the rest of the screen. Without it, confirming a split's cash in the
+    // collection section below left the panel still showing that share as
+    // unpaid, with a live Cash button on it — an invitation to take the
+    // same money twice.
+    setRefreshKey((k) => k + 1);
     if (q.data) setQueue(q.data as QueueRow[]);
     if (a.data) setAwaiting(a.data as AwaitingRow[]);
     if (p.data) setPayments(p.data as PaymentRow[]);
@@ -348,8 +359,28 @@ export function CashierBoard({
                       >
                         {busyId === cashKey ? 'Recording…' : 'Take cash'}
                       </button>
+                      <button
+                        type="button"
+                        aria-expanded={splitFor === row.invoice_id}
+                        onClick={() =>
+                          setSplitFor(splitFor === row.invoice_id ? null : row.invoice_id)
+                        }
+                        className="rounded-lg border border-ink-300 px-3 py-1.5 text-sm font-medium text-ink-800"
+                      >
+                        {row.open_splits > 0 ? `Split · ${row.open_splits}` : 'Split'}
+                      </button>
                     </div>
                   </div>
+
+                  {splitFor === row.invoice_id && (
+                    <SplitPanel
+                      invoiceId={row.invoice_id}
+                      totalPaise={row.total_paise}
+                      refreshKey={refreshKey}
+                      onQr={setQr}
+                      onDone={refresh}
+                    />
+                  )}
                   {(errors[upiKey] || errors[cashKey]) && (
                     <p role="alert" className="mt-2 text-sm text-rose-700">
                       {errors[upiKey] ?? errors[cashKey]}

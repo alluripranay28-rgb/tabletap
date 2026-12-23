@@ -148,6 +148,33 @@ export const requestCashPayment = (client: SupabaseClient, invoiceId: string, sp
     p_split_id: splitId ?? null,
   });
 
+export type InvoiceSplit = {
+  id: string;
+  split_number: number;
+  label: string;
+  amount_paise: number;
+  payment_reference: string;
+};
+
+/** Module 20. The strategy decides which of the last two arguments matters:
+ *  'equal' wants a number of ways, the other two want the parts. */
+export const splitInvoice = (
+  client: SupabaseClient,
+  invoiceId: string,
+  strategy: 'equal' | 'by_items' | 'custom',
+  ways?: number,
+  parts?: unknown,
+) =>
+  call<{ invoice_id: string; strategy: string; splits: InvoiceSplit[] }>(client, 'split_invoice', {
+    p_invoice_id: invoiceId,
+    p_strategy: strategy,
+    p_ways: ways ?? null,
+    p_parts: parts ?? null,
+  });
+
+export const clearInvoiceSplits = (client: SupabaseClient, invoiceId: string) =>
+  call<{ cleared: number }>(client, 'clear_invoice_splits', { p_invoice_id: invoiceId });
+
 // --- staff-facing -----------------------------------------------------
 
 export const updateKitchenItemStatus = (

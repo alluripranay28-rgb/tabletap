@@ -13,7 +13,7 @@ because its tables exist.
 | **Not started** | Nothing beyond what other modules needed. |
 
 Modules 1 and 71 are the overview and the architecture, so 69 are functional
-requirements. Of those: **60 working, 3 server done, 4 schema only, 2 not
+requirements. Of those: **61 working, 3 server done, 3 schema only, 2 not
 started** — modules 1 and 71 are the overview and the architecture, so they
 carry no status. The two not started are the staff PWA and the Android
 wrapper, which are packaging rather than code this repository can finish. Where a row qualifies its status in brackets, the bracket is the
@@ -63,7 +63,7 @@ honest part.
 
 | # | Requirement | Status | Where |
 | --- | --- | --- | --- |
-| 20 | Split Bill and Partial Payment | Schema only (payment path works) | `invoice_splits` with a deferred constraint forcing the splits to sum to the invoice ([0010](../supabase/migrations/0010_billing.sql)); every payment RPC accepts a `p_split_id`. **No RPC creates a split yet.** |
+| 20 | Split Bill and Partial Payment | **Working** | [0075](../supabase/migrations/0075_split_bill.sql) and [`split-panel.tsx`](../apps/web/src/app/%28staff%29/cashier/split-panel.tsx). 0010 built `invoice_splits` with a deferred constraint forcing the shares to equal the bill, 0023 gave every payment RPC a `p_split_id`, and 0004 has carried the `bill.split` permission since the beginning — nothing could create a split. Three ways: equally, by dish, or typed amounts. The arithmetic is the job: ₹1,120 three ways is 37334 + 37333 + 37333 paise, with the leftover going to the earliest shares, because the trigger rejects a set that is one paisa short and it is right to. By dish apportions the bill-level discount, service charge and rounding pro rata, and refuses a dish nobody was given — by name, since "the totals do not match" is not what the cashier needs to hear. A line can be halved. Each share gets its own UPI QR and cash request against its own reference. 13 tests. |
 | 22 | Restaurant Billing and Invoice Management | **Working** | `issue_invoice()` and `app.recalculate_invoice()` — tax-inclusive back-computation, CGST/SGST, rounding, gapless numbering — issued from the billing screen, with the override path behind `bill.override_eligibility`. 2 tests, including the full arithmetic. |
 | 23 | Restaurant-Specific UPI Configuration | **Working** | `set_upi_account()` in [0033](../supabase/migrations/0033_rpc_settings.sql), from [`/settings`](../apps/web/src/app/%28staff%29/settings/screen.tsx). Versioned, not updated in place: a payment taken last week still points at the account that received it, and the VPA columns are revoked so an in-place edit is impossible. 5 tests. |
 | 26 | Cash Payment Management | **Working** | `request_cash_payment()` / `confirm_cash_collection()`, attributed to the open shift. Collected from the counter or from the waiter's worklist — waiters hold `payment.collect_cash` because they take cash at the table. The amount received is typed; the change is computed. 5 tests. |

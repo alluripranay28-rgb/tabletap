@@ -5364,6 +5364,250 @@ await test('push_queue is on the schedule and runnable', async () => {
   assertEq(run.r.outcome, 'ok', 'and the runner knows the name');
 });
 
+
+// --- splitting a bill (0075) -----------------------------------------------
+
+console.log('\nSplit bill');
+
+/**
+ * A table of its own, an order, served, billed. Returns the invoice.
+ *
+ * Its own table every time, rather than one of the eight seeded ones: by
+ * this point in the run those have been settled, merged, transferred and
+ * had items cancelled on them by the tests above, and a split test that
+ * fails because an earlier test closed the session is a test that says
+ * nothing about splitting.
+ */
+let splitTableSeq = 0;
+async function billedTable(items, ref) {
+  await actAsService();
+  splitTableSeq++;
+  const label = `S${splitTableSeq}`;
+  const code = `SPLIT${String(splitTableSeq).padStart(3, '0')}`;
+  await db.query(`insert into restaurant_tables (restaurant_id, branch_id, label, seats, sort_order)
+    values ('22222222-0000-0000-0000-000000000001', $1, $2, 4, 900)`, [BRANCH, label]);
+  const t = await one(`select id from restaurant_tables where branch_id = $1 and label = $2`,
+    [BRANCH, label]);
+  await db.query(`insert into table_qr_codes (restaurant_id, branch_id, table_id, public_code)
+    values ('22222222-0000-0000-0000-000000000001', $1, $2, $3)`, [BRANCH, t.id, code]);
+  const open = await one(`select open_table_session($1) as s`, [code]);
+  const sid = open.s.session_id;
+  await actAsGuest(sid);
+  await db.query(`select place_order($1, $2, $3::jsonb, $4, $5, $6)`,
+    [sid, ref, JSON.stringify(items), INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+  await actAsService();
+  const lines = await q(`select id from order_items where session_id = $1`, [sid]);
+  await actAs(AUTH.waiter1);
+  for (const l of lines) await db.query(`select mark_item_served($1)`, [l.id]);
+  await actAs(AUTH.cashier);
+  const inv = await one(`select issue_invoice($1) as r`, [sid]);
+  await actAsService();
+  const row = await one(`select * from invoices where id = $1`, [inv.r.invoice_id]);
+  return { sessionId: sid, invoiceId: row.id, total: Number(row.total_paise), number: row.invoice_number };
+}
+
+let splitInvoice;
+
+await test('an equal split of an awkward total still adds up to the bill', async () => {
+  splitInvoice = await billedTable([{ item_id: '88888888-0000-0000-0000-000000000001', quantity: 1 }], `split-${Date.now()}`);
+
+  await actAs(AUTH.cashier);
+  const r = await one(`select split_invoice($1, 'equal', 3) as r`, [splitInvoice.invoiceId]);
+  assertEq(r.r.splits.length, 3, 'three ways');
+
+  const sum = r.r.splits.reduce((n, s) => n + Number(s.amount_paise), 0);
+  // The constraint trigger from 0010 would have refused anything else, but
+  // asserting it here says WHAT the right answer is, not merely that the
+  // database accepted one.
+  assertEq(sum, splitInvoice.total, 'the shares add up to the bill exactly');
+
+  const amounts = r.r.splits.map((s) => Number(s.amount_paise));
+  const spread = Math.max(...amounts) - Math.min(...amounts);
+  // A bill that does not divide by three leaves a paisa or two over. It
+  // goes to the earliest splits, so nobody differs by more than one.
+  assert(spread <= 1, `nobody pays more than a paisa over anyone else: spread ${spread}`);
+  assertEq(amounts[0] >= amounts[2], true, 'and the leftover goes to the earliest');
+});
+
+await test('each split gets its own payment reference', async () => {
+  await actAsService();
+  const refs = await q(`select payment_reference from invoice_splits
+                         where invoice_id = $1 order by split_number`, [splitInvoice.invoiceId]);
+  assertEq(new Set(refs.map((r) => r.payment_reference)).size, 3, 'three distinct references');
+  assert(refs[0].payment_reference.startsWith(splitInvoice.number),
+    'each one names the bill it belongs to');
+});
+
+await test('a split can be paid on its own, and the bill knows', async () => {
+  await actAsService();
+  const split = await one(`select id, amount_paise from invoice_splits
+                            where invoice_id = $1 order by split_number limit 1`,
+    [splitInvoice.invoiceId]);
+
+  await actAs(AUTH.cashier);
+  // The payment RPCs have taken a p_split_id since 0023 with nothing able
+  // to supply one. This is the first time that argument carries a value.
+  const pay = await one(`select create_upi_payment_request($1, $2) as r`,
+    [splitInvoice.invoiceId, split.id]);
+  const ref = `SPLITREF${Date.now()}`;
+  await db.query(`select claim_upi_payment($1, $2)`, [pay.r.payment_id, ref]);
+  await db.query(`select verify_payment($1, true, $2)`, [pay.r.payment_id, ref]);
+
+  await actAsService();
+  const after = await one(`select paid_paise, balance_paise, status from invoice_splits
+                            where id = $1`, [split.id]);
+  assertEq(Number(after.paid_paise), Number(split.amount_paise), 'that share is settled');
+  assertEq(Number(after.balance_paise), 0, 'and owes nothing');
+
+  const inv = await one(`select paid_paise, balance_paise, status from invoices where id = $1`,
+    [splitInvoice.invoiceId]);
+  assertEq(Number(inv.paid_paise), Number(split.amount_paise), 'the bill has that much of it');
+  assert(Number(inv.balance_paise) > 0, 'and is still owed the rest');
+  assert(inv.status !== 'paid', 'one guest paying does not settle the table');
+});
+
+await test('a split that has been paid cannot be rearranged underneath it', async () => {
+  await actAs(AUTH.cashier);
+  await expectError(() => db.query(`select split_invoice($1, 'equal', 4)`, [splitInvoice.invoiceId]),
+    'already been paid', 'somebody has already paid against this arrangement');
+  await expectError(() => db.query(`select clear_invoice_splits($1)`, [splitInvoice.invoiceId]),
+    'already been paid', 'and it cannot simply be cleared either');
+});
+
+await test('a custom split must add up, and says so in rupees when it does not', async () => {
+  const bill = await billedTable([{ item_id: '88888888-0000-0000-0000-000000000002', quantity: 2 }], `custom-${Date.now()}`);
+  await actAs(AUTH.cashier);
+
+  await expectError(() => db.query(`select split_invoice($1, 'custom', null, $2::jsonb)`,
+    [bill.invoiceId, JSON.stringify([
+      { label: 'Asha', amount_paise: 100 },
+      { label: 'Ravi', amount_paise: 100 }])]),
+    'the shares add up to', 'a mistyped amount is named as such');
+
+  const ok = await one(`select split_invoice($1, 'custom', null, $2::jsonb) as r`,
+    [bill.invoiceId, JSON.stringify([
+      { label: 'Asha', amount_paise: 1000 },
+      { label: 'Ravi', amount_paise: bill.total - 1000 }])]);
+  assertEq(ok.r.splits.length, 2, 'an uneven split is fine when it balances');
+  assertEq(ok.r.splits[0].label, 'Asha', 'and the names are kept');
+});
+
+await test('splitting by items shares out the bill-level figures too', async () => {
+  const bill = await billedTable([
+    { item_id: '88888888-0000-0000-0000-000000000001', quantity: 1 },
+    { item_id: '88888888-0000-0000-0000-000000000002', quantity: 1 },
+  ], `items-${Date.now()}`);
+
+  await actAsService();
+  const lines = await q(`select id, description, total_paise from invoice_lines
+                          where invoice_id = $1 order by sort_order`, [bill.invoiceId]);
+  assert(lines.length >= 2, `two dishes to divide: ${lines.length}`);
+
+  await actAs(AUTH.cashier);
+  const r = await one(`select split_invoice($1, 'by_items', null, $2::jsonb) as r`,
+    [bill.invoiceId, JSON.stringify([
+      { label: 'Asha', lines: [{ line_id: lines[0].id }] },
+      { label: 'Ravi', lines: lines.slice(1).map((l) => ({ line_id: l.id })) },
+    ])]);
+
+  const sum = r.r.splits.reduce((n, s) => n + Number(s.amount_paise), 0);
+  assertEq(sum, bill.total, 'the two shares still add up to the bill');
+  // Each person carries their own dish, so the bigger dish is the bigger
+  // share — not half each.
+  const asha = r.r.splits.find((s) => s.label === 'Asha');
+  assertEq(Number(asha.amount_paise), Number(lines[0].total_paise),
+    'with no bill-level charges, a share is exactly that dish');
+
+  await actAsService();
+  const view = await q(`select label, lines from v_invoice_splits
+                         where invoice_id = $1 order by split_number`, [bill.invoiceId]);
+  assertEq(view[0].lines.length, 1, 'the view says which dish is whose');
+  assertEq(view[0].lines[0].description, lines[0].description, 'by name');
+});
+
+await test('a dish nobody was given stops the split by name', async () => {
+  const bill = await billedTable([
+    { item_id: '88888888-0000-0000-0000-000000000001', quantity: 1 },
+    { item_id: '88888888-0000-0000-0000-000000000002', quantity: 1 },
+  ], `missing-${Date.now()}`);
+  await actAsService();
+  const lines = await q(`select id, description from invoice_lines where invoice_id = $1
+                          order by sort_order`, [bill.invoiceId]);
+
+  await actAs(AUTH.cashier);
+  // Only the first dish is shared out. The second belongs to nobody, which
+  // is money the restaurant would never ask for.
+  await expectError(() => db.query(`select split_invoice($1, 'by_items', null, $2::jsonb)`,
+    [bill.invoiceId, JSON.stringify([
+      { label: 'Asha', lines: [{ line_id: lines[0].id, share_bp: 5000 }] },
+      { label: 'Ravi', lines: [{ line_id: lines[0].id, share_bp: 5000 }] },
+    ])]),
+    lines[1].description, 'the dish left out is named, not just "totals do not match"');
+});
+
+await test('half a dish each is a legitimate split', async () => {
+  const bill = await billedTable([{ item_id: '88888888-0000-0000-0000-000000000001', quantity: 1 }], `halves-${Date.now()}`);
+  await actAsService();
+  const line = await one(`select id from invoice_lines where invoice_id = $1`, [bill.invoiceId]);
+
+  await actAs(AUTH.cashier);
+  const r = await one(`select split_invoice($1, 'by_items', null, $2::jsonb) as r`,
+    [bill.invoiceId, JSON.stringify([
+      { label: 'Asha', lines: [{ line_id: line.id, share_bp: 5000 }] },
+      { label: 'Ravi', lines: [{ line_id: line.id, share_bp: 5000 }] },
+    ])]);
+  const sum = r.r.splits.reduce((n, s) => n + Number(s.amount_paise), 0);
+  assertEq(sum, bill.total, '"we will halve the biryani" still pays for the biryani');
+});
+
+await test('a draft bill is not ready to be split', async () => {
+  await actAsService();
+  splitTableSeq++;
+  const dcode = `SPLIT${String(splitTableSeq).padStart(3, '0')}`;
+  await db.query(`insert into restaurant_tables (restaurant_id, branch_id, label, seats, sort_order)
+    values ('22222222-0000-0000-0000-000000000001', $1, $2, 4, 900)`, [BRANCH, `S${splitTableSeq}`]);
+  const dt = await one(`select id from restaurant_tables where branch_id = $1 and label = $2`,
+    [BRANCH, `S${splitTableSeq}`]);
+  await db.query(`insert into table_qr_codes (restaurant_id, branch_id, table_id, public_code)
+    values ('22222222-0000-0000-0000-000000000001', $1, $2, $3)`, [BRANCH, dt.id, dcode]);
+  const open = await one(`select open_table_session($1) as s`, [dcode]);
+  const sid = open.s.session_id;
+  const draft = await one(`insert into invoices (restaurant_id, branch_id, session_id,
+      invoice_number, status, total_paise, restaurant_name_snapshot, table_label_snapshot)
+    values ('22222222-0000-0000-0000-000000000001', $1, $2, $3, 'draft', 50000,
+            'Spice Garden', '8')
+    returning id`, [BRANCH, sid, `DRAFT-${Date.now()}`]);
+  await actAs(AUTH.cashier);
+  await expectError(() => db.query(`select split_invoice($1, 'equal', 2)`, [draft.id]),
+    'issue the bill before splitting', 'a draft still changes');
+  await actAsService();
+  await db.query(`delete from invoices where id = $1`, [draft.id]);
+  await db.query(`update restaurant_tables set state='available', current_session_id=null
+                   where current_session_id = $1`, [sid]);
+  await db.query(`delete from dining_sessions where id = $1`, [sid]);
+});
+
+await test('a waiter cannot split a bill', async () => {
+  await actAs(AUTH.waiter1);
+  await expectError(() => db.query(`select split_invoice($1, 'equal', 2)`, [splitInvoice.invoiceId]),
+    'not allowed', 'bill.split is not a waiter right');
+});
+
+await test('a rival restaurant cannot split this one\u2019s bill', async () => {
+  await actAs(RIVAL_AUTH);
+  await expectError(() => db.query(`select split_invoice($1, 'equal', 2)`, [splitInvoice.invoiceId]),
+    'no such invoice', 'the bill is not theirs to see, let alone divide');
+});
+
+await test('one way is not a split, and neither is nothing', async () => {
+  const bill = await billedTable([{ item_id: '88888888-0000-0000-0000-000000000002', quantity: 1 }], `degenerate-${Date.now()}`);
+  await actAs(AUTH.cashier);
+  await expectError(() => db.query(`select split_invoice($1, 'equal', 1)`, [bill.invoiceId]),
+    'at least two', 'splitting a bill one way is just the bill');
+  await expectError(() => db.query(`select split_invoice($1, 'sideways', 2)`, [bill.invoiceId]),
+    'unknown way to split', 'and a strategy nobody implemented is refused by name');
+});
+
 // --- summary --------------------------------------------------------------
 await db.exec('reset role');
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);
