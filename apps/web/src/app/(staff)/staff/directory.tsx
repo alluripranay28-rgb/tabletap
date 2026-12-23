@@ -15,6 +15,31 @@ type Props = {
 };
 
 export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, myPermissions }: Props) {
+  // A temporary password, held only long enough to be read out loud. It is
+  // never stored and never sent again: closing this clears it, and asking
+  // twice produces a different one. The alternative — emailing it — is the
+  // path that already exists at /reset and is not what this is for.
+  const [handover, setHandover] = useState<{ name: string; password: string } | null>(null);
+  const [resetting, setResetting] = useState<string | null>(null);
+
+  const resetPassword = useCallback(async (staffId: string, name: string) => {
+    setResetting(staffId);
+    try {
+      const response = await fetch('/api/staff/reset-password', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ staffId }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? 'Could not reset the password.');
+      setHandover({ name: body.name, password: body.password });
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : 'Could not reset the password.');
+    } finally {
+      setResetting(null);
+    }
+  }, []);
+
   const supabase = useMemo(() => createClient(), []);
   const [rows, setRows] = useState(initialRows);
   const [open, setOpen] = useState<string | null>(null);
@@ -85,6 +110,30 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
         </p>
       ) : null}
 
+      {handover ? (
+        <div
+          role="status"
+          className="mb-3 rounded-lg border border-green-200 bg-green-50 p-3
+                     motion-safe:animate-[fadeIn_200ms_ease-out]"
+        >
+          <p className="text-sm text-green-900">
+            New password for <span className="font-medium">{handover.name}</span>:
+          </p>
+          <p className="mt-1 font-mono text-lg tracking-tight text-green-950">{handover.password}</p>
+          <p className="mt-1 text-xs text-green-800">
+            Read it to them now — it is not shown again. Ask them to change it once they are in.
+          </p>
+          <button
+            type="button"
+            onClick={() => setHandover(null)}
+            className="mt-2 rounded-md border border-green-300 bg-white px-3 py-1 text-xs
+                       transition-colors hover:bg-green-100"
+          >
+            Done
+          </button>
+        </div>
+      ) : null}
+
       <ul className="space-y-2">
         {rows.map((row) => (
           <li key={row.staff_id} className="rounded-lg border border-neutral-200">
@@ -128,6 +177,22 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
                   className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
                 >
                   {row.is_active ? 'Deactivate' : 'Reactivate'}
+                </button>
+              ) : null}
+
+              {/* Only where it can work: the person has a sign-in, is not
+                  you, and is not an owner. The server checks all of this
+                  again and also checks seniority — this is just not
+                  offering a button that would be refused. */}
+              {row.staff_id !== selfStaffId && row.can_sign_in && row.role !== 'owner' ? (
+                <button
+                  type="button"
+                  disabled={resetting === row.staff_id}
+                  onClick={() => resetPassword(row.staff_id, row.full_name)}
+                  className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm
+                             transition-colors hover:bg-neutral-50 disabled:opacity-40"
+                >
+                  {resetting === row.staff_id ? 'Resetting…' : 'Reset password'}
                 </button>
               ) : null}
             </div>

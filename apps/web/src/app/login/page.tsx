@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { LoginForm } from './form';
 
 export default async function LoginPage({
@@ -21,6 +22,13 @@ export default async function LoginPage({
       )}
 
       <LoginForm next={next ?? '/'} />
+
+      <Link
+        href="/reset"
+        className="mt-4 text-sm text-ink-500 underline underline-offset-4 transition-colors hover:text-ink-900"
+      >
+        Forgot your password?
+      </Link>
     </main>
   );
 }
