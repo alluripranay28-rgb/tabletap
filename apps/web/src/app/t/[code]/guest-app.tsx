@@ -37,6 +37,16 @@ type Item = {
   is_recommended: boolean;
   is_bestseller: boolean;
   menu_item_variants: Variant[];
+  /**
+   * The shared library match (module 5, 0046). A restaurant's own photo on
+   * image_url always wins; this is what a restaurant that has uploaded
+   * nothing gets, so a new menu is not a wall of grey boxes on day one.
+   * PostgREST returns a to-one embed as an object at runtime, but types it
+   * as an array — the generated types cannot tell a one-to-one foreign key
+   * from a one-to-many. Rather than cast the truth away, both shapes are
+   * accepted and normalised where it is read.
+   */
+  dish_images: { image_url: string | null }[] | { image_url: string | null } | null;
 };
 type Category = { id: string; name: string; description: string | null; is_paused: boolean };
 
@@ -431,6 +441,7 @@ export function GuestApp({
           {
             itemId: item.id,
             name: item.name,
+            imageUrl: photoFor(item),
             // No variant is sent to the server: place_order resolves the
             // default itself, from the live menu. Naming it here would be a
             // second source of truth for the same decision.
@@ -785,8 +796,15 @@ export function GuestApp({
                         available ? 'border-ink-200' : 'border-ink-200 opacity-60'
                       }`}
                     >
+                      <ItemPhoto item={item} />
+
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
+                        {/* wrap, not truncate: the photo takes 64px of a
+                            375px phone, and "Paneer Tikka" next to a
+                            Bestseller pill does not fit on one line. A dish
+                            a guest cannot read the name of is worse than a
+                            dish shown without a pill. */}
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                           <span
                             aria-label={item.diet === 'non_veg' ? 'Non-vegetarian' : 'Vegetarian'}
                             className={`size-3 shrink-0 rounded-sm ring-1 ${
@@ -799,7 +817,7 @@ export function GuestApp({
                               }`}
                             />
                           </span>
-                          <h3 className="truncate text-sm font-medium text-ink-900">{item.name}</h3>
+                          <h3 className="text-sm font-medium leading-snug text-ink-900">{item.name}</h3>
                           {item.is_bestseller && <Pill tone="warn">Bestseller</Pill>}
                         </div>
                         {item.short_description && (
@@ -939,5 +957,54 @@ export function GuestApp({
         />
       )}
     </div>
+  );
+}
+
+/**
+ * The photo on a menu row.
+ *
+ * A restaurant's own picture of its own dish is always the right one, so
+ * image_url wins. The shared library (0046) is the fallback, and the point
+ * of it is that a restaurant which has photographed nothing still gets a
+ * menu worth looking at on its first day rather than a column of grey
+ * squares.
+ *
+ * Nothing at all is better than something wrong: a dish with no photo gets
+ * no box, not a placeholder. The research behind the themes is blunt about
+ * this — a bad or generic photograph sells worse than none, because it
+ * makes the kitchen look careless. The same reasoning is why a broken URL
+ * removes the element rather than leaving the browser's torn-image icon.
+ *
+ * loading="lazy" and the fixed box matter more here than anywhere else in
+ * the app: this list is long, it is the first thing a guest sees after
+ * scanning, and it is loading over a restaurant's wifi. Width and height
+ * are set so the row does not jump as each picture arrives.
+ */
+/**
+ * One place that decides which picture a dish has, so the menu row and the
+ * cart line can never disagree about it.
+ */
+function photoFor(item: Item): string | null {
+  const library = Array.isArray(item.dish_images) ? item.dish_images[0] : item.dish_images;
+  return item.image_url ?? library?.image_url ?? null;
+}
+
+function ItemPhoto({ item }: { item: Item }) {
+  const [broken, setBroken] = useState(false);
+  const src = photoFor(item);
+  if (!src || broken) return null;
+
+  return (
+    <img
+      src={src}
+      alt=""
+      width={64}
+      height={64}
+      loading="lazy"
+      decoding="async"
+      onError={() => setBroken(true)}
+      className="size-16 shrink-0 rounded-lg object-cover ring-1 ring-ink-200
+                 transition-opacity duration-300"
+    />
   );
 }

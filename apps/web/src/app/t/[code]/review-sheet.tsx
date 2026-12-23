@@ -6,6 +6,8 @@ import { formatPaise } from '@tabletap/shared';
 export type ReviewLine = {
   itemId: string;
   name: string;
+  /** Resolved by the caller: the restaurant's own photo, else the library's. */
+  imageUrl: string | null;
   variantName: string | null;
   quantity: number;
   unitPaise: number;
@@ -72,7 +74,25 @@ export function ReviewSheet({
 
         <ul className="divide-y divide-ink-100 px-5">
           {lines.map((line) => (
-            <li key={line.itemId} className="flex items-baseline gap-3 py-3">
+            <li key={line.itemId} className="flex items-center gap-3 py-3">
+              {/* The picture earns its place here as much as on the menu:
+                  this is the screen where a guest checks they ordered what
+                  they meant to, and a photograph answers that faster than a
+                  name does. A line with no photo keeps the quantity in the
+                  same column as the others rather than shifting the row. */}
+              {line.imageUrl ? (
+                <img
+                  src={line.imageUrl}
+                  alt=""
+                  width={44}
+                  height={44}
+                  loading="lazy"
+                  decoding="async"
+                  className="size-11 shrink-0 rounded-lg object-cover ring-1 ring-ink-200"
+                />
+              ) : (
+                <span className="size-11 shrink-0" aria-hidden />
+              )}
               <span className="shrink-0 text-sm font-semibold tabular text-ink-500">{line.quantity}×</span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-ink-900">{line.name}</p>

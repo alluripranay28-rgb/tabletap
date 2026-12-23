@@ -137,6 +137,19 @@ async function storage(path, method, body, contentType) {
 // --- the public bucket -------------------------------------------------
 const made = await storage('bucket', 'POST',
   JSON.stringify({ id: BUCKET, name: BUCKET, public: true }), 'application/json');
+/** jpg/jpeg/png/webp from a URL's path, defaulting to jpg. */
+function extensionOf(url) {
+  let pathname;
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    pathname = String(url).split('?')[0];
+  }
+  const last = pathname.split('/').pop() ?? '';
+  const guess = (last.includes('.') ? last.split('.').pop() : '').toLowerCase();
+  return ['jpg', 'jpeg', 'png', 'webp'].includes(guess) ? guess : 'jpg';
+}
+
 console.log(made.ok ? `bucket ${BUCKET} created` : `bucket ${BUCKET}: ${(await made.text()).slice(0, 90)}`);
 
 const client = new pg.Client({ connectionString: dbUrl });
@@ -163,14 +176,21 @@ for (let i = 0; i < catalogue.length; i += 20) {
       const img = await fetch(info.thumb, { headers: { 'user-agent': UA } });
       if (!img.ok) { report.failed.push(`${dish.slug} (download ${img.status})`); continue; }
       const bytes = Buffer.from(await img.arrayBuffer());
-      const ext = (info.thumb.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z]/g, '') || 'jpg';
+      // The extension comes from the URL's PATH, never from the whole URL.
+      // A Wikimedia thumb URL carries query parameters and more than one
+      // dot, so splitting the whole string on '.' and stripping non-letters
+      // produced names like "butter-chicken.orgutmcampaignimageinfo...".
+      // They served — the content type was hard-coded to jpeg and every
+      // source happened to be a JPEG — but the first PNG would have been
+      // stored as image/jpeg under a nonsense name.
+      const ext = extensionOf(info.thumb);
       const path = `${dish.slug}.${ext}`;
 
       const up = await storage(`object/${BUCKET}/${path}`, 'POST', bytes,
-        ext === 'png' ? 'image/png' : 'image/jpeg');
+        ({ png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg', jpeg: 'image/jpeg' })[ext] ?? 'image/jpeg');
       if (!up.ok && up.status !== 409) {
         const again = await storage(`object/${BUCKET}/${path}`, 'PUT', bytes,
-          ext === 'png' ? 'image/png' : 'image/jpeg');
+          ({ png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg', jpeg: 'image/jpeg' })[ext] ?? 'image/jpeg');
         if (!again.ok) { report.failed.push(`${dish.slug} (upload ${again.status})`); continue; }
       }
 
