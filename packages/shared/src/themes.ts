@@ -8,30 +8,49 @@
  * outcome — most would pick the first one anyway, and the rest would be
  * dead code carrying a maintenance cost forever.
  *
- * ON COLOUR AND ORDER VALUE, HONESTLY
+ * ON COLOUR AND ORDER VALUE — WHAT THE EVIDENCE ACTUALLY SAYS
  *
- * There is a large popular literature claiming specific colours cause
- * specific buying behaviour — red makes people hungry, orange makes them
- * impulsive. The actual research is much weaker than the claims: effects are
- * small, inconsistent between studies, and heavily confounded by brand
- * familiarity and context. Anyone promising a conversion lift from a hex
- * code is selling something.
+ * This was researched rather than assumed, because the brief was to pick
+ * colours that increase orders. The honest finding is that colour is the
+ * wrong lever to pull.
  *
- * What does hold up, and is what these themes are actually built on:
+ * NOT SUPPORTED. The restaurant-industry claim that warm colours stimulate
+ * appetite and blue suppresses it circulates widely on supplier and
+ * catering sites and is rarely traced to a primary study. Vendor posts
+ * quoting precise figures — "red +12%, blue -8%, from 50,000 menus" —
+ * publish no method. The most-cited red-colour research measured emotional
+ * association and task performance, not food choice. A 2025 study did find
+ * blue *lighting* lowered appetite ratings, but that is a dining room's
+ * lights, not a menu's palette, and it was small and exploratory.
  *
- *   - Contrast drives action. A primary button that clearly stands out from
- *     everything around it is pressed more often than one that blends in.
- *     This is a legibility and attention effect, not a colour-meaning one,
- *     and it is the single biggest lever here.
- *   - Photographs of food sell food. This matters far more than the palette
- *     around them, which is why every theme leaves the image area neutral
- *     and never tints it.
- *   - Price presentation affects spend more than hue: no currency clutter,
- *     no decimal padding on round numbers, and the price never competing
- *     with the add button for attention.
- *   - Legibility under bad conditions. A guest reads this on a phone, at
- *     arm's length, in a dim dining room or in direct sun, often with a
- *     cracked screen. Every pairing below clears WCAG AA for body text.
+ * SUPPORTED, AND MUCH MORE STRONGLY. Three things move orders:
+ *
+ *   1. Photographs. Items shown with a photo are reported to sell
+ *      substantially better than the same items as text — and, importantly,
+ *      BAD photographs are reported to sell worse than none at all. That
+ *      asymmetry is the argument for the shared, curated library in 0046
+ *      over letting each owner upload a phone snap taken under a tube
+ *      light, and it is worth more than every colour decision in this file.
+ *   2. Contrast and legibility. Attention and information clarity have far
+ *      better support than any colour-meaning rule. A guest reads this on a
+ *      phone, at arm's length, in a dim dining room or direct sun, often
+ *      through a cracked screen.
+ *   3. Descriptive item names. Sensory descriptions outperform plain names;
+ *      the famous Cornell figure comes from a lab later found to have
+ *      committed research misconduct, but independent work on pictures plus
+ *      descriptive naming points the same way.
+ *
+ * So these themes do not try to make anyone hungry with a hex code. They
+ * make the photograph the loudest thing on the card, give the action button
+ * the highest contrast on the screen, keep every text pairing above WCAG AA,
+ * and otherwise differ only in register — what kind of place this is. That
+ * is a claim that can be defended; a promised uplift would not be.
+ *
+ * The one place a real uplift is available is measurable rather than
+ * decorative: suggest_upsell (0048) puts two relevant items in front of a
+ * guest who has already decided to order. If order value is the goal, that
+ * is where to look, and it can be A/B tested per restaurant because
+ * upsell_enabled is a column.
  *
  * So the themes differ mainly in register — what kind of place this is —
  * and each keeps the same structural rules. That is a defensible claim; a
