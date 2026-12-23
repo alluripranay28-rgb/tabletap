@@ -7,8 +7,10 @@ export type BrandingRow = {
   gstin: string | null;
   fssai_licence_no: string | null;
   logo_url: string | null;
+  banner_url: string | null;
   brand_primary: string | null;
   brand_accent: string | null;
+  menu_theme_key: string;
   welcome_message: string | null;
   default_locale: string;
 };

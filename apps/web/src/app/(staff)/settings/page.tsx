@@ -33,7 +33,7 @@ export default async function SettingsPage() {
   const [restaurant, branches, upi, whatsapp] = await Promise.all([
     supabase
       .from('restaurants')
-      .select('id, name, legal_name, contact_phone, contact_email, gstin, fssai_licence_no, logo_url, brand_primary, brand_accent, welcome_message, default_locale')
+      .select('id, name, legal_name, contact_phone, contact_email, gstin, fssai_licence_no, logo_url, banner_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale')
       .eq('id', identity.restaurantId)
       .maybeSingle(),
     supabase

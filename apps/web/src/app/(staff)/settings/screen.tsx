@@ -1,7 +1,10 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
+
 import { useCallback, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { AppearanceSection } from './appearance';
 import { Card, Pill } from '@/components/ui';
 import { LOCALES, WHATSAPP_EVENTS, type BranchRow, type BrandingRow, type UpiRow, type WhatsAppRow } from './types';
 
@@ -20,17 +23,30 @@ export function SettingsScreen({ allowed, restaurant, branches, upi, whatsapp, r
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const router = useRouter();
+
   const run = useCallback(
     async (success: string, work: () => PromiseLike<{ error: { message: string } | null }>) => {
       setBusy(true);
       setError(null);
       setSaved(null);
       const { error: failure } = await work();
-      if (failure) setError(failure.message);
-      else setSaved(success);
+      if (failure) {
+        setError(failure.message);
+      } else {
+        setSaved(success);
+        // Everything on this screen is rendered from props the server
+        // fetched. Writing to the database without asking for those props
+        // again leaves the page showing the old value under a green
+        // "Saved." — which is the worst of both, because the save really
+        // did happen and the screen says otherwise. Text inputs hid it by
+        // keeping their own typed value; the theme picker, which draws its
+        // selection from the prop, is what exposed it.
+        router.refresh();
+      }
       setBusy(false);
     },
-    [],
+    [router],
   );
 
   return (
@@ -81,6 +97,20 @@ export function SettingsScreen({ allowed, restaurant, branches, upi, whatsapp, r
               supabase
                 .from('whatsapp_settings')
                 .upsert({ restaurant_id: restaurantId, ...patch }, { onConflict: 'restaurant_id' }),
+            )
+          }
+        />
+      ) : null}
+
+      {/* Appearance first: it is the part an owner actually comes here to
+          change, and the part a guest sees. The details card below is
+          paperwork — GSTIN, FSSAI, the legal name. */}
+      {allowed.branding && restaurant ? (
+        <AppearanceSection
+          restaurant={restaurant}
+          onPatch={(patch) =>
+            run('Appearance saved.', () =>
+              supabase.from('restaurants').update(patch).eq('id', restaurantId),
             )
           }
         />
