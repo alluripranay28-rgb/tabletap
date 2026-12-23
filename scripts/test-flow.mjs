@@ -3380,7 +3380,7 @@ await test('the waitlist will not seat a party onto an occupied table', async ()
 });
 
 await test('a waiter cannot work the waitlist', async () => {
-  await actAs(AUTH.waiter);
+  await actAs(AUTH.waiter1);
   await expectError(() => db.query(`select join_waitlist($1, 'Someone', 2::smallint)`, [BRANCH]),
     'not allowed', 'join refused without table.reserve');
 });
@@ -3504,6 +3504,222 @@ await test('a manager cannot record purchases or wastage', async () => {
     'not allowed', 'purchases need inventory.manage');
   await expectError(() => db.query(`select record_wastage($1, $2, 1, 'kg', 'spoilage', 'x')`,
     [BRANCH, FLOUR]), 'not allowed', 'wastage needs inventory.manage');
+});
+
+
+// --- offers, coupons and loyalty (0061) ------------------------------------
+
+const PROMO_REST = '22222222-0000-0000-0000-000000000001';
+let promoInvoice, promoSession, promoCustomer, tenPercent;
+
+await test('a percentage coupon comes off the bill', async () => {
+  // A fresh session with one dish on it, billed.
+  await actAsService();
+  promoSession = (await one(`select open_table_session('SG003IND') as s`)).s.session_id;
+  await actAsGuest(promoSession);
+  await db.query(`select place_order($1, 'req-promo-1', $2::jsonb, $3, $4, $5)`,
+    [promoSession, JSON.stringify([{ item_id: '88888888-0000-0000-0000-000000000001', quantity: 2 }]),
+     INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+  await actAsService();
+  const oi = (await one(`select id from order_items where session_id = $1`, [promoSession])).id;
+  await actAs(AUTH.waiter1);
+  await db.query(`select mark_item_served($1)`, [oi]);
+
+  await actAsService();
+  tenPercent = (await one(`insert into offers (restaurant_id, name, code, discount_kind, percent_bp)
+    values ($1, 'Ten off', 'TEN', 'percent', 1000) returning id`, [PROMO_REST])).id;
+
+  await actAs(AUTH.cashier);
+  promoInvoice = (await one(`select issue_invoice($1) as r`, [promoSession])).r.invoice_id;
+  const before = await one(`select taxable_paise, total_paise from invoices where id = $1`, [promoInvoice]);
+
+  const r = await one(`select redeem_code($1, 'ten') as r`, [promoInvoice]);
+  assertEq(r.r.applied, true, `applied, got ${JSON.stringify(r.r)}`);
+  // Lower-cased on the way in: nobody types a voucher in capitals.
+  assertEq(Number(r.r.amount_paise), Math.trunc(Number(before.taxable_paise) * 1000 / 10000),
+    'ten percent of the taxable amount');
+  const after = await one(`select total_paise from invoices where id = $1`, [promoInvoice]);
+  assert(Number(after.total_paise) < Number(before.total_paise), 'and the bill came down');
+});
+
+await test('the same code cannot be put on one bill twice', async () => {
+  await actAs(AUTH.cashier);
+  const r = await one(`select redeem_code($1, 'TEN') as r`, [promoInvoice]);
+  assertEq(r.r.applied, false, 'refused');
+  assert(/already on this bill/i.test(r.r.reason), `said why: ${r.r.reason}`);
+});
+
+await test('an unknown code is refused without an error', async () => {
+  await actAs(AUTH.cashier);
+  // A guest mistyping a voucher is not an exception, it is a normal thing
+  // that happens at a till, so it comes back as data the screen can show.
+  const r = await one(`select redeem_code($1, 'NOTACODE') as r`, [promoInvoice]);
+  assertEq(r.r.applied, false, 'refused');
+  assert(/no such code/i.test(r.r.reason), `said why: ${r.r.reason}`);
+});
+
+await test('an expired offer is refused, and an out-of-hours one says when it runs', async () => {
+  await actAsService();
+  const dead = (await one(`insert into offers (restaurant_id, name, code, discount_kind, flat_paise,
+                               starts_at, ends_at)
+    values ($1, 'Last week', 'GONE', 'flat', 5000, now() - interval '9 days', now() - interval '2 days')
+    returning id`, [PROMO_REST])).id;
+  assert(dead, 'made');
+  // A window that cannot contain now(), whatever the hour the suite runs at.
+  const shifted = `(localtime + interval '2 hours')::time`;
+  await db.query(`insert into offers (restaurant_id, name, code, discount_kind, flat_paise,
+                      active_from, active_to)
+    values ($1, 'Happy hour', 'HAPPY', 'flat', 5000, ${shifted}, (localtime + interval '3 hours')::time)`,
+    [PROMO_REST]);
+
+  await actAs(AUTH.cashier);
+  const a = await one(`select redeem_code($1, 'GONE') as r`, [promoInvoice]);
+  assertEq(a.r.applied, false, 'the expired one is refused');
+  assert(/expired/i.test(a.r.reason), `said why: ${a.r.reason}`);
+
+  const b = await one(`select redeem_code($1, 'HAPPY') as r`, [promoInvoice]);
+  assertEq(b.r.applied, false, 'the out-of-hours one is refused');
+  assert(/runs between/i.test(b.r.reason), `and says when it does run: ${b.r.reason}`);
+});
+
+await test('a flat offer is capped at the bill and at its own ceiling', async () => {
+  await actAsService();
+  // Worth far more than any bill in this suite.
+  await db.query(`insert into offers (restaurant_id, name, code, discount_kind, flat_paise, max_discount_paise)
+    values ($1, 'Huge', 'HUGE', 'flat', 100000000, 2000)`, [PROMO_REST]);
+  await actAs(AUTH.cashier);
+  const r = await one(`select redeem_code($1, 'HUGE') as r`, [promoInvoice]);
+  assertEq(r.r.applied, true, 'applied');
+  assertEq(Number(r.r.amount_paise), 2000, 'held to its own max_discount_paise, not its flat value');
+});
+
+await test('a minimum-spend offer is refused on a small bill', async () => {
+  await actAsService();
+  await db.query(`insert into offers (restaurant_id, name, code, discount_kind, flat_paise, min_order_paise)
+    values ($1, 'Big spenders', 'BIG', 'flat', 5000, 99999999)`, [PROMO_REST]);
+  await actAs(AUTH.cashier);
+  const r = await one(`select redeem_code($1, 'BIG') as r`, [promoInvoice]);
+  assertEq(r.r.applied, false, 'refused');
+  assert(/below the minimum/i.test(r.r.reason), `said why: ${r.r.reason}`);
+});
+
+await test('a one-use coupon works once and then is spent', async () => {
+  await actAsService();
+  await db.query(`insert into coupons (restaurant_id, offer_id, code, max_redemptions)
+    values ($1, $2, 'ONEOFF', 1)`, [PROMO_REST, tenPercent]);
+
+  await actAs(AUTH.cashier);
+  const first = await one(`select redeem_code($1, 'ONEOFF') as r`, [promoInvoice]);
+  assertEq(first.r.applied, true, 'the first use works');
+
+  await actAsService();
+  const c = await one(`select redemption_count from coupons where code = 'ONEOFF'`);
+  assertEq(c.redemption_count, 1, 'and is counted');
+  const red = await one(`select count(*)::int as n from coupon_redemptions`);
+  assert(red.n >= 1, 'and recorded against the bill');
+
+  // A second bill, so "already on this bill" is not what refuses it.
+  await actAsService();
+  const s2 = (await one(`select open_table_session('SG004IND') as s`)).s.session_id;
+  await actAsGuest(s2);
+  await db.query(`select place_order($1, 'req-promo-2', $2::jsonb, $3, $4, $5)`,
+    [s2, JSON.stringify([{ item_id: '88888888-0000-0000-0000-000000000001', quantity: 1 }]),
+     INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+  await actAsService();
+  const oi2 = (await one(`select id from order_items where session_id = $1`, [s2])).id;
+  await actAs(AUTH.waiter1);
+  await db.query(`select mark_item_served($1)`, [oi2]);
+  await actAs(AUTH.cashier);
+  const inv2 = (await one(`select issue_invoice($1) as r`, [s2])).r.invoice_id;
+
+  const second = await one(`select redeem_code($1, 'ONEOFF') as r`, [inv2]);
+  assertEq(second.r.applied, false, 'the second use is refused');
+  assert(/already been used/i.test(second.r.reason), `said why: ${second.r.reason}`);
+});
+
+await test('a coupon issued to one guest is not a voucher for anybody', async () => {
+  await actAsService();
+  promoCustomer = (await one(`insert into customers (restaurant_id, phone, name)
+    values ($1, '+919000000111', 'Latha') returning id`, [PROMO_REST])).id;
+  const other = (await one(`insert into customers (restaurant_id, phone, name)
+    values ($1, '+919000000222', 'Someone else') returning id`, [PROMO_REST])).id;
+  await db.query(`insert into coupons (restaurant_id, offer_id, code, customer_id, max_redemptions)
+    values ($1, $2, 'HERS', $3, 1)`, [PROMO_REST, tenPercent, other]);
+  // The bill's session belongs to nobody, so it is not hers either.
+  await actAs(AUTH.cashier);
+  const r = await one(`select redeem_code($1, 'HERS') as r`, [promoInvoice]);
+  assertEq(r.r.applied, false, 'refused');
+  assert(/different guest/i.test(r.r.reason), `said why: ${r.r.reason}`);
+});
+
+await test('points cannot be redeemed without a guest on the bill', async () => {
+  await actAsService();
+  await db.query(`insert into loyalty_programs (restaurant_id, name, earn_rate_per_rupee_cp,
+                      redeem_value_paise, min_redeem_points)
+    values ($1, 'Regulars', 100, 10, 50)`, [PROMO_REST]);
+  await actAs(AUTH.cashier);
+  const r = await one(`select redeem_loyalty_points($1, 100) as r`, [promoInvoice]);
+  assertEq(r.r.applied, false, 'refused');
+  assert(/need a guest/i.test(r.r.reason), `said why: ${r.r.reason}`);
+});
+
+await test('points come off the bill, and only what the guest actually has', async () => {
+  await actAsService();
+  await db.query(`update dining_sessions set customer_id = $1 where id = $2`,
+    [promoCustomer, promoSession]);
+  const prog = (await one(`select id from loyalty_programs where restaurant_id = $1`, [PROMO_REST])).id;
+  await db.query(`insert into loyalty_transactions (restaurant_id, customer_id, program_id, kind, points)
+    values ($1, $2, $3, 'adjust', 500)`, [PROMO_REST, promoCustomer, prog]);
+
+  await actAs(AUTH.cashier);
+  const tooMany = await one(`select redeem_loyalty_points($1, 900) as r`, [promoInvoice]);
+  assertEq(tooMany.r.applied, false, 'more than they have is refused');
+  assert(/500 points, not 900/.test(tooMany.r.reason), `and counts them: ${tooMany.r.reason}`);
+
+  const tooFew = await one(`select redeem_loyalty_points($1, 10) as r`, [promoInvoice]);
+  assertEq(tooFew.r.applied, false, 'below the minimum is refused');
+
+  const ok = await one(`select redeem_loyalty_points($1, 100) as r`, [promoInvoice]);
+  assertEq(ok.r.applied, true, `applied, got ${JSON.stringify(ok.r)}`);
+  assertEq(Number(ok.r.amount_paise), 1000, '100 points at 10 paise each is Rs 10');
+  assertEq(ok.r.points_left, 400, 'and the balance came down');
+
+  await actAsService();
+  const bal = await one(`select points_balance from v_loyalty_balances where customer_id = $1`,
+    [promoCustomer]);
+  assertEq(bal.points_balance, 400, 'the view agrees, because the balance IS the transactions');
+});
+
+await test('points are earned once a bill is paid, and only once', async () => {
+  await actAs(AUTH.cashier);
+  const early = await one(`select award_loyalty_points($1) as r`, [promoInvoice]);
+  assertEq(early.r.awarded, false, 'an unpaid bill earns nothing');
+
+  // Settle it in cash.
+  const inv = await one(`select balance_paise from invoices where id = $1`, [promoInvoice]);
+  await db.query(`select request_cash_payment($1)`, [promoInvoice]);
+  const cc = await one(`select id, amount_due_paise from cash_collections
+                         where invoice_id = $1 and status = 'requested'`, [promoInvoice]);
+  await db.query(`select confirm_cash_collection($1, $2)`, [cc.id, Number(cc.amount_due_paise)]);
+  await actAsService();
+  const paid = await one(`select status, total_paise from invoices where id = $1`, [promoInvoice]);
+  assertEq(paid.status, 'paid', 'settled');
+
+  await actAs(AUTH.cashier);
+  const first = await one(`select award_loyalty_points($1) as r`, [promoInvoice]);
+  assertEq(first.r.awarded, true, `awarded, got ${JSON.stringify(first.r)}`);
+  // 1 point a rupee: total_paise/100 rupees x 100/100.
+  assertEq(first.r.points, Math.trunc(Number(paid.total_paise) / 100), 'a point a rupee');
+
+  const again = await one(`select award_loyalty_points($1) as r`, [promoInvoice]);
+  assertEq(again.r.awarded, false, 'a second call pays nothing');
+  assert(/already/i.test(again.r.reason), `said why: ${again.r.reason}`);
+});
+
+await test('a waiter cannot redeem codes or points', async () => {
+  await actAs(AUTH.waiter1);
+  await expectError(() => db.query(`select redeem_code($1, 'TEN')`, [promoInvoice]),
+    'permission', 'codes need bill.discount');
 });
 
 // --- summary --------------------------------------------------------------

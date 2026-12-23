@@ -6,6 +6,8 @@ import { createClient } from '@/lib/supabase/client';
 import { useRealtimeFeed } from '@/lib/realtime';
 import {
   applyBillDiscount,
+  redeemCode,
+  redeemLoyaltyPoints,
   cancelOrderItem,
   completeRefund,
   markItemComplimentary,
@@ -282,6 +284,26 @@ export function BillsBoard({
                 r.applied
                   ? `${formatPaise(r.amount_paise)} taken off — the bill is now ${formatPaise(r.total_paise)}.`
                   : `${formatPaise(r.amount_paise)} is over your limit, so it has gone to the owner.`,
+              );
+            })
+          }
+          onRedeemCode={(code) =>
+            void run(async () => {
+              const r = await redeemCode(supabase, bill.invoice_id, code);
+              setNote(
+                r.applied
+                  ? `${r.offer_name} — ${formatPaise(r.amount_paise)} off. The bill is now ${formatPaise(r.total_paise)}.`
+                  : r.reason,
+              );
+            })
+          }
+          onRedeemPoints={(points) =>
+            void run(async () => {
+              const r = await redeemLoyaltyPoints(supabase, bill.invoice_id, points);
+              setNote(
+                r.applied
+                  ? `${formatPaise(r.amount_paise)} off. ${r.points_left} points left.`
+                  : r.reason,
               );
             })
           }

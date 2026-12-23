@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { formatPaise, parseRupeesToPaise } from '@tabletap/shared';
 import type { BillLine, BillRow } from './types';
 
-type Mode = 'menu' | 'reopen' | 'void' | 'correct' | 'refund' | 'discount' | 'comp';
+type Mode = 'menu' | 'reopen' | 'void' | 'correct' | 'refund' | 'discount' | 'comp' | 'code' | 'points';
 
 const STATUS_TONE: Record<string, string> = {
   draft: 'bg-ink-100 text-ink-700',
@@ -41,6 +41,8 @@ export function BillPanel({
   onCancelLine,
   onRefund,
   onDiscount,
+  onRedeemCode,
+  onRedeemPoints,
   onComplimentary,
 }: {
   bill: BillRow;
@@ -63,6 +65,8 @@ export function BillPanel({
   onCancelLine: (orderItemId: string, reason: string) => void;
   onRefund: (amountPaise: number, method: 'cash' | 'upi_manual' | 'bank_transfer', reason: string) => void;
   onDiscount: (kind: 'percent' | 'flat', value: number, reason: string) => void;
+  onRedeemCode: (code: string) => void;
+  onRedeemPoints: (points: number) => void;
   onComplimentary: (orderItemId: string, reason: string) => void;
 }) {
   const [mode, setMode] = useState<Mode>('menu');
@@ -71,6 +75,8 @@ export function BillPanel({
   const [method, setMethod] = useState<'cash' | 'upi_manual' | 'bank_transfer'>('cash');
   const [discountKind, setDiscountKind] = useState<'percent' | 'flat'>('percent');
   const [percent, setPercent] = useState('10');
+  const [code, setCode] = useState('');
+  const [points, setPoints] = useState('');
 
   const reopened = bill.status === 'reopened';
   const voidable = bill.paid_paise === 0 && bill.status !== 'void';
@@ -216,6 +222,24 @@ export function BillPanel({
                 <Note>goes to the owner if over your limit</Note>
               </Action>
             )}
+            {/* Offered whenever the bill can be discounted, without first
+                checking that a programme or any offer exists. The panel does
+                not know either, and threading that state through to find out
+                costs more than the one refusal it would save — and the
+                refusal names the reason, which is what the cashier has to
+                tell the guest anyway. */}
+            {can.discount && discountable && (
+              <Action onClick={() => choose('code')}>
+                Apply a code
+                <Note>a voucher or a running offer</Note>
+              </Action>
+            )}
+            {can.discount && discountable && (
+              <Action onClick={() => choose('points')}>
+                Pay with points
+                <Note>needs the guest on the bill</Note>
+              </Action>
+            )}
             {can.complimentary && reopened && lines.length > 0 && (
               <Action onClick={() => choose('comp')}>Put an item on the house</Action>
             )}
@@ -314,6 +338,59 @@ export function BillPanel({
               className="pressable mt-3 w-full rounded-lg bg-[var(--action)] px-4 py-2.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40"
             >
               {busy ? 'Applying…' : 'Take it off'}
+            </button>
+            <BackButton onClick={() => setMode('menu')} />
+          </div>
+        )}
+
+        {mode === 'code' && (
+          <div className="mt-4">
+            <label className="block text-sm font-medium text-ink-800">
+              The code the guest gave you
+              <input
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                // Upper-cased on the way in at the database, so what they
+                // typed on a napkin in any case will match.
+                placeholder="e.g. DIWALI20"
+                autoCapitalize="characters"
+                className="mt-1 w-full rounded-lg border border-ink-300 surface px-3 py-2 text-sm uppercase tracking-wide text-ink-900 outline-none focus:border-ink-500"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={busy || !code.trim()}
+              onClick={() => onRedeemCode(code.trim())}
+              className="pressable mt-3 w-full rounded-lg bg-[var(--action)] px-4 py-2.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40"
+            >
+              {busy ? 'Checking…' : 'Apply the code'}
+            </button>
+            <BackButton onClick={() => setMode('menu')} />
+          </div>
+        )}
+
+        {mode === 'points' && (
+          <div className="mt-4">
+            <label className="block text-sm font-medium text-ink-800">
+              How many points
+              <input
+                value={points}
+                onChange={(e) => setPoints(e.target.value)}
+                inputMode="numeric"
+                placeholder="e.g. 200"
+                className="mt-1 w-full rounded-lg border border-ink-300 surface px-3 py-2 text-sm tabular text-ink-900 outline-none focus:border-ink-500"
+              />
+            </label>
+            <p className="mt-1 text-xs text-ink-500">
+              If they have fewer, you will be told how many they do have.
+            </p>
+            <button
+              type="button"
+              disabled={busy || !(Number(points) > 0)}
+              onClick={() => onRedeemPoints(Number(points))}
+              className="pressable mt-3 w-full rounded-lg bg-[var(--action)] px-4 py-2.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40"
+            >
+              {busy ? 'Checking…' : 'Use the points'}
             </button>
             <BackButton onClick={() => setMode('menu')} />
           </div>

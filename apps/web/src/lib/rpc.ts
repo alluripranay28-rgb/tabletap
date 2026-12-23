@@ -274,6 +274,50 @@ export const applyBillDiscount = (
     p_reason: reason,
   });
 
+/**
+ * A code a guest hands over. It may be a one-off coupon or the public code of
+ * an offer, and the person at the till does not know which — so there is one
+ * call, not two.
+ *
+ * A refusal is data, not an error: a mistyped voucher is a normal thing at a
+ * till, and `reason` is written to be shown to the person holding it.
+ */
+export type RedeemCodeResult =
+  | {
+      applied: true;
+      discount_id: string;
+      amount_paise: number;
+      total_paise: number;
+      balance_paise: number;
+      offer_name: string;
+    }
+  | { applied: false; reason: string };
+
+export const redeemCode = (client: SupabaseClient, invoiceId: string, code: string) =>
+  call<RedeemCodeResult>(client, 'redeem_code', { p_invoice_id: invoiceId, p_code: code });
+
+export type RedeemPointsResult =
+  | {
+      applied: true;
+      discount_id: string;
+      amount_paise: number;
+      points_left: number;
+      total_paise: number;
+      balance_paise: number;
+    }
+  | { applied: false; reason: string };
+
+export const redeemLoyaltyPoints = (client: SupabaseClient, invoiceId: string, points: number) =>
+  call<RedeemPointsResult>(client, 'redeem_loyalty_points', {
+    p_invoice_id: invoiceId,
+    p_points: points,
+  });
+
+export const awardLoyaltyPoints = (client: SupabaseClient, invoiceId: string) =>
+  call<{ awarded: boolean; points?: number; reason?: string }>(client, 'award_loyalty_points', {
+    p_invoice_id: invoiceId,
+  });
+
 export const transferTable = (
   client: SupabaseClient,
   sessionId: string,
