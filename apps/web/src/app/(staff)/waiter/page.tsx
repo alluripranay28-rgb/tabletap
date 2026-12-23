@@ -42,6 +42,8 @@ export default async function WaiterPage() {
       initialTasks={(work.data ?? []) as Task[]}
       initialTables={(floor.data ?? []) as FloorTable[]}
       canCollectCash={identity ? can(identity, 'payment.collect_cash') : false}
+      soundEnabled={identity?.soundEnabled ?? false}
+      soundLanguage={identity?.soundLanguage ?? 'en'}
     />
   );
 }

@@ -5,6 +5,7 @@ import { AdminConsole, type InvoiceRow, type JobRunRow, type OverviewRow, type P
 import type { FeatureFlagRow, PlanCatalogueRow } from './plan-builder';
 import { SupportScreen } from '../(staff)/support/support';
 import { AppReleases, type ReleaseRow } from './app-releases';
+import { VoiceLibrary, type ClipRow } from './voice-library';
 import type { TicketRow } from '../(staff)/support/types';
 
 export const dynamic = 'force-dynamic';
@@ -24,8 +25,17 @@ export default async function AdminPage() {
     ? await supabase.from('platform_admins').select('id').eq('auth_user_id', me.user.id).maybeSingle()
     : { data: null };
 
-  const [{ data: restaurants }, plans, invoices, jobRuns, catalogue, features, tickets, releases] =
-    await Promise.all([
+  const [
+    { data: restaurants },
+    plans,
+    invoices,
+    jobRuns,
+    catalogue,
+    features,
+    tickets,
+    releases,
+    clips,
+  ] = await Promise.all([
     supabase.from('v_platform_overview').select('*').order('onboarded_at', { ascending: false }),
     supabase
       .from('plans')
@@ -66,6 +76,14 @@ export default async function AdminPage() {
       .select('id, platform, version_name, version_code, file_url, file_size_bytes, release_notes, is_published, published_at, created_at')
       .eq('platform', 'android')
       .order('version_code', { ascending: false }),
+    // The shared clip library. Ordered so a language's clips sit together
+    // and the list reads the way somebody recording them thinks.
+    supabase
+      .from('voice_clips')
+      .select('id, kind, language, clip_key, audio_url, transcript, is_active')
+      .order('language')
+      .order('kind')
+      .order('clip_key'),
   ]);
 
   const rows = restaurants ?? [];
@@ -142,6 +160,8 @@ export default async function AdminPage() {
 
       <div className="mt-6">
         <AppReleases releases={(releases.data ?? []) as ReleaseRow[]} adminId={adminRow?.id ?? null} />
+
+        <VoiceLibrary clips={(clips.data ?? []) as ClipRow[]} adminId={adminRow?.id ?? null} />
 
       <AdminConsole
           overview={rows as OverviewRow[]}

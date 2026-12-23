@@ -5,6 +5,7 @@ import type { RealtimeEvent } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
 import { updateKitchenItemStatus } from '@/lib/rpc';
 import { useRealtimeFeed } from '@/lib/realtime';
+import { useVoiceAnnouncer } from '@/lib/voice';
 import { ConnectionBadge } from '@/components/connection-badge';
 import { EmptyState, Pill } from '@/components/ui';
 
@@ -44,11 +45,18 @@ export function KitchenBoard({
   initialQueue,
   stations,
   branchId,
+  soundEnabled,
+  soundLanguage,
 }: {
   initialQueue: QueueRow[];
   stations: Array<{ id: string; name: string }>;
   branchId: string;
+  soundEnabled: boolean;
+  soundLanguage: string;
 }) {
+  // A cook's hands are in a pan. The board is the record; this is what
+  // reaches them without one.
+  const announce = useVoiceAnnouncer({ enabled: soundEnabled, language: soundLanguage });
   const [queue, setQueue] = useState(initialQueue);
   const [station, setStation] = useState<string | 'all'>('all');
   const [error, setError] = useState<string | null>(null);
@@ -78,8 +86,9 @@ export function KitchenBoard({
       if (event.event_key.startsWith('order.') || event.event_key.startsWith('item.')) {
         void refresh();
       }
+      void announce(event);
     },
-    [refresh],
+    [refresh, announce],
   );
 
   const { state } = useRealtimeFeed({ scope: 'branch', scopeId: branchId, onEvent, enabled: !!branchId });

@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { ChangePasswordForm } from './form';
+import { SoundSettings } from './sound';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +31,7 @@ export default async function AccountPage() {
   // are allowed to come back empty: a platform administrator has no staff
   // row, and a staff member has no admin row.
   const [{ data: staff }, { data: admin }, { data: release }] = await Promise.all([
-    supabase.from('staff').select('full_name, role').eq('auth_user_id', data.user.id).maybeSingle(),
+    supabase.from('staff').select('id, full_name, role, sound_enabled, sound_language').eq('auth_user_id', data.user.id).maybeSingle(),
     supabase.from('platform_admins').select('full_name, admin_role').eq('auth_user_id', data.user.id).maybeSingle(),
     // Not gated on a permission or a role. A waiter needs the app more
     // than an owner does — they are the one carrying a phone round a
@@ -62,6 +63,16 @@ export default async function AccountPage() {
       <p className="mt-0.5 text-sm text-ink-400">{data.user.email}</p>
 
       <ChangePasswordForm email={data.user.email ?? ''} />
+
+      {/* Only staff have a sound setting: a platform administrator has no
+          staff row and no screen that would speak. */}
+      {staff && (
+        <SoundSettings
+          staffId={staff.id}
+          enabled={staff.sound_enabled ?? true}
+          language={staff.sound_language ?? 'en'}
+        />
+      )}
 
       <AndroidApp release={release} />
     </main>
