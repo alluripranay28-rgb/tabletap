@@ -3297,6 +3297,94 @@ await test('a cashier cannot read the audit trail at all', async () => {
   assertEq(n.n, 0, 'audit history is owner-level');
 });
 
+
+// --- the waitlist (0059) ---------------------------------------------------
+
+await test('the waitlist hands out numbers in order', async () => {
+  await actAs(AUTH.manager);
+  const a = await one(`select join_waitlist($1, 'Anil', 4::smallint) as r`, [BRANCH]);
+  const b = await one(`select join_waitlist($1, 'Bhavna', 2::smallint) as r`, [BRANCH]);
+  const c = await one(`select join_waitlist($1, 'Chetan', 6::smallint) as r`, [BRANCH]);
+  assertEq(a.r.position, 1, 'first party is number 1');
+  assertEq(b.r.position, 2, 'second party is number 2');
+  assertEq(c.r.position, 3, 'third party is number 3');
+});
+
+await test('a party that leaves does not leave a hole in the queue', async () => {
+  await actAs(AUTH.manager);
+  // Bhavna is number 2 of three. When she gives up, Chetan must become 2,
+  // not stay at 3 behind a number nobody holds.
+  const bhavna = await one(
+    `select id, position from waitlist_entries where branch_id = $1 and guest_name = 'Bhavna'`, [BRANCH]);
+  assertEq(bhavna.position, 2, 'precondition: she is second');
+  await db.query(`select update_waitlist_entry($1, 'left')`, [bhavna.id]);
+
+  const after = await db.query(
+    `select guest_name, position from waitlist_entries
+      where branch_id = $1 and status in ('waiting','notified') order by position`, [BRANCH]);
+  assertEq(after.rows.length, 2, 'two parties still waiting');
+  assertEq(after.rows[0].guest_name, 'Anil', 'Anil still first');
+  assertEq(after.rows[0].position, 1, 'Anil still 1');
+  assertEq(after.rows[1].guest_name, 'Chetan', 'Chetan moved up');
+  assertEq(after.rows[1].position, 2, 'Chetan is now 2, not 3');
+
+  const gone = await one(`select position, left_at is not null as left from waitlist_entries where id = $1`, [bhavna.id]);
+  assertEq(gone.position, null, 'somebody who has gone holds no number');
+  assertEq(gone.left, true, 'and the time they went is recorded');
+});
+
+await test('seating from the waitlist opens a real session and closes the gap', async () => {
+  await actAs(AUTH.manager);
+  const free = await one(
+    `select t.id, t.label from restaurant_tables t
+      where t.branch_id = $1
+        and not exists (select 1 from dining_sessions d
+                         where d.table_id = t.id and d.status in ('open','billing','settled'))
+      limit 1`, [BRANCH]);
+  assert(free, 'precondition: a free table exists to seat into');
+
+  const anil = await one(`select id from waitlist_entries where branch_id = $1 and guest_name = 'Anil'`, [BRANCH]);
+  const r = await one(`select seat_from_waitlist($1, $2) as r`, [anil.id, free.id]);
+  assertEq(r.r.seated, true, 'seated');
+
+  // The session must be a real one, indistinguishable from any other.
+  const sess = await one(
+    `select status, opened_via, table_id from dining_sessions where id = $1`, [r.r.session_id]);
+  assertEq(sess.status, 'open', 'the session is open');
+  assertEq(sess.opened_via, 'walk_in', 'recorded as a walk-in');
+  assertEq(sess.table_id, free.id, 'on the table we asked for');
+
+  const tbl = await one(`select state, current_session_id from restaurant_tables where id = $1`, [free.id]);
+  assertEq(tbl.state, 'occupied', 'the table is marked occupied');
+  assertEq(tbl.current_session_id, r.r.session_id, 'and points at the session');
+
+  const chetan = await one(
+    `select position from waitlist_entries where branch_id = $1 and guest_name = 'Chetan'`, [BRANCH]);
+  assertEq(chetan.position, 1, 'Chetan moved up to 1 when Anil was seated');
+});
+
+await test('the waitlist will not seat a party onto an occupied table', async () => {
+  await actAs(AUTH.manager);
+  const busy = await one(
+    `select table_id from dining_sessions where status in ('open','billing','settled') limit 1`);
+  assert(busy, 'precondition: some table is occupied');
+  const chetan = await one(`select id from waitlist_entries where branch_id = $1 and guest_name = 'Chetan'`, [BRANCH]);
+
+  const r = await one(`select seat_from_waitlist($1, $2) as r`, [chetan.id, busy.table_id]);
+  // A refusal this screen acts on comes back as data, not an exception.
+  assertEq(r.r.seated, false, 'refused');
+  assertEq(r.r.blocked, 'table_occupied', 'and says why');
+
+  const still = await one(`select status from waitlist_entries where id = $1`, [chetan.id]);
+  assertEq(still.status, 'waiting', 'and the party is still waiting, not half-seated');
+});
+
+await test('a waiter cannot work the waitlist', async () => {
+  await actAs(AUTH.waiter);
+  await expectError(() => db.query(`select join_waitlist($1, 'Someone', 2::smallint)`, [BRANCH]),
+    'not allowed', 'join refused without table.reserve');
+});
+
 // --- summary --------------------------------------------------------------
 await db.exec('reset role');
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);

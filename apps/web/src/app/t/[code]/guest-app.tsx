@@ -160,6 +160,27 @@ export function GuestApp(props: React.ComponentProps<typeof GuestAppBody>) {
   );
 }
 
+/**
+ * The green-square-and-dot an Indian menu is required to carry beside a
+ * vegetarian dish. The same component draws it on every dish row and on the
+ * filter, so the thing you press to filter is visibly the thing you are
+ * filtering for.
+ */
+function DietMark({ nonVeg, label, className = '' }: { nonVeg: boolean; label?: string; className?: string }) {
+  // Written out in full rather than built from a variable. Tailwind finds
+  // class names by scanning the source as text, so `ring-${colour}` compiles
+  // without complaint and then has no CSS behind it — the mark renders as an
+  // invisible empty box. The build does not catch this.
+  return (
+    <span
+      aria-label={label}
+      className={`size-3 shrink-0 rounded-sm ring-1 ${nonVeg ? 'ring-rose-600' : 'ring-emerald-600'} ${className}`}
+    >
+      <span className={`block size-full scale-50 rounded-full ${nonVeg ? 'bg-rose-600' : 'bg-emerald-600'}`} />
+    </span>
+  );
+}
+
 function GuestAppBody({
   publicCode,
   restaurant,
@@ -918,10 +939,18 @@ function GuestAppBody({
             type="button"
             onClick={() => setVegOnly((v) => !v)}
             aria-pressed={vegOnly}
-            className={`shrink-0 rounded-lg px-3 py-2 text-sm font-medium ring-1 transition ${
+            className={`pressable flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold uppercase tracking-wide ring-1 transition ${
               vegOnly ? 'bg-emerald-600 text-white ring-emerald-600' : 'surface text-ink-700 ring-ink-300'
             }`}
           >
+            {/* The mark stays green on the green pressed state too: it is a
+                food-safety symbol with a fixed colour, not decoration that
+                should inverse with the button. White on green would read as
+                a different symbol. */}
+            <DietMark nonVeg={false} className={vegOnly ? 'bg-white' : ''} />
+            {/* uppercase is a CSS transform, so it does what it should in
+                English and is correctly a no-op in Telugu and Hindi, which
+                have no letter case. */}
             {t('vegOnly')}
           </button>
         </div>
@@ -959,18 +988,10 @@ function GuestAppBody({
                             a guest cannot read the name of is worse than a
                             dish shown without a pill. */}
                         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                          <span
-                            aria-label={item.diet === 'non_veg' ? t('nonVegetarian') : t('vegetarian')}
-                            className={`size-3 shrink-0 rounded-sm ring-1 ${
-                              item.diet === 'non_veg' ? 'ring-rose-600' : 'ring-emerald-600'
-                            }`}
-                          >
-                            <span
-                              className={`block size-full scale-50 rounded-full ${
-                                item.diet === 'non_veg' ? 'bg-rose-600' : 'bg-emerald-600'
-                              }`}
-                            />
-                          </span>
+                          <DietMark
+                            nonVeg={item.diet === 'non_veg'}
+                            label={item.diet === 'non_veg' ? t('nonVegetarian') : t('vegetarian')}
+                          />
                           <h3 className="text-sm font-medium leading-snug text-ink-900">{own(item.name, item.name_translations)}</h3>
                           {item.is_bestseller && <Pill tone="badge">{t('bestseller')}</Pill>}
                         </div>
@@ -1078,9 +1099,19 @@ function GuestAppBody({
             setServiceError(null);
             setServicing(true);
           }}
-          className={`fixed right-4 z-20 rounded-full border border-ink-300 surface px-4 py-3 text-sm font-semibold text-ink-900 shadow-lg ${
+          // Same colour as Add: this is the other thing a guest reaches for,
+          // and on a dark page an outlined button floating over the menu was
+          // the quietest element on screen rather than one of the two loudest.
+          //
+          // White label, asked for directly, rather than the computed one.
+          // On #EC5A45 white measures 3.43: under the 4.5 WCAG AA wants for
+          // text this size, over the 3.0 it accepts for large or bold text,
+          // which this is close to at 14px semibold. Worth knowing rather
+          // than worth overriding.
+          className={`pressable fixed right-4 z-20 rounded-full px-4 py-3 text-sm font-semibold text-white shadow-lg ${
             cartCount > 0 ? 'bottom-24' : 'bottom-6'
           }`}
+          style={{ background: 'var(--action)' }}
         >
           {openRequests.length > 0 ? `${t('askedFor')} ${openRequests.length}` : t('callWaiter')}
         </button>
