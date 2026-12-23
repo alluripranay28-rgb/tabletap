@@ -156,7 +156,7 @@ export function KitchenBoard({
             return (
               <article
                 key={key}
-                className={`rounded-xl border bg-white shadow-sm ${
+                className={`animate-rise rounded-xl border bg-white shadow-sm transition-shadow hover:shadow-md ${
                   overdue > 0 ? 'border-rose-300 ring-1 ring-rose-200' : 'border-ink-200'
                 }`}
               >
@@ -196,7 +196,7 @@ export function KitchenBoard({
                         <button
                           type="button"
                           onClick={() => advance(row)}
-                          className="shrink-0 rounded-lg bg-ink-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-ink-700 active:scale-95"
+                          className="pressable shrink-0 rounded-lg bg-ink-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-ink-700 active:scale-95"
                         >
                           {ACTION_LABEL[row.status]}
                         </button>

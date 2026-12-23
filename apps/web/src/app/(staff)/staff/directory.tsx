@@ -87,7 +87,7 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
     <div className="space-y-4">
       <header className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="text-xl font-semibold">Staff</h1>
-        <p className="text-sm text-neutral-500">
+        <p className="text-sm text-ink-500">
           {rows.filter((r) => r.is_active).length} active · {onDuty} on duty
         </p>
       </header>
@@ -136,7 +136,7 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
 
       <ul className="space-y-2">
         {rows.map((row) => (
-          <li key={row.staff_id} className="rounded-lg border border-neutral-200">
+          <li key={row.staff_id} className="rounded-lg border border-ink-200">
             <div className="flex flex-wrap items-center gap-3 p-3">
               <button
                 type="button"
@@ -146,11 +146,11 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
               >
                 <span className="font-medium">{row.full_name}</span>
                 {row.staff_id === selfStaffId ? (
-                  <span className="ml-2 text-xs text-neutral-400">(you)</span>
+                  <span className="ml-2 text-xs text-ink-400">(you)</span>
                 ) : null}
-                <span className="ml-2 text-sm capitalize text-neutral-500">{row.role}</span>
+                <span className="ml-2 text-sm capitalize text-ink-500">{row.role}</span>
                 {row.branch_name ? (
-                  <span className="ml-2 text-xs text-neutral-400">{row.branch_name}</span>
+                  <span className="ml-2 text-xs text-ink-400">{row.branch_name}</span>
                 ) : null}
               </button>
 
@@ -174,7 +174,7 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
                       row.is_active ? `${row.full_name} deactivated.` : `${row.full_name} is back.`,
                     )
                   }
-                  className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+                  className="rounded-md border border-ink-300 px-3 py-1.5 text-sm disabled:opacity-40"
                 >
                   {row.is_active ? 'Deactivate' : 'Reactivate'}
                 </button>
@@ -189,8 +189,8 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
                   type="button"
                   disabled={resetting === row.staff_id}
                   onClick={() => resetPassword(row.staff_id)}
-                  className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm
-                             transition-colors hover:bg-neutral-50 disabled:opacity-40"
+                  className="rounded-md border border-ink-300 px-3 py-1.5 text-sm
+                             transition-colors hover:bg-ink-50 disabled:opacity-40"
                 >
                   {resetting === row.staff_id ? 'Resetting…' : 'Reset password'}
                 </button>
@@ -198,7 +198,7 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
             </div>
 
             {open === row.staff_id ? (
-              <div className="space-y-4 border-t border-neutral-200 p-3">
+              <div className="space-y-4 border-t border-ink-200 p-3">
                 <Ceilings row={row} isOwner={isOwner} isSelf={row.staff_id === selfStaffId} busy={busy} onSet={call} />
                 <PermissionGrid
                   row={row}
@@ -253,7 +253,7 @@ function Ceilings({
   if (row.role === 'owner') {
     return (
       <Card title="Spending limits">
-        <p className="text-sm text-neutral-500">
+        <p className="text-sm text-ink-500">
           An owner has no ceiling — they are who the ceilings escalate to.
         </p>
       </Card>
@@ -317,7 +317,7 @@ function Ceilings({
             <Field label="On the house ₹" value={comp} onChange={setComp} placeholder="300" />
             <Field label="Refund ₹" value={refund} onChange={setRefund} placeholder="1000" />
           </div>
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-ink-500">
             Leave a box empty to give no authority at all — that action will raise an approval
             every time instead.
           </p>
@@ -325,7 +325,7 @@ function Ceilings({
           <button
             type="submit"
             disabled={busy}
-            className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+            className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
           >
             Save limits
           </button>
@@ -338,10 +338,10 @@ function Ceilings({
 function Limit({ label, value, money }: { label: string; value: number | string | null; money?: boolean }) {
   return (
     <div>
-      <dt className="text-xs text-neutral-500">{label}</dt>
+      <dt className="text-xs text-ink-500">{label}</dt>
       <dd>
         {value === null ? (
-          <span className="text-neutral-400">Must ask</span>
+          <span className="text-ink-400">Must ask</span>
         ) : money ? (
           <Money paise={Number(value)} />
         ) : (
@@ -365,13 +365,13 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs text-neutral-500">{label}</span>
+      <span className="mb-1 block text-xs text-ink-500">{label}</span>
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
         inputMode="decimal"
         placeholder={placeholder}
-        className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+        className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
       />
     </label>
   );
@@ -407,7 +407,7 @@ function PermissionGrid({
   if (row.role === 'owner') {
     return (
       <Card title="Permissions">
-        <p className="text-sm text-neutral-500">
+        <p className="text-sm text-ink-500">
           An owner holds every permission by role, so there is nothing to override.
         </p>
       </Card>
@@ -419,7 +419,7 @@ function PermissionGrid({
       <div className="space-y-3">
         {categories.map((category) => (
           <div key={category}>
-            <p className="mb-1 text-xs font-medium uppercase tracking-wide text-neutral-400">
+            <p className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-400">
               {category}
             </p>
             <ul className="grid gap-1 sm:grid-cols-2">
@@ -453,13 +453,13 @@ function PermissionGrid({
                           )
                         }
                         className={`h-5 w-5 shrink-0 rounded border text-xs disabled:opacity-30 ${
-                          on ? 'border-neutral-900 bg-neutral-900 text-white' : 'border-neutral-300'
+                          on ? 'border-ink-900 bg-ink-900 text-white' : 'border-ink-300'
                         }`}
                         aria-label={`${on ? 'Revoke' : 'Grant'} ${p.label}`}
                       >
                         {on ? '✓' : ''}
                       </button>
-                      <span className={`min-w-0 flex-1 truncate ${on ? '' : 'text-neutral-400'}`}>
+                      <span className={`min-w-0 flex-1 truncate ${on ? '' : 'text-ink-400'}`}>
                         {p.label}
                         {p.is_sensitive ? <span className="ml-1 text-amber-600">•</span> : null}
                       </span>
@@ -474,7 +474,7 @@ function PermissionGrid({
                               `${p.label} back to the ${row.role} default.`,
                             )
                           }
-                          className="shrink-0 text-xs text-neutral-500 underline"
+                          className="shrink-0 text-xs text-ink-500 underline"
                         >
                           {override ? 'added' : 'removed'}
                         </button>
@@ -486,7 +486,7 @@ function PermissionGrid({
           </div>
         ))}
       </div>
-      <p className="mt-3 text-xs text-neutral-500">
+      <p className="mt-3 text-xs text-ink-500">
         <span className="text-amber-600">•</span> moves money or erases evidence. Anything marked
         “added” or “removed” differs from the {row.role} default — tap it to put it back.
       </p>

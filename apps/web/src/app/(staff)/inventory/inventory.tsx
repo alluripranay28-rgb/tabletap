@@ -152,7 +152,7 @@ export function Inventory({
                       {trim(row.short_by)}
                     </Pill>
                     {row.supplier_name ? (
-                      <span className="text-xs text-neutral-500">{row.supplier_name}</span>
+                      <span className="text-xs text-ink-500">{row.supplier_name}</span>
                     ) : null}
                   </li>
                 ))}
@@ -167,7 +167,7 @@ export function Inventory({
                 body="Add what the kitchen buys, and recipes will draw it down as food is served."
               />
             ) : (
-              <ul className="divide-y divide-neutral-100">
+              <ul className="divide-y divide-ink-100">
                 {stock.map((row) => (
                   <StockLine
                     key={row.ingredient_id}
@@ -196,16 +196,16 @@ export function Inventory({
 
           <Card title="Recent movements">
             {movements.length === 0 ? (
-              <p className="text-sm text-neutral-500">Nothing has moved yet.</p>
+              <p className="text-sm text-ink-500">Nothing has moved yet.</p>
             ) : (
               <ul className="space-y-1 text-sm">
                 {movements.map((m) => {
                   const ingredient = stock.find((s) => s.ingredient_id === m.ingredient_id);
                   return (
                     <li key={m.id} className="flex flex-wrap items-baseline gap-2">
-                      <span className="text-xs text-neutral-400">{when(m.occurred_at)}</span>
+                      <span className="text-xs text-ink-400">{when(m.occurred_at)}</span>
                       <span className="flex-1">{ingredient?.name ?? 'Removed ingredient'}</span>
-                      <span className="text-neutral-500">{MOVEMENT_LABELS[m.kind]}</span>
+                      <span className="text-ink-500">{MOVEMENT_LABELS[m.kind]}</span>
                       <span className={Number(m.quantity_delta) < 0 ? 'text-red-600' : 'text-green-700'}>
                         {Number(m.quantity_delta) > 0 ? '+' : ''}
                         {trim(m.quantity_delta)}
@@ -230,22 +230,22 @@ export function Inventory({
 
           <Card title="Recent entries">
             {entries.length === 0 ? (
-              <p className="text-sm text-neutral-500">Nothing recorded yet.</p>
+              <p className="text-sm text-ink-500">Nothing recorded yet.</p>
             ) : (
-              <ul className="divide-y divide-neutral-100 text-sm">
+              <ul className="divide-y divide-ink-100 text-sm">
                 {entries.map((e) => (
                   <li key={e.expense_id} className="flex flex-wrap items-baseline gap-2 py-1.5">
-                    <span className="w-16 text-xs text-neutral-400">{day(e.expense_date)}</span>
+                    <span className="w-16 text-xs text-ink-400">{day(e.expense_date)}</span>
                     <span className="min-w-0 flex-1">
                       {e.description}
                       {e.supplier_name ? (
-                        <span className="ml-2 text-xs text-neutral-400">{e.supplier_name}</span>
+                        <span className="ml-2 text-xs text-ink-400">{e.supplier_name}</span>
                       ) : null}
                     </span>
-                    <span className="text-xs text-neutral-500">{e.category}</span>
+                    <span className="text-xs text-ink-500">{e.category}</span>
                     {e.is_recurring ? <Pill tone="info">{e.recurrence}</Pill> : null}
                     {Number(e.tax_paise) > 0 ? (
-                      <span className="text-xs text-neutral-400">
+                      <span className="text-xs text-ink-400">
                         incl GST <Money paise={Number(e.tax_paise)} />
                       </span>
                     ) : null}
@@ -260,15 +260,15 @@ export function Inventory({
           {expenses.length === 0 ? (
             <EmptyState title="Nothing recorded" body="Rent, salaries, gas, repairs — they go here." />
           ) : (
-            <ul className="divide-y divide-neutral-100 text-sm">
+            <ul className="divide-y divide-ink-100 text-sm">
               {expenses.map((e) => (
                 <li key={`${e.month}-${e.category}`} className="flex flex-wrap items-baseline gap-2 py-1.5">
-                  <span className="w-20 text-xs text-neutral-400">{month(e.month)}</span>
+                  <span className="w-20 text-xs text-ink-400">{month(e.month)}</span>
                   <span className="flex-1">{e.category}</span>
                   <Pill tone={e.category_nature === 'fixed' ? 'neutral' : 'info'}>
                     {e.category_nature}
                   </Pill>
-                  <span className="text-xs text-neutral-400">
+                  <span className="text-xs text-ink-400">
                     {e.entries} {e.entries === 1 ? 'entry' : 'entries'}
                   </span>
                   <Money paise={Number(e.total_paise)} />
@@ -310,19 +310,19 @@ function StockLine({
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => setOpen((v) => !v)} className="min-w-0 flex-1 text-left">
           <span className="font-medium">{row.name}</span>
-          <span className="ml-2 text-sm text-neutral-500">
+          <span className="ml-2 text-sm text-ink-500">
             {trim(row.stock_quantity)} {row.unit_code}
           </span>
-          {row.category ? <span className="ml-2 text-xs text-neutral-400">{row.category}</span> : null}
+          {row.category ? <span className="ml-2 text-xs text-ink-400">{row.category}</span> : null}
         </button>
         {row.is_low ? <Pill tone="warn">Low</Pill> : null}
-        <span className="text-xs text-neutral-400">
+        <span className="text-xs text-ink-400">
           <Money paise={Number(row.stock_value_paise)} />
         </span>
       </div>
 
       {open ? (
-        <div className="mt-2 space-y-2 rounded-md bg-neutral-50 p-2">
+        <div className="mt-2 space-y-2 rounded-md bg-ink-50 p-2">
           <div className="grid gap-2 sm:grid-cols-3">
             <Qty label={`Counted (${row.unit_code})`} value={counted} onChange={setCounted} />
             <Qty label="Wasted" value={wasted} onChange={setWasted} />
@@ -332,7 +332,7 @@ function StockLine({
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="Why — spoiled, spilled, recount"
-            className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+            className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
           />
           {problem ? <p className="text-xs text-red-600">{problem}</p> : null}
           <div className="flex flex-wrap gap-2">
@@ -357,7 +357,7 @@ function StockLine({
                 setCounted('');
                 setReason('');
               }}
-              className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+              className="rounded-md border border-ink-300 px-3 py-1.5 text-sm disabled:opacity-40"
             >
               Record count
             </button>
@@ -375,7 +375,7 @@ function StockLine({
                 setWasted('');
                 setReason('');
               }}
-              className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+              className="rounded-md border border-ink-300 px-3 py-1.5 text-sm disabled:opacity-40"
             >
               Record waste
             </button>
@@ -393,12 +393,12 @@ function StockLine({
                 setDelivered('');
                 setReason('');
               }}
-              className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+              className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
             >
               Record delivery
             </button>
           </div>
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-ink-500">
             Stock is never set directly — each of these writes a movement, and the movement is what
             moves the level. That way the ledger and the shelf always agree.
           </p>
@@ -424,7 +424,7 @@ function NewIngredient({
 
   return (
     <form
-      className="mt-3 flex flex-wrap items-end gap-2 border-t border-neutral-200 pt-3"
+      className="mt-3 flex flex-wrap items-end gap-2 border-t border-ink-200 pt-3"
       onSubmit={(e) => {
         e.preventDefault();
         if (!name.trim()) return;
@@ -441,20 +441,20 @@ function NewIngredient({
       }}
     >
       <label className="min-w-0 flex-1">
-        <span className="mb-1 block text-xs text-neutral-500">New ingredient</span>
+        <span className="mb-1 block text-xs text-ink-500">New ingredient</span>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Paneer"
-          className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+          className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
         />
       </label>
       <label className="w-24">
-        <span className="mb-1 block text-xs text-neutral-500">Unit</span>
+        <span className="mb-1 block text-xs text-ink-500">Unit</span>
         <select
           value={unit}
           onChange={(e) => setUnit(e.target.value)}
-          className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+          className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
         >
           {units.map((u) => (
             <option key={u} value={u}>
@@ -464,29 +464,29 @@ function NewIngredient({
         </select>
       </label>
       <label className="w-28">
-        <span className="mb-1 block text-xs text-neutral-500">Tell me below</span>
+        <span className="mb-1 block text-xs text-ink-500">Tell me below</span>
         <input
           value={min}
           onChange={(e) => setMin(e.target.value)}
           inputMode="decimal"
           placeholder="2"
-          className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+          className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
         />
       </label>
       <label className="w-28">
-        <span className="mb-1 block text-xs text-neutral-500">Cost per unit ₹</span>
+        <span className="mb-1 block text-xs text-ink-500">Cost per unit ₹</span>
         <input
           value={cost}
           onChange={(e) => setCost(e.target.value)}
           inputMode="decimal"
           placeholder="320"
-          className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+          className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
         />
       </label>
       <button
         type="submit"
         disabled={busy || !name.trim()}
-        className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+        className="rounded-md border border-ink-300 px-3 py-1.5 text-sm disabled:opacity-40"
       >
         Add
       </button>
@@ -505,12 +505,12 @@ function Qty({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs text-neutral-500">{label}</span>
+      <span className="mb-1 block text-xs text-ink-500">{label}</span>
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
         inputMode="decimal"
-        className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+        className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
       />
     </label>
   );

@@ -37,3 +37,74 @@ body {
 
 /* Tabular numerals keep money columns from shifting as totals change. */
 .tabular { font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------------
+   Motion.
+
+   These keyframes were missing. Five screens already asked for
+   `animate-[fadeIn_250ms_ease-out]` and got nothing, because an arbitrary
+   animation utility names a keyframe set — it does not define one. The
+   markup was right and the stylesheet was silent.
+
+   Everything here is short. A dining room is not a place to wait for an
+   interface: a waiter glancing at a tablet between two tables needs the
+   new ticket to have ARRIVED, and 150-250ms is enough to show where it
+   came from without being something anyone sits through.
+   --------------------------------------------------------------------- */
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* For a row that has just appeared in a live list — a new order, a new
+   service request. The lift is small on purpose: a card that slides a
+   long way reads as decoration, and this has to survive being seen a
+   hundred times in an evening. */
+@keyframes riseIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* A sheet coming up from the bottom of a phone. */
+@keyframes slideUp {
+  from { transform: translateY(12px); opacity: 0; }
+  to   { transform: none; opacity: 1; }
+}
+
+/* Draws the eye to a number that changed under it — a total, a count —
+   without moving anything, so it cannot push a tap target. */
+@keyframes pulseOnce {
+  0%   { background-color: color-mix(in oklab, var(--brand-accent) 22%, transparent); }
+  100% { background-color: transparent; }
+}
+
+.animate-rise   { animation: riseIn 220ms ease-out both; }
+.animate-fade   { animation: fadeIn 200ms ease-out both; }
+.animate-sheet  { animation: slideUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-note   { animation: pulseOnce 900ms ease-out both; }
+
+/* Someone who has asked their device for less movement gets none of it.
+   Not reduced — none: the reason people turn this on includes nausea, and
+   a kitchen screen is on for twelve hours. The content still appears, it
+   simply appears. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise,
+  .animate-fade,
+  .animate-sheet,
+  .animate-note {
+    animation: none;
+  }
+}
+
+/* A pressable surface. Tablets have no hover, so the feedback that
+   matters is the press itself. */
+.pressable {
+  transition: transform 120ms ease-out, background-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+.pressable:active { transform: scale(0.97); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pressable { transition: background-color 150ms ease-out; }
+  .pressable:active { transform: none; }
+}

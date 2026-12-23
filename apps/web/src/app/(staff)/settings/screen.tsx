@@ -204,19 +204,19 @@ function PaymentBranch({
   const [changing, setChanging] = useState(false);
 
   return (
-    <div className="rounded-md border border-neutral-200 p-3">
+    <div className="rounded-md border border-ink-200 p-3">
       <p className="mb-2 font-medium">{branch.name}</p>
 
       {current ? (
         <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
           <span className="font-mono">{current.upi_vpa}</span>
-          <span className="text-neutral-500">{current.payee_name}</span>
+          <span className="text-ink-500">{current.payee_name}</span>
           <button
             type="button"
             disabled={busy}
             onClick={() => onToggle(current.id, { upi_enabled: !current.upi_enabled })}
             className={`rounded-md px-2 py-1 text-xs ${
-              current.upi_enabled ? 'bg-neutral-900 text-white' : 'border border-neutral-300'
+              current.upi_enabled ? 'bg-ink-900 text-white' : 'border border-ink-300'
             }`}
           >
             UPI {current.upi_enabled ? 'on' : 'off'}
@@ -226,7 +226,7 @@ function PaymentBranch({
             disabled={busy}
             onClick={() => onToggle(current.id, { cash_enabled: !current.cash_enabled })}
             className={`rounded-md px-2 py-1 text-xs ${
-              current.cash_enabled ? 'bg-neutral-900 text-white' : 'border border-neutral-300'
+              current.cash_enabled ? 'bg-ink-900 text-white' : 'border border-ink-300'
             }`}
           >
             Cash {current.cash_enabled ? 'on' : 'off'}
@@ -252,16 +252,16 @@ function PaymentBranch({
               value={vpa}
               onChange={(e) => setVpa(e.target.value)}
               placeholder="restaurant@okaxis"
-              className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 font-mono text-sm"
+              className="min-w-0 flex-1 rounded-md border border-ink-300 px-2 py-1.5 font-mono text-sm"
             />
             <input
               value={payee}
               onChange={(e) => setPayee(e.target.value)}
               placeholder="Name the guest will see"
-              className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="min-w-0 flex-1 rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             />
           </div>
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-ink-500">
             This does not edit the current account — it keeps it, closed, so every payment it
             took still points at it. New collections go to the new one.
           </p>
@@ -269,7 +269,7 @@ function PaymentBranch({
             <button
               type="submit"
               disabled={busy}
-              className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+              className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
             >
               {current ? 'Switch to this account' : 'Set the account'}
             </button>
@@ -277,7 +277,7 @@ function PaymentBranch({
               <button
                 type="button"
                 onClick={() => setChanging(false)}
-                className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm"
+                className="rounded-md border border-ink-300 px-3 py-1.5 text-sm"
               >
                 Cancel
               </button>
@@ -288,7 +288,7 @@ function PaymentBranch({
         <button
           type="button"
           onClick={() => setChanging(true)}
-          className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm"
+          className="rounded-md border border-ink-300 px-3 py-1.5 text-sm"
         >
           Change account
         </button>
@@ -323,13 +323,13 @@ function WhatsAppSection({
           disabled={busy}
           onClick={() => onPatch({ automation_enabled: !(s?.automation_enabled ?? false) })}
           className={`rounded-md px-3 py-1.5 text-sm ${
-            s?.automation_enabled ? 'bg-neutral-900 text-white' : 'border border-neutral-300'
+            s?.automation_enabled ? 'bg-ink-900 text-white' : 'border border-ink-300'
           }`}
         >
           {s?.automation_enabled ? 'Messages are on' : 'Messages are off'}
         </button>
         {!s?.automation_enabled ? (
-          <span className="text-xs text-neutral-500">
+          <span className="text-xs text-ink-500">
             The switches below do nothing until this is on.
           </span>
         ) : null}
@@ -344,11 +344,11 @@ function WhatsAppSection({
                 type="button"
                 disabled={busy || !s?.automation_enabled}
                 onClick={() => onPatch({ [event.key]: !on } as Partial<WhatsAppRow>)}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-neutral-50 disabled:opacity-40"
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-ink-50 disabled:opacity-40"
               >
                 <span
                   className={`h-4 w-4 shrink-0 rounded border ${
-                    on ? 'border-neutral-900 bg-neutral-900' : 'border-neutral-300'
+                    on ? 'border-ink-900 bg-ink-900' : 'border-ink-300'
                   }`}
                 />
                 {event.label}
@@ -358,8 +358,8 @@ function WhatsAppSection({
         })}
       </ul>
 
-      <div className="mt-3 border-t border-neutral-200 pt-3">
-        <p className="mb-1 text-xs font-medium uppercase tracking-wide text-neutral-400">
+      <div className="mt-3 border-t border-ink-200 pt-3">
+        <p className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-400">
           Promotions
         </p>
         <div className="flex flex-wrap items-center gap-3">
@@ -368,13 +368,13 @@ function WhatsAppSection({
             disabled={busy}
             onClick={() => onPatch({ send_promotions: !(s?.send_promotions ?? false) })}
             className={`rounded-md px-3 py-1.5 text-sm ${
-              s?.send_promotions ? 'bg-neutral-900 text-white' : 'border border-neutral-300'
+              s?.send_promotions ? 'bg-ink-900 text-white' : 'border border-ink-300'
             }`}
           >
             {s?.send_promotions ? 'Promotions on' : 'Promotions off'}
           </button>
           <label className="text-sm">
-            <span className="mr-2 text-neutral-500">Most per customer per week</span>
+            <span className="mr-2 text-ink-500">Most per customer per week</span>
             <input
               type="number"
               min={0}
@@ -386,14 +386,14 @@ function WhatsAppSection({
                   onPatch({ max_promos_per_customer_per_week: next });
                 }
               }}
-              className="w-16 rounded-md border border-neutral-300 px-2 py-1 text-sm"
+              className="w-16 rounded-md border border-ink-300 px-2 py-1 text-sm"
             />
           </label>
           <Pill tone="info">
             Quiet {s?.promo_quiet_hours_from ?? '21:00'}–{s?.promo_quiet_hours_to ?? '09:00'}
           </Pill>
         </div>
-        <p className="mt-1 text-xs text-neutral-500">
+        <p className="mt-1 text-xs text-ink-500">
           Marketing goes only to customers who opted in, whatever is set here — consent is
           checked again when each message is queued.
         </p>
@@ -448,11 +448,11 @@ function BrandingSection({
           <Text label="FSSAI licence" value={draft.fssai_licence_no ?? ''} onChange={(v) => setDraft({ ...draft, fssai_licence_no: v })} />
           <Text label="Logo URL" value={draft.logo_url ?? ''} onChange={(v) => setDraft({ ...draft, logo_url: v })} />
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">Default language</span>
+            <span className="mb-1 block text-xs text-ink-500">Default language</span>
             <select
               value={draft.default_locale}
               onChange={(e) => setDraft({ ...draft, default_locale: e.target.value })}
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             >
               {LOCALES.map(([code, label]) => (
                 <option key={code} value={code}>
@@ -470,7 +470,7 @@ function BrandingSection({
                 type="color"
                 value={draft[key] ?? '#111827'}
                 onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-                className="h-8 w-12 rounded border border-neutral-300"
+                className="h-8 w-12 rounded border border-ink-300"
               />
               {key === 'brand_primary' ? 'Primary' : 'Accent'}
             </label>
@@ -478,19 +478,19 @@ function BrandingSection({
         </div>
 
         <label className="block">
-          <span className="mb-1 block text-xs text-neutral-500">Welcome message on the menu</span>
+          <span className="mb-1 block text-xs text-ink-500">Welcome message on the menu</span>
           <textarea
             value={draft.welcome_message ?? ''}
             onChange={(e) => setDraft({ ...draft, welcome_message: e.target.value })}
             rows={2}
-            className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+            className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
           />
         </label>
 
         <button
           type="submit"
           disabled={busy}
-          className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+          className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
         >
           Save
         </button>
@@ -515,14 +515,14 @@ function GeofenceSection({
 }) {
   return (
     <Card title="Ordering from inside the restaurant">
-      <p className="mb-3 text-sm text-neutral-500">
+      <p className="mb-3 text-sm text-ink-500">
         Stops a guest ordering from the car park or from home after sharing a QR photo. It is not
         proof of presence — a phone can be told to report any position — so treat it as a nudge,
         not a lock.
       </p>
       <div className="space-y-3">
         {branches.map((branch) => (
-          <div key={branch.id} className="rounded-md border border-neutral-200 p-3">
+          <div key={branch.id} className="rounded-md border border-ink-200 p-3">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <span className="flex-1 font-medium">{branch.name}</span>
               <button
@@ -530,7 +530,7 @@ function GeofenceSection({
                 disabled={busy}
                 onClick={() => onPatch(branch.id, { geofence_enabled: !branch.geofence_enabled })}
                 className={`rounded-md px-3 py-1.5 text-sm ${
-                  branch.geofence_enabled ? 'bg-neutral-900 text-white' : 'border border-neutral-300'
+                  branch.geofence_enabled ? 'bg-ink-900 text-white' : 'border border-ink-300'
                 }`}
               >
                 {branch.geofence_enabled ? 'Checking location' : 'Not checking'}
@@ -542,14 +542,14 @@ function GeofenceSection({
                 No coordinates set, so the check cannot run whatever the switch says.
               </p>
             ) : (
-              <p className="text-xs text-neutral-500">
+              <p className="text-xs text-ink-500">
                 {branch.latitude.toFixed(5)}, {branch.longitude.toFixed(5)}
               </p>
             )}
 
             <div className="mt-2 grid gap-2 sm:grid-cols-3">
               <label className="block">
-                <span className="mb-1 block text-xs text-neutral-500">Latitude</span>
+                <span className="mb-1 block text-xs text-ink-500">Latitude</span>
                 <input
                   defaultValue={branch.latitude ?? ''}
                   onBlur={(e) => {
@@ -560,11 +560,11 @@ function GeofenceSection({
                     }
                   }}
                   inputMode="decimal"
-                  className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                  className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
                 />
               </label>
               <label className="block">
-                <span className="mb-1 block text-xs text-neutral-500">Longitude</span>
+                <span className="mb-1 block text-xs text-ink-500">Longitude</span>
                 <input
                   defaultValue={branch.longitude ?? ''}
                   onBlur={(e) => {
@@ -575,11 +575,11 @@ function GeofenceSection({
                     }
                   }}
                   inputMode="decimal"
-                  className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                  className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
                 />
               </label>
               <label className="block">
-                <span className="mb-1 block text-xs text-neutral-500">Radius (m)</span>
+                <span className="mb-1 block text-xs text-ink-500">Radius (m)</span>
                 <input
                   type="number"
                   min={20}
@@ -591,7 +591,7 @@ function GeofenceSection({
                       onPatch(branch.id, { geofence_radius_m: next });
                     }
                   }}
-                  className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                  className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
                 />
               </label>
             </div>
@@ -615,13 +615,13 @@ function Text({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs text-neutral-500">{label}</span>
+      <span className="mb-1 block text-xs text-ink-500">{label}</span>
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+        className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
       />
-      {hint ? <span className="mt-0.5 block text-xs text-neutral-400">{hint}</span> : null}
+      {hint ? <span className="mt-0.5 block text-xs text-ink-400">{hint}</span> : null}
     </label>
   );
 }

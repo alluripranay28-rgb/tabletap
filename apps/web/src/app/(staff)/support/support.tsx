@@ -103,7 +103,7 @@ export function SupportScreen({ initialTickets, canRaise, asPlatform }: Props) {
     <div className="space-y-4">
       <header className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="text-xl font-semibold">{asPlatform ? 'Support queue' : 'Support'}</h1>
-        <p className="text-sm text-neutral-500">
+        <p className="text-sm text-ink-500">
           {open.length} open
           {asPlatform && unanswered.length > 0 ? ` · ${unanswered.length} never answered` : ''}
         </p>
@@ -175,12 +175,12 @@ export function SupportScreen({ initialTickets, canRaise, asPlatform }: Props) {
                 <button
                   type="button"
                   onClick={() => toggle(ticket.ticket_id)}
-                  className="flex w-full flex-wrap items-baseline gap-2 rounded px-1 py-1 text-left hover:bg-neutral-50"
+                  className="flex w-full flex-wrap items-baseline gap-2 rounded px-1 py-1 text-left hover:bg-ink-50"
                 >
-                  <span className="font-mono text-xs text-neutral-400">{ticket.ticket_number}</span>
+                  <span className="font-mono text-xs text-ink-400">{ticket.ticket_number}</span>
                   <span className="min-w-0 flex-1 truncate">{ticket.subject}</span>
                   {asPlatform ? (
-                    <span className="text-xs text-neutral-400">{ticket.restaurant_name}</span>
+                    <span className="text-xs text-ink-400">{ticket.restaurant_name}</span>
                   ) : null}
                   <Pill tone="neutral">{ticket.status}</Pill>
                 </button>
@@ -227,13 +227,13 @@ function TicketCard({
     ticket.last_reply_from_platform === false || ticket.last_reply_from_platform === null;
 
   return (
-    <li className="rounded-lg border border-neutral-200">
+    <li className="rounded-lg border border-ink-200">
       <div className="flex flex-wrap items-center gap-2 p-3">
         <button type="button" onClick={onToggle} className="min-w-0 flex-1 text-left" aria-expanded={isOpen}>
-          <span className="font-mono text-xs text-neutral-400">{ticket.ticket_number}</span>
+          <span className="font-mono text-xs text-ink-400">{ticket.ticket_number}</span>
           <span className="ml-2 font-medium">{ticket.subject}</span>
           {asPlatform ? (
-            <span className="ml-2 text-sm text-neutral-500">{ticket.restaurant_name}</span>
+            <span className="ml-2 text-sm text-ink-500">{ticket.restaurant_name}</span>
           ) : null}
         </button>
 
@@ -251,14 +251,14 @@ function TicketCard({
           </Pill>
         )}
 
-        <span className="text-xs text-neutral-400">
+        <span className="text-xs text-ink-400">
           {ticket.message_count} message{ticket.message_count === 1 ? '' : 's'}
         </span>
       </div>
 
       {isOpen ? (
-        <div className="space-y-3 border-t border-neutral-200 p-3">
-          <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-neutral-500">
+        <div className="space-y-3 border-t border-ink-200 p-3">
+          <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-ink-500">
             <div>
               <dt className="inline">Raised </dt>
               <dd className="inline">
@@ -306,7 +306,7 @@ function TicketCard({
                 rows={3}
                 placeholder={internal ? 'A note for the platform, not the restaurant' : 'Reply'}
                 className={`w-full rounded-md border px-2 py-1.5 text-sm ${
-                  internal ? 'border-amber-300 bg-amber-50' : 'border-neutral-300'
+                  internal ? 'border-amber-300 bg-amber-50' : 'border-ink-300'
                 }`}
               />
 
@@ -314,7 +314,7 @@ function TicketCard({
                 <button
                   type="submit"
                   disabled={busy || !body.trim()}
-                  className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+                  className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
                 >
                   {internal ? 'Save note' : 'Send reply'}
                 </button>
@@ -327,7 +327,7 @@ function TicketCard({
                       className={`rounded-md px-3 py-1.5 text-xs ${
                         internal
                           ? 'bg-amber-600 text-white'
-                          : 'border border-neutral-300 text-neutral-600'
+                          : 'border border-ink-300 text-ink-600'
                       }`}
                     >
                       {internal ? 'Internal note' : 'Make it internal'}
@@ -336,7 +336,7 @@ function TicketCard({
                       <select
                         value={closing ?? ''}
                         onChange={(e) => setClosing(e.target.value || null)}
-                        className="rounded-md border border-neutral-300 px-2 py-1.5 text-xs"
+                        className="rounded-md border border-ink-300 px-2 py-1.5 text-xs"
                         aria-label="Set status with this reply"
                       >
                         <option value="">Leave the status alone</option>
@@ -357,7 +357,7 @@ function TicketCard({
               ) : null}
             </form>
           ) : (
-            <p className="text-xs text-neutral-500">
+            <p className="text-xs text-ink-500">
               Your manager or owner can reply to this.
             </p>
           )}
@@ -369,7 +369,7 @@ function TicketCard({
 
 function Conversation({ messages, asPlatform }: { messages: TicketMessage[]; asPlatform: boolean }) {
   if (messages.length === 0) {
-    return <p className="text-sm text-neutral-400">Loading the conversation…</p>;
+    return <p className="text-sm text-ink-400">Loading the conversation…</p>;
   }
 
   return (
@@ -386,11 +386,11 @@ function Conversation({ messages, asPlatform }: { messages: TicketMessage[]; asP
               m.is_internal
                 ? 'border border-amber-300 bg-amber-50'
                 : mine
-                  ? 'bg-neutral-100'
-                  : 'border border-neutral-200'
+                  ? 'bg-ink-100'
+                  : 'border border-ink-200'
             }`}
           >
-            <p className="mb-1 text-xs text-neutral-500">
+            <p className="mb-1 text-xs text-ink-500">
               {m.is_internal ? 'Internal note · ' : ''}
               {fromPlatform ? 'TableTap support' : 'The restaurant'} · {when(m.created_at)}
             </p>
@@ -421,7 +421,7 @@ function NewTicket({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white"
+        className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white"
       >
         Ask for help
       </button>
@@ -451,34 +451,34 @@ function NewTicket({
         }}
       >
         <label className="block">
-          <span className="mb-1 block text-xs text-neutral-500">In one line</span>
+          <span className="mb-1 block text-xs text-ink-500">In one line</span>
           <input
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             placeholder="Kitchen printer stops after the first chit"
-            className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+            className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
           />
         </label>
 
         <label className="block">
-          <span className="mb-1 block text-xs text-neutral-500">
+          <span className="mb-1 block text-xs text-ink-500">
             What happens, and what you have already tried
           </span>
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={3}
-            className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+            className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
           />
         </label>
 
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">What kind of thing</span>
+            <span className="mb-1 block text-xs text-ink-500">What kind of thing</span>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value as TicketRow['category'])}
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             >
               {CATEGORIES.map((c) => (
                 <option key={c.value} value={c.value}>
@@ -488,11 +488,11 @@ function NewTicket({
             </select>
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">How urgent</span>
+            <span className="mb-1 block text-xs text-ink-500">How urgent</span>
             <select
               value={priority}
               onChange={(e) => setPriority(e.target.value as TicketRow['priority'])}
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             >
               {PRIORITIES.map((p) => (
                 <option key={p.value} value={p.value}>
@@ -509,14 +509,14 @@ function NewTicket({
           <button
             type="submit"
             disabled={busy}
-            className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+            className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
           >
             Send it
           </button>
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm"
+            className="rounded-md border border-ink-300 px-3 py-1.5 text-sm"
           >
             Cancel
           </button>

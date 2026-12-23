@@ -83,7 +83,7 @@ export function MenuEditor({
     <div className="space-y-4">
       <header className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="text-xl font-semibold">Menu</h1>
-        <p className="text-sm text-neutral-500">
+        <p className="text-sm text-ink-500">
           {categories.length} categories · {items.length} items ·{' '}
           {items.filter((i) => !i.is_available).length} sold out
         </p>
@@ -218,7 +218,7 @@ function CategoryList({
                 type="button"
                 onClick={() => onSelect(c.id)}
                 className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm ${
-                  selected === c.id ? 'bg-neutral-900 text-white' : 'hover:bg-neutral-100'
+                  selected === c.id ? 'bg-ink-900 text-white' : 'hover:bg-ink-100'
                 }`}
               >
                 <span className="truncate">
@@ -226,7 +226,7 @@ function CategoryList({
                   {c.is_paused ? ' · paused' : ''}
                   {!c.is_active ? ' · hidden' : ''}
                 </span>
-                <span className={selected === c.id ? 'text-neutral-300' : 'text-neutral-400'}>
+                <span className={selected === c.id ? 'text-ink-300' : 'text-ink-400'}>
                   {count}
                 </span>
               </button>
@@ -252,12 +252,12 @@ function CategoryList({
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="New category"
-          className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+          className="min-w-0 flex-1 rounded-md border border-ink-300 px-2 py-1.5 text-sm"
         />
         <button
           type="submit"
           disabled={busy === 'add-category' || !name.trim()}
-          className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+          className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
         >
           Add
         </button>
@@ -270,7 +270,7 @@ function CategoryList({
             const c = categories.find((x) => x.id === selected);
             if (c) onPatch(c.id, { is_active: !c.is_active });
           }}
-          className="mt-2 w-full rounded-md border border-neutral-300 px-2 py-1.5 text-xs text-neutral-700"
+          className="mt-2 w-full rounded-md border border-ink-300 px-2 py-1.5 text-xs text-ink-700"
         >
           {categories.find((c) => c.id === selected)?.is_active
             ? 'Hide this category from guests'
@@ -308,7 +308,7 @@ function CategoryHeader({
               type="button"
               disabled={working}
               onClick={() => onPatch({ is_paused: false, paused_reason: null })}
-              className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+              className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
             >
               Resume
             </button>
@@ -326,12 +326,12 @@ function CategoryHeader({
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Pause reason, e.g. tandoor is down"
-              className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="min-w-0 flex-1 rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             />
             <button
               type="submit"
               disabled={working}
-              className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+              className="rounded-md border border-ink-300 px-3 py-1.5 text-sm disabled:opacity-40"
             >
               Pause category
             </button>
@@ -350,7 +350,7 @@ function NewItem({ busy, onAdd }: { busy: boolean; onAdd: (draft: Record<string,
 
   return (
     <form
-      className="flex flex-wrap items-end gap-2 rounded-lg border border-neutral-200 p-3"
+      className="flex flex-wrap items-end gap-2 rounded-lg border border-ink-200 p-3"
       onSubmit={(e) => {
         e.preventDefault();
         const paise = parseRupeesToPaise(price);
@@ -369,30 +369,30 @@ function NewItem({ busy, onAdd }: { busy: boolean; onAdd: (draft: Record<string,
       }}
     >
       <label className="flex-1">
-        <span className="mb-1 block text-xs text-neutral-500">Item</span>
+        <span className="mb-1 block text-xs text-ink-500">Item</span>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Paneer Tikka"
-          className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+          className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
         />
       </label>
       <label className="w-28">
-        <span className="mb-1 block text-xs text-neutral-500">Price ₹</span>
+        <span className="mb-1 block text-xs text-ink-500">Price ₹</span>
         <input
           value={price}
           onChange={(e) => setPrice(e.target.value)}
           inputMode="decimal"
           placeholder="250"
-          className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+          className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
         />
       </label>
       <label className="w-32">
-        <span className="mb-1 block text-xs text-neutral-500">Diet</span>
+        <span className="mb-1 block text-xs text-ink-500">Diet</span>
         <select
           value={diet}
           onChange={(e) => setDiet(e.target.value as Item['diet'])}
-          className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+          className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
         >
           {DIETS.map((d) => (
             <option key={d.value} value={d.value}>
@@ -404,7 +404,7 @@ function NewItem({ busy, onAdd }: { busy: boolean; onAdd: (draft: Record<string,
       <button
         type="submit"
         disabled={busy}
-        className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+        className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
       >
         Add item
       </button>
@@ -437,7 +437,7 @@ function ItemRow({
   const working = busy === `item:${item.id}`;
 
   return (
-    <div className="rounded-lg border border-neutral-200">
+    <div className="rounded-lg border border-ink-200">
       <div className="flex flex-wrap items-center gap-3 p-3">
         <button
           type="button"
@@ -446,11 +446,11 @@ function ItemRow({
           aria-expanded={open}
         >
           <span className="font-medium">{item.name}</span>
-          <span className="ml-2 text-sm text-neutral-500">
+          <span className="ml-2 text-sm text-ink-500">
             <Money paise={item.base_price_paise} />
           </span>
           {variants.length > 0 ? (
-            <span className="ml-2 text-xs text-neutral-400">
+            <span className="ml-2 text-xs text-ink-400">
               {variants.length} size{variants.length === 1 ? '' : 's'}
             </span>
           ) : null}
@@ -464,7 +464,7 @@ function ItemRow({
             type="button"
             disabled={working}
             onClick={() => onPatch({ is_available: false, unavailable_reason: soldOutReason.trim() || null })}
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+            className="rounded-md border border-ink-300 px-3 py-1.5 text-sm disabled:opacity-40"
           >
             Mark sold out
           </button>
@@ -477,7 +477,7 @@ function ItemRow({
               type="button"
               disabled={working}
               onClick={() => onPatch({ is_available: true, unavailable_reason: null, unavailable_until: null })}
-              className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+              className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
             >
               Back on
             </button>
@@ -486,15 +486,15 @@ function ItemRow({
       </div>
 
       {open ? (
-        <div className="space-y-3 border-t border-neutral-200 p-3">
+        <div className="space-y-3 border-t border-ink-200 p-3">
           <div className="flex flex-wrap items-end gap-2">
             <label className="w-32">
-              <span className="mb-1 block text-xs text-neutral-500">Price ₹</span>
+              <span className="mb-1 block text-xs text-ink-500">Price ₹</span>
               <input
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
                 inputMode="decimal"
-                className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
               />
             </label>
             <button
@@ -509,13 +509,13 @@ function ItemRow({
                 setProblem(null);
                 onPatch({ base_price_paise: paise });
               }}
-              className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+              className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
             >
               Save price
             </button>
 
             <label className="w-28">
-              <span className="mb-1 block text-xs text-neutral-500">Prep (min)</span>
+              <span className="mb-1 block text-xs text-ink-500">Prep (min)</span>
               <input
                 type="number"
                 min={0}
@@ -527,12 +527,12 @@ function ItemRow({
                     onPatch({ prep_minutes: next });
                   }
                 }}
-                className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
               />
             </label>
 
             <label className="w-28">
-              <span className="mb-1 block text-xs text-neutral-500">Order</span>
+              <span className="mb-1 block text-xs text-ink-500">Order</span>
               <input
                 type="number"
                 defaultValue={item.sort_order}
@@ -542,7 +542,7 @@ function ItemRow({
                     onPatch({ sort_order: next });
                   }
                 }}
-                className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
               />
             </label>
           </div>
@@ -563,7 +563,7 @@ function ItemRow({
                 disabled={working}
                 onClick={() => onPatch({ [key]: !value } as Partial<Item>)}
                 className={`rounded-md px-3 py-1.5 text-xs ${
-                  value ? 'bg-neutral-900 text-white' : 'border border-neutral-300 text-neutral-600'
+                  value ? 'bg-ink-900 text-white' : 'border border-ink-300 text-ink-600'
                 }`}
               >
                 {value ? on : off}
@@ -573,14 +573,14 @@ function ItemRow({
 
           {!item.is_available ? (
             <label className="block">
-              <span className="mb-1 block text-xs text-neutral-500">
+              <span className="mb-1 block text-xs text-ink-500">
                 Reason shown next to it (optional)
               </span>
               <input
                 value={soldOutReason}
                 onChange={(e) => setSoldOutReason(e.target.value)}
                 placeholder="Fish did not arrive today"
-                className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
               />
             </label>
           ) : null}
@@ -595,9 +595,9 @@ function ItemRow({
           />
 
           <div>
-            <p className="mb-1 text-xs font-medium text-neutral-500">Sizes and portions</p>
+            <p className="mb-1 text-xs font-medium text-ink-500">Sizes and portions</p>
             {variants.length === 0 ? (
-              <p className="text-xs text-neutral-400">
+              <p className="text-xs text-ink-400">
                 None — guests order this at its base price.
               </p>
             ) : (
@@ -611,7 +611,7 @@ function ItemRow({
                     <button
                       type="button"
                       onClick={() => onPatchVariant(v.id, { is_available: !v.is_available })}
-                      className="rounded-md border border-neutral-300 px-2 py-1 text-xs"
+                      className="rounded-md border border-ink-300 px-2 py-1 text-xs"
                     >
                       {v.is_available ? 'Sold out' : 'Back on'}
                     </button>
@@ -639,18 +639,18 @@ function ItemRow({
                 value={variantName}
                 onChange={(e) => setVariantName(e.target.value)}
                 placeholder="Half plate"
-                className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                className="min-w-0 flex-1 rounded-md border border-ink-300 px-2 py-1.5 text-sm"
               />
               <input
                 value={variantPrice}
                 onChange={(e) => setVariantPrice(e.target.value)}
                 inputMode="decimal"
                 placeholder="₹"
-                className="w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                className="w-24 rounded-md border border-ink-300 px-2 py-1.5 text-sm"
               />
               <button
                 type="submit"
-                className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm"
+                className="rounded-md border border-ink-300 px-3 py-1.5 text-sm"
               >
                 Add size
               </button>

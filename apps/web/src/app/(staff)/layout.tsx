@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { StaffNav } from '@/components/staff-nav';
 import { redirect } from 'next/navigation';
 import { ROLE_HOME, type Permission } from '@tabletap/shared';
 import { can, getStaffIdentity } from '@/lib/auth';
@@ -47,11 +48,25 @@ export default async function StaffLayout({ children }: { children: React.ReactN
   const showsDuty = identity.role === 'waiter' || identity.role === 'kitchen' || identity.role === 'cashier';
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    // The owner picks these in Settings and, until now, only guests ever
+    // saw them. Staff spend their whole shift in here; a tool that looks
+    // like the restaurant is a tool that feels like the restaurant's.
+    <div
+      className="flex min-h-dvh flex-col"
+      style={
+        {
+          '--brand-primary': identity.brandPrimary,
+          '--brand-accent': identity.brandAccent,
+        } as React.CSSProperties
+      }
+    >
       <header className="sticky top-0 z-20 border-b border-ink-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-2.5">
           <Link href={ROLE_HOME[identity.role]} className="flex items-baseline gap-2">
-            <span className="text-sm font-semibold tracking-tight text-ink-900">
+            <span
+              className="text-sm font-semibold tracking-tight"
+              style={{ color: 'var(--brand-primary)' }}
+            >
               {identity.restaurantName || 'TableTap'}
             </span>
             {identity.branchName && (
@@ -59,17 +74,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
             )}
           </Link>
 
-          <nav className="flex items-center gap-1 overflow-x-auto">
-            {items.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="rounded-lg px-3 py-1.5 text-sm font-medium text-ink-600 transition hover:bg-ink-100 hover:text-ink-900"
-              >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
+          <StaffNav items={items.map((i) => ({ href: i.href, label: i.label }))} />
 
           <div className="ml-auto flex items-center gap-3">
             {/* The name was already here and already the only thing in the

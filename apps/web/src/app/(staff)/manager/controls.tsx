@@ -103,7 +103,7 @@ export function EmergencyControls({
               type="button"
               disabled={busy || !announcementChanged}
               onClick={() => onAnnounce(announcement.trim() || null)}
-              className="rounded-lg bg-ink-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+              className="pressable rounded-lg bg-ink-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
             >
               {announcement.trim() ? 'Post' : 'Clear'}
             </button>

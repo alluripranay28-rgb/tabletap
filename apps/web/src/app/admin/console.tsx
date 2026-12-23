@@ -150,7 +150,7 @@ export function AdminConsole({
       />
 
       <Card title="Restaurants">
-        <ul className="divide-y divide-neutral-100">
+        <ul className="divide-y divide-ink-100">
           {rows.map((row) => (
             <RestaurantRow
               key={row.restaurant_id}
@@ -184,9 +184,9 @@ export function AdminConsole({
 
       <Card title="Unpaid subscription invoices">
         {bills.length === 0 ? (
-          <p className="text-sm text-neutral-500">Nothing outstanding.</p>
+          <p className="text-sm text-ink-500">Nothing outstanding.</p>
         ) : (
-          <ul className="divide-y divide-neutral-100">
+          <ul className="divide-y divide-ink-100">
             {bills.map((bill) => (
               <InvoiceLine
                 key={bill.id}
@@ -227,7 +227,7 @@ export function AdminConsole({
             {[...lastRunByJob.values()].map((run) => (
               <li key={run.job_name} className="flex flex-wrap items-baseline gap-2">
                 <span className="flex-1 font-mono text-xs">{run.job_name}</span>
-                <span className="text-xs text-neutral-400">{ago(run.started_at)}</span>
+                <span className="text-xs text-ink-400">{ago(run.started_at)}</span>
                 {run.outcome === 'failed' ? (
                   <Pill tone="danger">{run.error_message ?? 'failed'}</Pill>
                 ) : (
@@ -291,11 +291,11 @@ function RestaurantRow({
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => setOpen((v) => !v)} className="min-w-0 flex-1 text-left">
           <span className="font-medium">{row.name}</span>
-          <span className="ml-2 font-mono text-xs text-neutral-400">{row.slug}</span>
+          <span className="ml-2 font-mono text-xs text-ink-400">{row.slug}</span>
         </button>
         <Pill tone={statusTone(row.subscription_status)}>{row.subscription_status ?? 'none'}</Pill>
         {!row.is_active ? <Pill tone="danger">Suspended</Pill> : null}
-        <span className="text-xs text-neutral-400">
+        <span className="text-xs text-ink-400">
           {row.branch_count}br · {row.staff_count}st · {row.orders_last_30d} orders/30d
         </span>
         {Number(row.outstanding_saas_paise) > 0 ? (
@@ -306,14 +306,14 @@ function RestaurantRow({
       </div>
 
       {open ? (
-        <div className="mt-2 space-y-3 rounded-md bg-neutral-50 p-3">
+        <div className="mt-2 space-y-3 rounded-md bg-ink-50 p-3">
           <div className="flex flex-wrap items-end gap-2">
             <label className="w-40">
-              <span className="mb-1 block text-xs text-neutral-500">Plan</span>
+              <span className="mb-1 block text-xs text-ink-500">Plan</span>
               <select
                 value={planCode}
                 onChange={(e) => setPlanCode(e.target.value)}
-                className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
               >
                 {plans.map((p) => (
                   <option key={p.id} value={p.code}>
@@ -323,11 +323,11 @@ function RestaurantRow({
               </select>
             </label>
             <label className="w-36">
-              <span className="mb-1 block text-xs text-neutral-500">Billed</span>
+              <span className="mb-1 block text-xs text-ink-500">Billed</span>
               <select
                 value={period}
                 onChange={(e) => setPeriod(e.target.value)}
-                className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
               >
                 {['monthly', 'quarterly', 'half_yearly', 'annual', 'lifetime', 'complimentary'].map(
                   (p) => (
@@ -339,13 +339,13 @@ function RestaurantRow({
               </select>
             </label>
             <label className="w-36">
-              <span className="mb-1 block text-xs text-neutral-500">Agreed price ₹</span>
+              <span className="mb-1 block text-xs text-ink-500">Agreed price ₹</span>
               <input
                 value={negotiated}
                 onChange={(e) => setNegotiated(e.target.value)}
                 inputMode="decimal"
                 placeholder="plan price"
-                className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
               />
             </label>
             <button
@@ -359,7 +359,7 @@ function RestaurantRow({
                   reason.trim(),
                 )
               }
-              className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+              className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
             >
               Change plan
             </button>
@@ -367,25 +367,25 @@ function RestaurantRow({
 
           <div className="flex flex-wrap items-end gap-2">
             <label className="min-w-0 flex-1">
-              <span className="mb-1 block text-xs text-neutral-500">
+              <span className="mb-1 block text-xs text-ink-500">
                 Reason {row.is_active ? '(required to suspend)' : ''}
               </span>
               <input
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
               />
             </label>
             <button
               type="button"
               disabled={busy || (row.is_active && reason.trim().length === 0)}
               onClick={() => onSuspend(reason.trim())}
-              className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+              className="rounded-md border border-ink-300 px-3 py-1.5 text-sm disabled:opacity-40"
             >
               {row.is_active ? 'Suspend' : 'Restore'}
             </button>
           </div>
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-ink-500">
             Suspending switches the restaurant off for its own staff and guests. A plan change
             applies from the next period — the current one keeps the price it was invoiced at.
           </p>
@@ -421,22 +421,22 @@ function InvoiceLine({
 
   return (
     <li className="flex flex-wrap items-center gap-2 py-2 text-sm">
-      <span className="font-mono text-xs text-neutral-400">{bill.invoice_number}</span>
+      <span className="font-mono text-xs text-ink-400">{bill.invoice_number}</span>
       <span className="min-w-0 flex-1">{restaurant}</span>
-      <span className="text-xs text-neutral-400">due {day(bill.due_on)}</span>
+      <span className="text-xs text-ink-400">due {day(bill.due_on)}</span>
       <Money paise={outstanding} />
       <input
         value={amount}
         onChange={(e) => setAmount(e.target.value)}
         inputMode="decimal"
-        className="w-24 rounded-md border border-neutral-300 px-2 py-1 text-sm"
+        className="w-24 rounded-md border border-ink-300 px-2 py-1 text-sm"
         aria-label="Amount received"
       />
       <input
         value={reference}
         onChange={(e) => setReference(e.target.value)}
         placeholder="UTR"
-        className="w-28 rounded-md border border-neutral-300 px-2 py-1 text-sm"
+        className="w-28 rounded-md border border-ink-300 px-2 py-1 text-sm"
         aria-label="Payment reference"
       />
       <button
@@ -446,7 +446,7 @@ function InvoiceLine({
           const paise = parseRupeesToPaise(amount);
           if (paise !== null) onSettle(paise, reference.trim());
         }}
-        className="rounded-md bg-neutral-900 px-3 py-1 text-sm text-white disabled:opacity-40"
+        className="pressable rounded-md bg-ink-900 px-3 py-1 text-sm text-white disabled:opacity-40"
       >
         Record
       </button>
@@ -479,7 +479,7 @@ function Onboard({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white"
+        className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white"
       >
         Onboard a restaurant
       </button>
@@ -537,11 +537,11 @@ function Onboard({
           <Text label="City" value={city} onChange={setCity} />
           <Text label="First branch" value={branch} onChange={setBranch} />
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">Plan</span>
+            <span className="mb-1 block text-xs text-ink-500">Plan</span>
             <select
               value={planCode}
               onChange={(e) => setPlanCode(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             >
               {plans.map((p) => (
                 <option key={p.id} value={p.code}>
@@ -552,11 +552,11 @@ function Onboard({
             </select>
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">Billed</span>
+            <span className="mb-1 block text-xs text-ink-500">Billed</span>
             <select
               value={period}
               onChange={(e) => setPeriod(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             >
               {['monthly', 'quarterly', 'half_yearly', 'annual', 'lifetime', 'complimentary'].map((p) => (
                 <option key={p} value={p}>
@@ -567,7 +567,7 @@ function Onboard({
           </label>
         </div>
 
-        <p className="text-xs text-neutral-500">
+        <p className="text-xs text-ink-500">
           This creates the restaurant, its first branch, the owner&apos;s staff row, the
           subscription and the guest service buttons in one go. The owner still needs a login —
           create it in Auth and link it from the staff screen.
@@ -577,14 +577,14 @@ function Onboard({
           <button
             type="submit"
             disabled={busy || !name.trim() || !slug.trim() || !email.trim() || !planCode}
-            className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+            className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
           >
             Create
           </button>
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm"
+            className="rounded-md border border-ink-300 px-3 py-1.5 text-sm"
           >
             Cancel
           </button>
@@ -607,13 +607,13 @@ function Text({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs text-neutral-500">{label}</span>
+      <span className="mb-1 block text-xs text-ink-500">{label}</span>
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+        className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
       />
-      {hint ? <span className="mt-0.5 block text-xs text-neutral-400">{hint}</span> : null}
+      {hint ? <span className="mt-0.5 block text-xs text-ink-400">{hint}</span> : null}
     </label>
   );
 }

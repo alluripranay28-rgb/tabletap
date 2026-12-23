@@ -124,10 +124,10 @@ export function AppearanceSection({ restaurant, onPatch }: Props) {
   );
 
   return (
-    <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm sm:p-6">
+    <section className="rounded-2xl border border-ink-200 bg-white p-5 shadow-sm sm:p-6">
       <header className="mb-5">
-        <h2 className="text-lg font-semibold text-neutral-900">Appearance</h2>
-        <p className="mt-1 text-sm text-neutral-500">
+        <h2 className="text-lg font-semibold text-ink-900">Appearance</h2>
+        <p className="mt-1 text-sm text-ink-500">
           How your menu looks to a guest who has just scanned the QR code on their table.
         </p>
       </header>
@@ -136,7 +136,7 @@ export function AppearanceSection({ restaurant, onPatch }: Props) {
         <div className="space-y-7">
           {/* --- theme ------------------------------------------------- */}
           <div>
-            <h3 className="mb-3 text-sm font-medium text-neutral-900">Style</h3>
+            <h3 className="mb-3 text-sm font-medium text-ink-900">Style</h3>
             <div className="grid gap-3 sm:grid-cols-3">
               {THEME_LIST.map((t) => {
                 const picked = t.key === theme.key;
@@ -148,10 +148,10 @@ export function AppearanceSection({ restaurant, onPatch }: Props) {
                     aria-pressed={picked}
                     className={`group rounded-xl border p-3 text-left transition-all duration-200 ease-out
                       hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2
-                      focus-visible:ring-neutral-900 focus-visible:ring-offset-2 motion-reduce:transform-none
+                      focus-visible:ring-ink-900 focus-visible:ring-offset-2 motion-reduce:transform-none
                       ${picked
-                        ? 'border-neutral-900 bg-neutral-50 shadow-sm ring-1 ring-neutral-900'
-                        : 'border-neutral-200 hover:border-neutral-300'}`}
+                        ? 'border-ink-900 bg-ink-50 shadow-sm ring-1 ring-ink-900'
+                        : 'border-ink-200 hover:border-ink-300'}`}
                   >
                     <span
                       className="mb-2 flex h-12 items-center gap-1.5 rounded-lg px-2.5"
@@ -173,8 +173,8 @@ export function AppearanceSection({ restaurant, onPatch }: Props) {
                         Add
                       </span>
                     </span>
-                    <span className="block text-sm font-medium text-neutral-900">{t.label}</span>
-                    <span className="mt-0.5 block text-xs leading-snug text-neutral-500">{t.suits}</span>
+                    <span className="block text-sm font-medium text-ink-900">{t.label}</span>
+                    <span className="mt-0.5 block text-xs leading-snug text-ink-500">{t.suits}</span>
                   </button>
                 );
               })}
@@ -183,8 +183,8 @@ export function AppearanceSection({ restaurant, onPatch }: Props) {
 
           {/* --- colours ----------------------------------------------- */}
           <div>
-            <h3 className="mb-1 text-sm font-medium text-neutral-900">Colours</h3>
-            <p className="mb-3 text-xs text-neutral-500">
+            <h3 className="mb-1 text-sm font-medium text-ink-900">Colours</h3>
+            <p className="mb-3 text-xs text-ink-500">
               Leave these alone to use the style&apos;s own colours. Set them if your restaurant
               has a brand of its own.
             </p>
@@ -207,8 +207,8 @@ export function AppearanceSection({ restaurant, onPatch }: Props) {
                 <button
                   type="button"
                   onClick={() => onPatch({ brand_primary: null, brand_accent: null })}
-                  className="h-9 rounded-lg px-3 text-sm text-neutral-600 underline-offset-4
-                             transition-colors hover:bg-neutral-100 hover:text-neutral-900"
+                  className="h-9 rounded-lg px-3 text-sm text-ink-600 underline-offset-4
+                             transition-colors hover:bg-ink-100 hover:text-ink-900"
                 >
                   Use the style&apos;s colours
                 </button>
@@ -231,7 +231,7 @@ export function AppearanceSection({ restaurant, onPatch }: Props) {
 
           {/* --- images ------------------------------------------------ */}
           <div>
-            <h3 className="mb-3 text-sm font-medium text-neutral-900">Logo and banner</h3>
+            <h3 className="mb-3 text-sm font-medium text-ink-900">Logo and banner</h3>
             <div className="grid gap-4 sm:grid-cols-2">
               <Upload
                 title="Logo"
@@ -262,7 +262,7 @@ export function AppearanceSection({ restaurant, onPatch }: Props) {
 
         {/* --- live preview -------------------------------------------- */}
         <aside className="lg:sticky lg:top-6 lg:self-start">
-          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-neutral-400">
+          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-400">
             What a guest sees
           </p>
           <div
@@ -342,7 +342,7 @@ export function AppearanceSection({ restaurant, onPatch }: Props) {
               </div>
             </div>
           </div>
-          <p className="mt-2 text-[11px] leading-snug text-neutral-400">
+          <p className="mt-2 text-[11px] leading-snug text-ink-400">
             Changes save as you make them and appear on the next scan.
           </p>
         </aside>
@@ -363,18 +363,18 @@ function Swatch({
   const shown = value || fallback;
   return (
     <label className="block">
-      <span className="block text-xs font-medium text-neutral-700">{label}</span>
-      <span className="mb-1.5 block text-[11px] text-neutral-400">{hint}</span>
+      <span className="block text-xs font-medium text-ink-700">{label}</span>
+      <span className="mb-1.5 block text-[11px] text-ink-400">{hint}</span>
       <span className="flex items-center gap-2">
         <input
           type="color"
           value={shown}
           onChange={(e) => onChange(e.target.value)}
-          className="h-9 w-12 cursor-pointer rounded-lg border border-neutral-200 bg-white p-0.5
+          className="h-9 w-12 cursor-pointer rounded-lg border border-ink-200 bg-white p-0.5
                      transition-transform duration-150 hover:scale-105 motion-reduce:transform-none"
           aria-label={label}
         />
-        <code className="text-xs tabular-nums text-neutral-500">{shown.toUpperCase()}</code>
+        <code className="text-xs tabular-nums text-ink-500">{shown.toUpperCase()}</code>
       </span>
     </label>
   );
@@ -396,12 +396,12 @@ function Upload({
   return (
     <div>
       <div className="mb-1.5 flex items-baseline justify-between gap-2">
-        <span className="text-xs font-medium text-neutral-700">{title}</span>
+        <span className="text-xs font-medium text-ink-700">{title}</span>
         {url ? (
           <button
             type="button"
             onClick={onClear}
-            className="text-[11px] text-neutral-400 transition-colors hover:text-red-600"
+            className="text-[11px] text-ink-400 transition-colors hover:text-red-600"
           >
             Remove
           </button>
@@ -421,20 +421,20 @@ function Upload({
         }}
         className={`relative flex w-full items-center justify-center overflow-hidden rounded-xl border-2
           border-dashed transition-all duration-200 ${aspect}
-          ${over ? 'border-neutral-900 bg-neutral-50 scale-[1.01]' : 'border-neutral-200 hover:border-neutral-300 hover:bg-neutral-50'}
+          ${over ? 'border-ink-900 bg-ink-50 scale-[1.01]' : 'border-ink-200 hover:border-ink-300 hover:bg-ink-50'}
           motion-reduce:transform-none`}
       >
         {url ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={url} alt="" className="h-full w-full object-cover" />
         ) : (
-          <span className="px-3 text-center text-[11px] leading-snug text-neutral-400">
+          <span className="px-3 text-center text-[11px] leading-snug text-ink-400">
             Drop an image or click to choose
           </span>
         )}
         {busy ? (
           <span className="absolute inset-0 flex items-center justify-center bg-white/75 backdrop-blur-sm">
-            <span className="h-5 w-5 animate-spin rounded-full border-2 border-neutral-300 border-t-neutral-900" />
+            <span className="h-5 w-5 animate-spin rounded-full border-2 border-ink-300 border-t-ink-900" />
           </span>
         ) : null}
       </button>
@@ -450,7 +450,7 @@ function Upload({
           e.target.value = '';
         }}
       />
-      <p className="mt-1 text-[11px] leading-snug text-neutral-400">{hint}</p>
+      <p className="mt-1 text-[11px] leading-snug text-ink-400">{hint}</p>
     </div>
   );
 }

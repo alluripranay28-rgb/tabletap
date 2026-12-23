@@ -65,27 +65,27 @@ export function TranslationFields({
   }
 
   return (
-    <div className="rounded-md border border-neutral-200">
+    <div className="rounded-md border border-ink-200">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         className="flex w-full items-center justify-between px-2 py-1.5 text-left"
       >
-        <span className="text-xs font-medium text-neutral-500">
+        <span className="text-xs font-medium text-ink-500">
           Other languages
           {filled > 0 && (
-            <span className="ml-1 text-neutral-400">
+            <span className="ml-1 text-ink-400">
               · {filled} of {LANGUAGES.length}
             </span>
           )}
         </span>
-        <span className="text-xs text-neutral-400">{open ? 'Hide' : 'Edit'}</span>
+        <span className="text-xs text-ink-400">{open ? 'Hide' : 'Edit'}</span>
       </button>
 
       {open && (
-        <div className="space-y-3 border-t border-neutral-200 p-2">
-          <p className="text-xs text-neutral-500">
+        <div className="space-y-3 border-t border-ink-200 p-2">
+          <p className="text-xs text-ink-500">
             Your words, not ours — nothing here is translated automatically. A guest reading in a
             language you leave blank sees the English. We do not guess at a dish name, because
             someone with an allergy is reading it to decide what is safe.
@@ -93,7 +93,7 @@ export function TranslationFields({
 
           {LANGUAGES.map((l) => (
             <div key={l.code} className="space-y-1">
-              <p className="text-xs font-medium text-neutral-600">{l.label}</p>
+              <p className="text-xs font-medium text-ink-600">{l.label}</p>
 
               <label className="block">
                 <span className="sr-only">{`${l.label} name`}</span>
@@ -109,7 +109,7 @@ export function TranslationFields({
                     }
                   }}
                   placeholder={l.placeholder}
-                  className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm
+                  className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm
                              disabled:opacity-50"
                 />
               </label>
@@ -133,7 +133,7 @@ export function TranslationFields({
                       }
                     }}
                     placeholder={description}
-                    className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm
+                    className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm
                                disabled:opacity-50"
                   />
                 </label>
@@ -141,7 +141,7 @@ export function TranslationFields({
             </div>
           ))}
 
-          <p className="text-xs text-neutral-400">
+          <p className="text-xs text-ink-400">
             English: {name}
             {description ? ` — ${description}` : ''}
           </p>

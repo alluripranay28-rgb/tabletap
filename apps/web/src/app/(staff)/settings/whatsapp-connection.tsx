@@ -30,7 +30,7 @@ const STATUS_TONE: Record<string, string> = {
   token_expired: 'bg-amber-50 text-amber-900 ring-amber-200',
   revoked: 'bg-red-50 text-red-900 ring-red-200',
   pending: 'bg-amber-50 text-amber-900 ring-amber-200',
-  disconnected: 'bg-neutral-50 text-neutral-600 ring-neutral-200',
+  disconnected: 'bg-ink-50 text-ink-600 ring-ink-200',
 };
 
 const STATUS_WORD: Record<string, string> = {
@@ -114,11 +114,11 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
   }
 
   return (
-    <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm sm:p-6">
+    <section className="rounded-2xl border border-ink-200 bg-white p-5 shadow-sm sm:p-6">
       <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-neutral-900">WhatsApp account</h2>
-          <p className="mt-1 max-w-prose text-sm text-neutral-500">
+          <h2 className="text-lg font-semibold text-ink-900">WhatsApp account</h2>
+          <p className="mt-1 max-w-prose text-sm text-ink-500">
             Optional. Connect your own WhatsApp Business account to send order and bill updates
             to guests. Everything else in TableTap works without it.
           </p>
@@ -132,14 +132,14 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
       </header>
 
       {live && live.has_token ? (
-        <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
-          <p className="text-sm font-medium text-neutral-900">
+        <div className="rounded-xl border border-ink-200 bg-ink-50 p-4">
+          <p className="text-sm font-medium text-ink-900">
             {live.display_phone_number ?? 'Number not reported'}
           </p>
           {live.business_name ? (
-            <p className="text-sm text-neutral-500">{live.business_name}</p>
+            <p className="text-sm text-ink-500">{live.business_name}</p>
           ) : null}
-          <p className="mt-1 text-xs text-neutral-400">
+          <p className="mt-1 text-xs text-ink-400">
             {live.last_verified_at
               ? `Last checked ${new Date(live.last_verified_at).toLocaleString('en-IN')}`
               : 'Not checked yet'}
@@ -156,8 +156,8 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
               <button
                 type="button"
                 onClick={() => setOpen((v) => !v)}
-                className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm
-                           transition-colors hover:bg-neutral-100"
+                className="rounded-lg border border-ink-300 bg-white px-3 py-1.5 text-sm
+                           transition-colors hover:bg-ink-100"
               >
                 Replace credentials
               </button>
@@ -177,13 +177,13 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white
-                     transition-colors hover:bg-neutral-800"
+          className="pressable rounded-lg bg-ink-900 px-4 py-2 text-sm font-medium text-white
+                     transition-colors hover:bg-ink-800"
         >
           {open ? 'Cancel' : 'Connect WhatsApp'}
         </button>
       ) : (
-        <p className="text-sm text-neutral-500">Ask an owner to connect an account.</p>
+        <p className="text-sm text-ink-500">Ask an owner to connect an account.</p>
       )}
 
       {done ? (
@@ -199,11 +199,11 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
       ) : null}
 
       {open && canEdit ? (
-        <form onSubmit={connect} className="mt-4 space-y-3 border-t border-neutral-200 pt-4
+        <form onSubmit={connect} className="mt-4 space-y-3 border-t border-ink-200 pt-4
                                             motion-safe:animate-[fadeIn_200ms_ease-out]">
-          <p className="text-xs leading-relaxed text-neutral-500">
+          <p className="text-xs leading-relaxed text-ink-500">
             From your Meta app at{' '}
-            <span className="font-medium text-neutral-700">developers.facebook.com</span> → WhatsApp →
+            <span className="font-medium text-ink-700">developers.facebook.com</span> → WhatsApp →
             API Setup. Use a permanent System User token; a temporary one stops working in 24 hours.
             We check these with Meta before saving, and the token is encrypted — nobody here can read
             it back, including you.
@@ -214,8 +214,8 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
               <select
                 value={form.branchId}
                 onChange={(e) => setForm((f) => ({ ...f, branchId: e.target.value }))}
-                className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm
-                           outline-none transition-shadow focus:ring-2 focus:ring-neutral-900"
+                className="w-full rounded-lg border border-ink-200 px-3 py-2 text-sm
+                           outline-none transition-shadow focus:ring-2 focus:ring-ink-900"
               >
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>{b.name}</option>
@@ -233,8 +233,8 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
           <Field label="Permanent access token">
             <Input value={form.accessToken} onChange={(v) => setForm((f) => ({ ...f, accessToken: v }))} required secret />
           </Field>
-          <details className="rounded-lg border border-neutral-200 p-3">
-            <summary className="cursor-pointer text-sm text-neutral-700">
+          <details className="rounded-lg border border-ink-200 p-3">
+            <summary className="cursor-pointer text-sm text-ink-700">
               Webhook details (only if you want delivery receipts)
             </summary>
             <div className="mt-3 space-y-3">
@@ -250,8 +250,8 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white
-                       transition-colors hover:bg-neutral-800 disabled:opacity-50 sm:w-auto"
+            className="pressable w-full rounded-lg bg-ink-900 px-4 py-2 text-sm font-medium text-white
+                       transition-colors hover:bg-ink-800 disabled:opacity-50 sm:w-auto"
           >
             {busy ? 'Checking with Meta…' : 'Check and connect'}
           </button>
@@ -264,8 +264,8 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="block text-sm text-neutral-700">{label}</span>
-      {hint ? <span className="mb-1 block text-xs text-neutral-400">{hint}</span> : null}
+      <span className="block text-sm text-ink-700">{label}</span>
+      {hint ? <span className="mb-1 block text-xs text-ink-400">{hint}</span> : null}
       <span className="mt-1 block">{children}</span>
     </label>
   );
@@ -287,8 +287,8 @@ function Input({
       autoComplete="off"
       spellCheck={false}
       onChange={(e) => onChange(e.target.value)}
-      className="w-full rounded-lg border border-neutral-200 px-3 py-2 font-mono text-sm
-                 outline-none transition-shadow focus:ring-2 focus:ring-neutral-900"
+      className="w-full rounded-lg border border-ink-200 px-3 py-2 font-mono text-sm
+                 outline-none transition-shadow focus:ring-2 focus:ring-ink-900"
     />
   );
 }

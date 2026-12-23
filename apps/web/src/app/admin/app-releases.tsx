@@ -162,7 +162,7 @@ export function AppReleases({ releases, adminId }: { releases: ReleaseRow[]; adm
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="rounded-lg bg-ink-900 px-4 py-2 text-sm font-medium text-white
+        className="pressable rounded-lg bg-ink-900 px-4 py-2 text-sm font-medium text-white
                    transition-colors hover:bg-ink-800"
       >
         {open ? 'Cancel' : 'Upload a build'}
@@ -230,7 +230,7 @@ export function AppReleases({ releases, adminId }: { releases: ReleaseRow[]; adm
           <button
             type="submit"
             disabled={busy === 'upload'}
-            className="w-full rounded-lg bg-ink-900 px-4 py-2 text-sm font-medium text-white
+            className="pressable w-full rounded-lg bg-ink-900 px-4 py-2 text-sm font-medium text-white
                        transition-colors hover:bg-ink-800 disabled:opacity-50 sm:w-auto"
           >
             {progress ?? 'Upload'}

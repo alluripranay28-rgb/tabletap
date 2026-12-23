@@ -236,7 +236,7 @@ export function TableActions({
                   else if (action === 'merge') onMerge(target, reason);
                   else onAssign(target, reason);
                 }}
-                className="flex-1 rounded-lg bg-ink-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                className="pressable flex-1 rounded-lg bg-ink-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
               >
                 {busy ? 'Working…' : action === 'transfer' ? 'Move' : action === 'merge' ? 'Join' : 'Hand over'}
               </button>

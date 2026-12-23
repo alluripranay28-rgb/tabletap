@@ -229,7 +229,10 @@ export function Worklist({
               const short = receivedPaise !== null && receivedPaise < (task.amount_paise ?? 0);
 
               return (
-                <li key={key} className={`py-3 ${waited >= 10 ? 'bg-rose-50/40' : ''}`}>
+                // animate-rise so a task that arrives mid-service is seen
+                // to arrive, rather than appearing to have been there all
+                // along. It is 220ms and it is not repeated on re-render.
+                <li key={key} className={`animate-rise py-3 ${waited >= 10 ? 'bg-rose-50/40' : ''}`}>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <Pill tone={kind.tone}>{kind.label}</Pill>
                     <span className="text-sm font-semibold text-ink-900">Table {task.table_label}</span>
@@ -252,7 +255,7 @@ export function Worklist({
                           type="button"
                           disabled={busyId !== null}
                           onClick={() => void run(key, () => markItemServed(supabase, task.task_id))}
-                          className="rounded-lg bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+                          className="pressable rounded-lg bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
                         >
                           {busyId === key ? 'Serving…' : 'Served'}
                         </button>
@@ -274,7 +277,7 @@ export function Worklist({
                             onClick={() =>
                               void run(key, () => resolveServiceRequest(supabase, task.task_id, 'complete'))
                             }
-                            className="rounded-lg bg-ink-900 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+                            className="pressable rounded-lg bg-ink-900 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
                           >
                             {busyId === key ? 'Closing…' : 'Done'}
                           </button>
@@ -284,7 +287,7 @@ export function Worklist({
                           type="button"
                           disabled={busyId !== null}
                           onClick={() => void run(key, () => completeTableCleaning(supabase, task.task_id))}
-                          className="rounded-lg bg-ink-900 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+                          className="pressable rounded-lg bg-ink-900 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
                         >
                           {busyId === key ? 'Clearing…' : 'Cleaned'}
                         </button>
@@ -310,7 +313,7 @@ export function Worklist({
                                 setReceived((r) => ({ ...r, [task.task_id]: '' }));
                               })
                             }
-                            className="rounded-lg bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+                            className="pressable rounded-lg bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
                           >
                             {busyId === key ? 'Recording…' : 'Collected'}
                           </button>

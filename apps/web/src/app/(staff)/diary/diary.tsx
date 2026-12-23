@@ -58,7 +58,7 @@ export function Diary({ initialRows, tables, branchId }: Props) {
     <div className="space-y-4">
       <header className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="text-xl font-semibold">Bookings</h1>
-        <p className="text-sm text-neutral-500">
+        <p className="text-sm text-ink-500">
           {upcoming.length} expected · today and tomorrow
         </p>
       </header>
@@ -116,7 +116,7 @@ export function Diary({ initialRows, tables, branchId }: Props) {
           <ul className="space-y-1 text-sm">
             {settled.map((row) => (
               <li key={row.reservation_id} className="flex flex-wrap items-center gap-2">
-                <span className="text-neutral-500">{time(row.reserved_for)}</span>
+                <span className="text-ink-500">{time(row.reserved_for)}</span>
                 <span className="flex-1">{row.guest_name}</span>
                 <Pill tone={row.status === 'no_show' ? 'warn' : 'neutral'}>
                   {row.status === 'no_show' ? 'Did not arrive' : row.status}
@@ -150,12 +150,12 @@ function BookingRow({
   const late = row.minutes_late > 0;
 
   return (
-    <li className="rounded-lg border border-neutral-200 p-3">
+    <li className="rounded-lg border border-ink-200 p-3">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="font-mono text-sm text-neutral-500">{time(row.reserved_for)}</span>
+        <span className="font-mono text-sm text-ink-500">{time(row.reserved_for)}</span>
         <span className="min-w-0 flex-1">
           <span className="font-medium">{row.guest_name}</span>
-          <span className="ml-2 text-sm text-neutral-500">
+          <span className="ml-2 text-sm text-ink-500">
             {row.guest_count} {row.guest_count === 1 ? 'guest' : 'guests'}
           </span>
           {row.occasion ? <span className="ml-2 text-xs text-amber-700">{row.occasion}</span> : null}
@@ -178,17 +178,17 @@ function BookingRow({
       </div>
 
       {row.special_requirements ? (
-        <p className="mt-1 text-sm text-neutral-600">{row.special_requirements}</p>
+        <p className="mt-1 text-sm text-ink-600">{row.special_requirements}</p>
       ) : null}
       {row.guest_phone ? (
-        <p className="mt-1 text-xs text-neutral-400">{row.guest_phone}</p>
+        <p className="mt-1 text-xs text-ink-400">{row.guest_phone}</p>
       ) : null}
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <select
           value={table}
           onChange={(e) => setTable(e.target.value)}
-          className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+          className="rounded-md border border-ink-300 px-2 py-1.5 text-sm"
         >
           <option value="">Pick a table</option>
           {tables.map((t) => (
@@ -202,7 +202,7 @@ function BookingRow({
           type="button"
           disabled={busy || !table}
           onClick={() => onSeat(table || null)}
-          className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+          className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
         >
           Seat them
         </button>
@@ -210,7 +210,7 @@ function BookingRow({
           type="button"
           disabled={busy}
           onClick={() => onClose('no_show')}
-          className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+          className="rounded-md border border-ink-300 px-3 py-1.5 text-sm disabled:opacity-40"
         >
           Did not arrive
         </button>
@@ -218,7 +218,7 @@ function BookingRow({
           type="button"
           disabled={busy}
           onClick={() => onClose('cancelled')}
-          className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+          className="rounded-md border border-ink-300 px-3 py-1.5 text-sm disabled:opacity-40"
         >
           Cancel
         </button>
@@ -251,7 +251,7 @@ function NewBooking({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white"
+        className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white"
       >
         Take a booking
       </button>
@@ -297,46 +297,46 @@ function NewBooking({
       >
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">Name</span>
+            <span className="mb-1 block text-xs text-ink-500">Name</span>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">Phone (optional)</span>
+            <span className="mb-1 block text-xs text-ink-500">Phone (optional)</span>
             <input
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               inputMode="tel"
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">Guests</span>
+            <span className="mb-1 block text-xs text-ink-500">Guests</span>
             <input
               value={count}
               onChange={(e) => setCount(e.target.value)}
               inputMode="numeric"
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">When</span>
+            <span className="mb-1 block text-xs text-ink-500">When</span>
             <input
               type="datetime-local"
               value={when}
               onChange={(e) => setWhen(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">Table (optional)</span>
+            <span className="mb-1 block text-xs text-ink-500">Table (optional)</span>
             <select
               value={table}
               onChange={(e) => setTable(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             >
               <option value="">Decide on the night</option>
               {tables.map((t) => (
@@ -347,23 +347,23 @@ function NewBooking({
             </select>
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">Occasion (optional)</span>
+            <span className="mb-1 block text-xs text-ink-500">Occasion (optional)</span>
             <input
               value={occasion}
               onChange={(e) => setOccasion(e.target.value)}
               placeholder="birthday"
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             />
           </label>
         </div>
 
         <label className="block">
-          <span className="mb-1 block text-xs text-neutral-500">Anything they asked for</span>
+          <span className="mb-1 block text-xs text-ink-500">Anything they asked for</span>
           <input
             value={requirements}
             onChange={(e) => setRequirements(e.target.value)}
             placeholder="High chair, quiet corner"
-            className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+            className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
           />
         </label>
 
@@ -373,14 +373,14 @@ function NewBooking({
           <button
             type="submit"
             disabled={busy}
-            className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+            className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
           >
             Book it
           </button>
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm"
+            className="rounded-md border border-ink-300 px-3 py-1.5 text-sm"
           >
             Cancel
           </button>

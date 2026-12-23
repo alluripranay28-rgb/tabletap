@@ -210,7 +210,7 @@ export function CashierBoard({
                         type="button"
                         disabled={busyId !== null || (blocked && !canOverride)}
                         onClick={() => void run(key, async () => void (await issueInvoice(supabase, row.session_id)))}
-                        className="rounded-lg bg-ink-900 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+                        className="pressable rounded-lg bg-ink-900 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
                       >
                         {busyId === key ? 'Issuing…' : 'Issue invoice'}
                       </button>
@@ -407,7 +407,7 @@ export function CashierBoard({
                             setReceived((r) => ({ ...r, [row.id]: '' }));
                           })
                         }
-                        className="rounded-lg bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+                        className="pressable rounded-lg bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
                       >
                         {busyId === key ? 'Recording…' : 'Collected'}
                       </button>
@@ -460,7 +460,7 @@ export function CashierBoard({
             <button
               type="button"
               onClick={() => setQr(null)}
-              className="mt-4 w-full rounded-lg bg-ink-900 px-4 py-2.5 text-sm font-semibold text-white"
+              className="pressable mt-4 w-full rounded-lg bg-ink-900 px-4 py-2.5 text-sm font-semibold text-white"
             >
               Done
             </button>

@@ -84,7 +84,7 @@ export function FeatureOverrides({
       <button
         type="button"
         onClick={() => void load()}
-        className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm"
+        className="rounded-md border border-ink-300 px-3 py-1.5 text-sm"
       >
         Features for {restaurantName}
       </button>
@@ -95,13 +95,13 @@ export function FeatureOverrides({
   const lapsed = rows.filter((r) => r.override_expired);
 
   return (
-    <div className="space-y-2 rounded-md bg-neutral-50 p-3">
+    <div className="space-y-2 rounded-md bg-ink-50 p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-medium">
           What {restaurantName} gets
-          {planName ? <span className="ml-1 text-neutral-500">· on {planName}</span> : null}
+          {planName ? <span className="ml-1 text-ink-500">· on {planName}</span> : null}
         </p>
-        <p className="text-xs text-neutral-500">
+        <p className="text-xs text-ink-500">
           {overridden.length > 0 ? `${overridden.length} overridden` : 'all from the plan'}
           {lapsed.length > 0 ? ` · ${lapsed.length} lapsed` : ''}
         </p>
@@ -117,11 +117,11 @@ export function FeatureOverrides({
         </p>
       ) : null}
 
-      <ul className="divide-y divide-neutral-200">
+      <ul className="divide-y divide-ink-200">
         {rows.map((row) => (
           <li key={row.feature_key} className="py-1.5">
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className={`min-w-0 flex-1 ${row.effective ? '' : 'text-neutral-400'}`}>
+              <span className={`min-w-0 flex-1 ${row.effective ? '' : 'text-ink-400'}`}>
                 {row.feature_label}
               </span>
 
@@ -142,14 +142,14 @@ export function FeatureOverrides({
               <button
                 type="button"
                 onClick={() => setEditing((v) => (v === row.feature_key ? null : row.feature_key))}
-                className="text-xs text-neutral-500 underline"
+                className="text-xs text-ink-500 underline"
               >
                 {row.decided_by === 'override' ? 'change' : 'override'}
               </button>
             </div>
 
             {row.decided_by === 'override' && row.override_reason ? (
-              <p className="mt-0.5 text-xs text-neutral-500">
+              <p className="mt-0.5 text-xs text-ink-500">
                 “{row.override_reason}”
                 {row.override_set_by ? ` — ${row.override_set_by}` : ''}
                 {row.override_expires_at
@@ -200,7 +200,7 @@ function OverrideForm({
 
   return (
     <form
-      className="mt-2 space-y-2 rounded-md border border-neutral-200 bg-white p-2"
+      className="mt-2 space-y-2 rounded-md border border-ink-200 bg-white p-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (!reason.trim()) {
@@ -222,7 +222,7 @@ function OverrideForm({
           type="button"
           onClick={() => setEnabled(true)}
           className={`rounded-md px-2 py-1 text-xs ${
-            enabled ? 'bg-neutral-900 text-white' : 'border border-neutral-300'
+            enabled ? 'bg-ink-900 text-white' : 'border border-ink-300'
           }`}
         >
           Give it to them
@@ -231,7 +231,7 @@ function OverrideForm({
           type="button"
           onClick={() => setEnabled(false)}
           className={`rounded-md px-2 py-1 text-xs ${
-            !enabled ? 'bg-neutral-900 text-white' : 'border border-neutral-300'
+            !enabled ? 'bg-ink-900 text-white' : 'border border-ink-300'
           }`}
         >
           Withhold it
@@ -239,7 +239,7 @@ function OverrideForm({
       </div>
 
       {redundant ? (
-        <p className="text-xs text-neutral-500">
+        <p className="text-xs text-ink-500">
           Their plan already does this, so the override will change nothing today — it would only
           matter if their plan changed.
         </p>
@@ -249,18 +249,18 @@ function OverrideForm({
         value={reason}
         onChange={(e) => setReason(e.target.value)}
         placeholder="Why — e.g. trial while they decide on the upgrade"
-        className="w-full rounded-md border border-neutral-300 px-2 py-1 text-sm"
+        className="w-full rounded-md border border-ink-300 px-2 py-1 text-sm"
       />
 
       <label className="block">
-        <span className="mb-0.5 block text-xs text-neutral-500">
+        <span className="mb-0.5 block text-xs text-ink-500">
           Until (leave blank for no end date)
         </span>
         <input
           type="date"
           value={until}
           onChange={(e) => setUntil(e.target.value)}
-          className="rounded-md border border-neutral-300 px-2 py-1 text-sm"
+          className="rounded-md border border-ink-300 px-2 py-1 text-sm"
         />
         {!until ? (
           <span className="mt-0.5 block text-xs text-amber-700">
@@ -276,7 +276,7 @@ function OverrideForm({
         <button
           type="submit"
           disabled={busy}
-          className="rounded-md bg-neutral-900 px-3 py-1 text-xs text-white disabled:opacity-40"
+          className="pressable rounded-md bg-ink-900 px-3 py-1 text-xs text-white disabled:opacity-40"
         >
           Save override
         </button>
@@ -285,7 +285,7 @@ function OverrideForm({
             type="button"
             disabled={busy}
             onClick={onClear}
-            className="rounded-md border border-neutral-300 px-3 py-1 text-xs disabled:opacity-40"
+            className="rounded-md border border-ink-300 px-3 py-1 text-xs disabled:opacity-40"
           >
             Remove it, back to the plan
           </button>

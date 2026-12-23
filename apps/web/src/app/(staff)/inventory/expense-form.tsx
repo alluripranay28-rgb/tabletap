@@ -47,7 +47,7 @@ export function ExpenseForm({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white"
+        className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white"
       >
         Record an expense
       </button>
@@ -100,11 +100,11 @@ export function ExpenseForm({
       >
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">What kind</span>
+            <span className="mb-1 block text-xs text-ink-500">What kind</span>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             >
               {categories.map((c) => (
                 <option key={c.key} value={c.key}>
@@ -114,43 +114,43 @@ export function ExpenseForm({
             </select>
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">When</span>
+            <span className="mb-1 block text-xs text-ink-500">When</span>
             <input
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">Amount ₹</span>
+            <span className="mb-1 block text-xs text-ink-500">Amount ₹</span>
             <input
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               inputMode="decimal"
               placeholder="4000"
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">Of which GST ₹</span>
+            <span className="mb-1 block text-xs text-ink-500">Of which GST ₹</span>
             <input
               value={tax}
               onChange={(e) => setTax(e.target.value)}
               inputMode="decimal"
               placeholder="720"
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             />
-            <span className="mt-0.5 block text-xs text-neutral-400">
+            <span className="mt-0.5 block text-xs text-ink-400">
               Copy it from the bill rather than working it out
             </span>
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">Paid by</span>
+            <span className="mb-1 block text-xs text-ink-500">Paid by</span>
             <select
               value={method}
               onChange={(e) => setMethod(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             >
               <option value="">Not recorded</option>
               {['cash', 'upi', 'bank_transfer', 'card', 'credit'].map((m) => (
@@ -161,11 +161,11 @@ export function ExpenseForm({
             </select>
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs text-neutral-500">Supplier (optional)</span>
+            <span className="mb-1 block text-xs text-ink-500">Supplier (optional)</span>
             <select
               value={supplier}
               onChange={(e) => setSupplier(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
             >
               <option value="">None</option>
               {suppliers.map((s) => (
@@ -178,21 +178,21 @@ export function ExpenseForm({
         </div>
 
         <label className="block">
-          <span className="mb-1 block text-xs text-neutral-500">What it was for</span>
+          <span className="mb-1 block text-xs text-ink-500">What it was for</span>
           <input
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Gas cylinder refill, two units"
-            className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+            className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
           />
         </label>
 
         <label className="block">
-          <span className="mb-1 block text-xs text-neutral-500">Bill or reference number</span>
+          <span className="mb-1 block text-xs text-ink-500">Bill or reference number</span>
           <input
             value={reference}
             onChange={(e) => setReference(e.target.value)}
-            className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+            className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
           />
         </label>
 
@@ -201,7 +201,7 @@ export function ExpenseForm({
             type="button"
             onClick={() => setRecurring((v) => !v)}
             className={`rounded-md px-3 py-1.5 text-xs ${
-              recurring ? 'bg-neutral-900 text-white' : 'border border-neutral-300 text-neutral-600'
+              recurring ? 'bg-ink-900 text-white' : 'border border-ink-300 text-ink-600'
             }`}
           >
             {recurring ? 'Recurring' : 'One-off'}
@@ -211,7 +211,7 @@ export function ExpenseForm({
               <select
                 value={recurrence}
                 onChange={(e) => setRecurrence(e.target.value)}
-                className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                className="rounded-md border border-ink-300 px-2 py-1.5 text-sm"
               >
                 {['monthly', 'quarterly', 'annual'].map((r) => (
                   <option key={r} value={r}>
@@ -219,7 +219,7 @@ export function ExpenseForm({
                   </option>
                 ))}
               </select>
-              <span className="text-xs text-neutral-500">
+              <span className="text-xs text-ink-500">
                 Marks it as recurring for reporting — nothing creates next month&apos;s entry for you.
               </span>
             </>
@@ -232,14 +232,14 @@ export function ExpenseForm({
           <button
             type="submit"
             disabled={busy}
-            className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+            className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
           >
             Record it
           </button>
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm"
+            className="rounded-md border border-ink-300 px-3 py-1.5 text-sm"
           >
             Cancel
           </button>

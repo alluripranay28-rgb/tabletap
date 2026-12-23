@@ -65,7 +65,7 @@ export function PlanBuilder({
 
   return (
     <Card title="Plans">
-      <ul className="divide-y divide-neutral-100">
+      <ul className="divide-y divide-ink-100">
         {plans.map((plan) => (
           <li key={plan.plan_id} className="py-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -74,7 +74,7 @@ export function PlanBuilder({
                 onClick={() => setEditing((v) => (v === plan.code ? null : plan.code))}
                 className="min-w-0 flex-1 text-left"
               >
-                <span className="font-mono text-xs text-neutral-400">{plan.code}</span>
+                <span className="font-mono text-xs text-ink-400">{plan.code}</span>
                 <span className="ml-2 font-medium">{plan.name}</span>
               </button>
 
@@ -87,7 +87,7 @@ export function PlanBuilder({
                 {plan.subscriptions} on it
               </Pill>
 
-              <span className="text-sm text-neutral-500">
+              <span className="text-sm text-ink-500">
                 {plan.monthly_equivalent_paise === null ? (
                   '—'
                 ) : (
@@ -100,7 +100,7 @@ export function PlanBuilder({
             </div>
 
             {editing === plan.code ? (
-              <div className="mt-2 space-y-3 rounded-md bg-neutral-50 p-3">
+              <div className="mt-2 space-y-3 rounded-md bg-ink-50 p-3">
                 {plan.subscriptions > 0 ? (
                   <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
                     {plan.subscriptions} restaurant{plan.subscriptions === 1 ? ' is' : 's are'} on
@@ -125,12 +125,12 @@ export function PlanBuilder({
                   type="button"
                   disabled={busy}
                   onClick={() => onSetActive(plan.code, !plan.is_active)}
-                  className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+                  className="rounded-md border border-ink-300 px-3 py-1.5 text-sm disabled:opacity-40"
                 >
                   {plan.is_active ? 'Retire this plan' : 'Put it back on sale'}
                 </button>
                 {plan.is_active ? (
-                  <p className="text-xs text-neutral-500">
+                  <p className="text-xs text-ink-500">
                     Retiring hides it from new sales. Everyone on it stays, and keeps everything it
                     grants.
                   </p>
@@ -142,7 +142,7 @@ export function PlanBuilder({
       </ul>
 
       {creating ? (
-        <div className="mt-3 rounded-md bg-neutral-50 p-3">
+        <div className="mt-3 rounded-md bg-ink-50 p-3">
           <PlanForm
             plan={null}
             busy={busy}
@@ -156,7 +156,7 @@ export function PlanBuilder({
         <button
           type="button"
           onClick={() => setCreating(true)}
-          className="mt-3 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white"
+          className="pressable mt-3 rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white"
         >
           New plan
         </button>
@@ -246,11 +246,11 @@ function PlanForm({
         />
         <Field label="Name" value={name} onChange={setName} />
         <label className="block">
-          <span className="mb-1 block text-xs text-neutral-500">Who can see it</span>
+          <span className="mb-1 block text-xs text-ink-500">Who can see it</span>
           <select
             value={visibility}
             onChange={(e) => setVisibility(e.target.value)}
-            className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+            className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
           >
             {['public', 'private', 'enterprise'].map((v) => (
               <option key={v} value={v}>
@@ -284,7 +284,7 @@ function PlanForm({
       <button
         type="submit"
         disabled={busy || !code.trim() || !name.trim()}
-        className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+        className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
       >
         {plan ? 'Save plan' : 'Create plan'}
       </button>
@@ -316,13 +316,13 @@ function FeatureGrid({
 
   return (
     <div>
-      <p className="mb-1 text-xs font-medium uppercase tracking-wide text-neutral-400">
+      <p className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-400">
         What it includes
       </p>
       <div className="space-y-2">
         {categories.map((category) => (
           <div key={category}>
-            <p className="text-xs text-neutral-400">{category}</p>
+            <p className="text-xs text-ink-400">{category}</p>
             <ul className="grid gap-1 sm:grid-cols-2">
               {features
                 .filter((f) => f.category === category)
@@ -342,16 +342,16 @@ function FeatureGrid({
                         }
                         onClick={() => onSetFeature(planCode, f.key, !on)}
                         className={`h-5 w-5 shrink-0 rounded border text-xs disabled:opacity-40 ${
-                          on ? 'border-neutral-900 bg-neutral-900 text-white' : 'border-neutral-300'
+                          on ? 'border-ink-900 bg-ink-900 text-white' : 'border-ink-300'
                         }`}
                         aria-label={`${on ? 'Remove' : 'Add'} ${f.label}`}
                       >
                         {on ? '✓' : ''}
                       </button>
-                      <span className={on ? '' : 'text-neutral-400'}>
+                      <span className={on ? '' : 'text-ink-400'}>
                         {f.label}
                         {f.is_core ? (
-                          <span className="ml-1 text-xs text-neutral-400">always</span>
+                          <span className="ml-1 text-xs text-ink-400">always</span>
                         ) : null}
                       </span>
                     </li>
@@ -380,14 +380,14 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs text-neutral-500">{label}</span>
+      <span className="mb-1 block text-xs text-ink-500">{label}</span>
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
-        className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm disabled:bg-neutral-100 disabled:text-neutral-500"
+        className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm disabled:bg-ink-100 disabled:text-ink-500"
       />
-      {hint ? <span className="mt-0.5 block text-xs text-neutral-400">{hint}</span> : null}
+      {hint ? <span className="mt-0.5 block text-xs text-ink-400">{hint}</span> : null}
     </label>
   );
 }

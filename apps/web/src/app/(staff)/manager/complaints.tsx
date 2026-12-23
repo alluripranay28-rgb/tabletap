@@ -239,7 +239,7 @@ export function Complaints({
                       type="button"
                       disabled={busyId === r.id || resolution.trim().length < 5 || amountsBad}
                       onClick={() => void submit(r)}
-                      className="rounded-lg bg-ink-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+                      className="pressable rounded-lg bg-ink-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
                     >
                       {busyId === r.id ? 'Saving…' : 'Mark it resolved'}
                     </button>
