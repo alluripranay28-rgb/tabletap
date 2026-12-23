@@ -5,8 +5,9 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { AppearanceSection } from './appearance';
+import { WhatsAppConnection } from './whatsapp-connection';
 import { Card, Pill } from '@/components/ui';
-import { LOCALES, WHATSAPP_EVENTS, type BranchRow, type BrandingRow, type UpiRow, type WhatsAppRow } from './types';
+import { LOCALES, WHATSAPP_EVENTS, type BranchRow, type BrandingRow, type UpiRow, type WhatsAppConnectionRow, type WhatsAppRow } from './types';
 
 type Props = {
   allowed: { payments: boolean; whatsapp: boolean; branding: boolean; geofence: boolean };
@@ -14,10 +15,13 @@ type Props = {
   branches: BranchRow[];
   upi: UpiRow[];
   whatsapp: WhatsAppRow | null;
+  connections: WhatsAppConnectionRow[];
   restaurantId: string;
 };
 
-export function SettingsScreen({ allowed, restaurant, branches, upi, whatsapp, restaurantId }: Props) {
+export function SettingsScreen({ allowed, restaurant, branches, upi, whatsapp, restaurantId,
+  connections,
+}: Props) {
   const supabase = useMemo(() => createClient(), []);
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +89,16 @@ export function SettingsScreen({ allowed, restaurant, branches, upi, whatsapp, r
           onToggle={(id, patch) =>
             run('Saved.', () => supabase.from('upi_configs').update(patch).eq('id', id))
           }
+        />
+      ) : null}
+
+      {/* The account itself, before the switches that use it: a switch
+          that cannot send is a switch that lies. */}
+      {allowed.whatsapp ? (
+        <WhatsAppConnection
+          branches={branches}
+          connections={connections}
+          canEdit={allowed.whatsapp}
         />
       ) : null}
 

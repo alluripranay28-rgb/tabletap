@@ -79,3 +79,22 @@ export const WHATSAPP_EVENTS: { key: keyof WhatsAppRow; label: string }[] = [
   { key: 'send_thank_you', label: 'Thank you, after the meal' },
   { key: 'send_review_request', label: 'Review request' },
 ];
+
+/**
+ * The connection as staff may see it. This comes from v_whatsapp_status,
+ * not from whatsapp_connections: the table is revoked from `authenticated`
+ * because it holds credentials, and the view omits the ciphertext columns.
+ * has_token is how the screen knows a credential is stored without ever
+ * being near one.
+ */
+export type WhatsAppConnectionRow = {
+  id: string;
+  branch_id: string | null;
+  display_phone_number: string | null;
+  business_name: string | null;
+  connection_status: string;
+  last_verified_at: string | null;
+  last_error_code: string | null;
+  has_token: boolean;
+  failed_last_24h: number;
+};

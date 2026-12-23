@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { can, getStaffIdentity } from '@/lib/auth';
 import { SettingsScreen } from './screen';
-import type { BrandingRow, BranchRow, UpiRow, WhatsAppRow } from './types';
+import type { BrandingRow, BranchRow, UpiRow, WhatsAppConnectionRow, WhatsAppRow } from './types';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +30,7 @@ export default async function SettingsPage() {
   if (!Object.values(allowed).some(Boolean)) redirect('/');
 
   const supabase = await createClient();
-  const [restaurant, branches, upi, whatsapp] = await Promise.all([
+  const [restaurant, branches, upi, whatsapp, connections] = await Promise.all([
     supabase
       .from('restaurants')
       .select('id, name, legal_name, contact_phone, contact_email, gstin, fssai_licence_no, logo_url, banner_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale')
@@ -42,6 +42,10 @@ export default async function SettingsPage() {
       .order('name'),
     supabase.from('upi_configs').select('*').eq('is_current', true),
     supabase.from('whatsapp_settings').select('*').eq('restaurant_id', identity.restaurantId).maybeSingle(),
+    supabase
+      .from('v_whatsapp_status')
+      .select('id, branch_id, display_phone_number, business_name, connection_status, last_verified_at, last_error_code, has_token, failed_last_24h')
+      .eq('restaurant_id', identity.restaurantId),
   ]);
 
   return (
@@ -51,6 +55,7 @@ export default async function SettingsPage() {
       branches={(branches.data ?? []) as BranchRow[]}
       upi={(upi.data ?? []) as UpiRow[]}
       whatsapp={(whatsapp.data ?? null) as WhatsAppRow | null}
+      connections={(connections.data ?? []) as WhatsAppConnectionRow[]}
       restaurantId={identity.restaurantId}
     />
   );

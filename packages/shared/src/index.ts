@@ -2,3 +2,4 @@ export * from './money';
 export * from './permissions';
 export * from './events';
 export * from './themes';
+export * from './secrets';

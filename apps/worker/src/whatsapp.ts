@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { openToken } from '@tabletap/shared';
 import { env } from './env.ts';
 import { log } from './log.ts';
 
@@ -35,7 +36,10 @@ type QueuedMessage = {
  * than guessed at.
  */
 export async function sendQueuedWhatsApp(client: SupabaseClient): Promise<void> {
-  if (!env.whatsappToken) return;
+  // No longer "is there a platform token": a restaurant with its own
+  // connected account can send whether or not the platform has one. The
+  // per-message check below is what decides.
+  senders.clear();
 
   const { data, error } = await client
     .from('whatsapp_messages')
@@ -57,9 +61,9 @@ export async function sendQueuedWhatsApp(client: SupabaseClient): Promise<void> 
   let failed = 0;
 
   for (const message of queue) {
-    const phoneNumberId = await resolvePhoneNumberId(client, message.connection_id);
+    const sender = await resolveSender(client, message.connection_id);
 
-    if (!phoneNumberId) {
+    if (!sender || !sender.phoneNumberId) {
       // Not a failure to retry: there is nothing to send it from, and trying
       // again in thirty seconds will find the same nothing.
       await client
@@ -74,10 +78,10 @@ export async function sendQueuedWhatsApp(client: SupabaseClient): Promise<void> 
     }
 
     try {
-      const response = await fetch(`${env.whatsappBase}/${phoneNumberId}/messages`, {
+      const response = await fetch(`${env.whatsappBase}/${sender.phoneNumberId}/messages`, {
         method: 'POST',
         headers: {
-          authorization: `Bearer ${env.whatsappToken}`,
+          authorization: `Bearer ${sender.token}`,
           'content-type': 'application/json',
         },
         body: JSON.stringify({
@@ -148,29 +152,76 @@ export async function sendQueuedWhatsApp(client: SupabaseClient): Promise<void> 
  * restaurant's messages all share one, and asking per message would be one
  * round trip each for an answer that cannot change meanwhile.
  */
-const phoneNumberIds = new Map<string, string | null>();
+type Sender = { phoneNumberId: string | null; token: string; own: boolean };
 
-async function resolvePhoneNumberId(
+/**
+ * Cached per run. Clearing it on every pass would mean one database read and
+ * one decryption per message; never clearing it would mean a reconnected
+ * restaurant keeps sending on the old credential. The process is long-lived,
+ * so the cache is dropped at the start of each batch.
+ */
+const senders = new Map<string, Sender | null>();
+
+/**
+ * The number to send from, and the credential to send with.
+ *
+ * A restaurant that connected its own Meta account in its dashboard has a
+ * sealed token on its connection row; its messages go out on its own
+ * account, counted against its own allowance. A restaurant that has not
+ * falls back to the platform token, which is the single-Meta-app
+ * arrangement this worker started with.
+ *
+ * A row whose token will not open is treated as having no credential at
+ * all. That happens when the key is missing or the bytes were altered, and
+ * in both cases sending anyway is the wrong answer: the right one is for
+ * the restaurant to see its connection in error and reconnect.
+ */
+async function resolveSender(
   client: SupabaseClient,
   connectionId: string | null,
-): Promise<string | null> {
-  if (!connectionId) return null;
-  const cached = phoneNumberIds.get(connectionId);
+): Promise<Sender | null> {
+  if (!connectionId) {
+    return env.whatsappToken ? { phoneNumberId: null, token: env.whatsappToken, own: false } : null;
+  }
+
+  const cached = senders.get(connectionId);
   if (cached !== undefined) return cached;
 
   const { data } = await client
     .from('whatsapp_connections')
-    .select('phone_number_id, connection_status')
+    .select('phone_number_id, connection_status, access_token_ciphertext, access_token_key_id')
     .eq('id', connectionId)
     .maybeSingle();
 
-  const id =
-    data && data.connection_status === 'connected' ? ((data.phone_number_id as string) ?? null) : null;
-  phoneNumberIds.set(connectionId, id);
-  return id;
+  let sender: Sender | null = null;
+
+  if (data && data.connection_status === 'connected' && data.phone_number_id) {
+    const phoneNumberId = data.phone_number_id as string;
+    const sealed = data.access_token_ciphertext as string | null;
+    const keyId = data.access_token_key_id as string | null;
+
+    if (sealed && keyId) {
+      try {
+        // PostgREST hands bytea back as a hex string beginning \x.
+        const bytes = Buffer.from(sealed.replace(/^\\x/, ''), 'hex');
+        sender = { phoneNumberId, token: openToken(bytes, keyId), own: true };
+      } catch (e) {
+        log.error('a restaurant WhatsApp credential would not open', {
+          connectionId,
+          reason: e instanceof Error ? e.message : 'unknown',
+        });
+        sender = null;
+      }
+    } else if (env.whatsappToken) {
+      sender = { phoneNumberId, token: env.whatsappToken, own: false };
+    }
+  }
+
+  senders.set(connectionId, sender);
+  return sender;
 }
 
 /** Between passes, so a reconnected number is picked up on the next one. */
 export function forgetConnectionCache(): void {
-  phoneNumberIds.clear();
+  senders.clear();
 }
