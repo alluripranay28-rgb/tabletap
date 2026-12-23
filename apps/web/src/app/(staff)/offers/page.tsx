@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { can, getStaffIdentity } from '@/lib/auth';
 import { Offers, type OfferRow, type CouponRow, type ProgramRow, type BalanceRow } from './offers';
+import { Campaigns, type CampaignRow } from './campaigns';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,7 @@ export default async function OffersPage() {
   if (!can(identity, 'marketing.send')) redirect('/');
 
   const supabase = await createClient();
-  const [offers, coupons, programs, balances] = await Promise.all([
+  const [offers, coupons, programs, balances, campaigns] = await Promise.all([
     supabase.from('offers').select('*').order('created_at', { ascending: false }),
     supabase
       .from('coupons')
@@ -33,15 +34,22 @@ export default async function OffersPage() {
       .select('*')
       .order('points_balance', { ascending: false })
       .limit(25),
+    supabase.from('whatsapp_campaigns').select('*').order('created_at', { ascending: false }).limit(30),
   ]);
 
   return (
-    <Offers
-      initialOffers={(offers.data ?? []) as OfferRow[]}
-      initialCoupons={(coupons.data ?? []) as CouponRow[]}
-      program={((programs.data ?? []) as ProgramRow[])[0] ?? null}
-      balances={(balances.data ?? []) as BalanceRow[]}
-      restaurantId={identity.restaurantId}
-    />
+    <div className="space-y-4">
+      <Offers
+        initialOffers={(offers.data ?? []) as OfferRow[]}
+        initialCoupons={(coupons.data ?? []) as CouponRow[]}
+        program={((programs.data ?? []) as ProgramRow[])[0] ?? null}
+        balances={(balances.data ?? []) as BalanceRow[]}
+        restaurantId={identity.restaurantId}
+      />
+      <Campaigns
+        initial={(campaigns.data ?? []) as CampaignRow[]}
+        restaurantId={identity.restaurantId}
+      />
+    </div>
   );
 }

@@ -3722,6 +3722,162 @@ await test('a waiter cannot redeem codes or points', async () => {
     'permission', 'codes need bill.discount');
 });
 
+
+// --- WhatsApp campaigns (0062) ---------------------------------------------
+
+const CAMP_REST = '22222222-0000-0000-0000-000000000001';
+let campaignId, consenting, refusing, stranger;
+
+await test('a campaign reaches only people who agreed to be written to', async () => {
+  await actAsService();
+  // Three guests of the same restaurant: one who agreed to marketing, one
+  // who refused it, and one who has only ever agreed to transactional
+  // messages — which is not the same thing and must not be read as consent.
+  consenting = (await one(`insert into customers (restaurant_id, phone, name, visit_count)
+    values ($1, '+919000001001', 'Agreed', 5) returning id`, [CAMP_REST])).id;
+  refusing = (await one(`insert into customers (restaurant_id, phone, name, visit_count)
+    values ($1, '+919000001002', 'Refused', 5) returning id`, [CAMP_REST])).id;
+  stranger = (await one(`insert into customers (restaurant_id, phone, name, visit_count)
+    values ($1, '+919000001003', 'Never asked', 5) returning id`, [CAMP_REST])).id;
+
+  await db.query(`insert into customer_consents (restaurant_id, customer_id, kind, is_granted, source)
+    values ($1, $2, 'marketing', true, 'menu_checkbox')`, [CAMP_REST, consenting]);
+  await db.query(`insert into customer_consents (restaurant_id, customer_id, kind, is_granted, source)
+    values ($1, $2, 'marketing', false, 'menu_checkbox')`, [CAMP_REST, refusing]);
+  await db.query(`insert into customer_consents (restaurant_id, customer_id, kind, is_granted, source)
+    values ($1, $2, 'transactional', true, 'menu_checkbox')`, [CAMP_REST, stranger]);
+
+  await db.query(`insert into whatsapp_connections (restaurant_id, provider, connection_status,
+                      phone_number_id, display_phone_number, waba_id)
+    values ($1, 'meta_cloud', 'connected', 'pn-test', '+919999999999', 'waba-test')`, [CAMP_REST]);
+
+  campaignId = (await one(`insert into whatsapp_campaigns (restaurant_id, name, objective, segment)
+    values ($1, 'Diwali hours', 'festival', '{}'::jsonb) returning id`, [CAMP_REST])).id;
+
+  await actAs(AUTH.owner);
+  const p = await one(`select preview_campaign($1) as r`, [campaignId]);
+  assert(p.r.matched >= 3, `all three are in the segment, got ${p.r.matched}`);
+  assertEq(p.r.will_send, 1, 'but only one has agreed to marketing');
+  assert(p.r.no_consent >= 2, 'the other two are counted, not hidden');
+});
+
+await test('launching writes the refusals down rather than dropping them', async () => {
+  await actAs(AUTH.owner);
+  const r = await one(`select launch_campaign($1) as r`, [campaignId]);
+  assertEq(r.r.launched, true, `launched, got ${JSON.stringify(r.r)}`);
+  assertEq(r.r.queued, 1, 'one message queued');
+  assert(r.r.skipped_no_consent >= 2, 'and the rest recorded as skipped');
+
+  await actAsService();
+  const rows = await db.query(`select customer_id, status from whatsapp_messages
+                                where campaign_id = $1`, [campaignId]);
+  const byCustomer = Object.fromEntries(rows.rows.map((x) => [x.customer_id, x.status]));
+  assertEq(byCustomer[consenting], 'queued', 'the one who agreed is queued');
+  assertEq(byCustomer[refusing], 'skipped_no_consent', 'the one who refused is on record');
+  // Transactional consent is not marketing consent.
+  assertEq(byCustomer[stranger], 'skipped_no_consent',
+    'agreeing to order updates is not agreeing to marketing');
+});
+
+await test('the campaign counters are kept by the database, not the caller', async () => {
+  await actAsService();
+  const c = await one(`select queued_count, skipped_no_consent_count, sent_count, status
+                         from whatsapp_campaigns where id = $1`, [campaignId]);
+  assertEq(c.queued_count, 1, 'counted without anyone updating a counter');
+  assert(c.skipped_no_consent_count >= 2, 'and so are the skips');
+  assertEq(c.status, 'sending', 'still sending while one is queued');
+
+  // The worker marks it sent. Nothing updates the campaign; the trigger does.
+  const msg = await one(`select id from whatsapp_messages
+                          where campaign_id = $1 and status = 'queued'`, [campaignId]);
+  await db.query(`update whatsapp_messages set status = 'sent', cost_paise = 80 where id = $1`,
+    [msg.id]);
+
+  const after = await one(`select queued_count, sent_count, actual_cost_paise, status, completed_at
+                             from whatsapp_campaigns where id = $1`, [campaignId]);
+  assertEq(after.queued_count, 0, 'nothing waiting now');
+  assertEq(after.sent_count, 1, 'one sent');
+  assertEq(Number(after.actual_cost_paise), 80, 'and what it cost came with it');
+  assertEq(after.status, 'sent', 'the campaign finished by itself');
+  assert(after.completed_at, 'and recorded when');
+});
+
+await test('a campaign cannot be launched twice', async () => {
+  await actAs(AUTH.owner);
+  const r = await one(`select launch_campaign($1) as r`, [campaignId]);
+  assertEq(r.r.launched, false, 'refused');
+  assert(/already/i.test(r.r.reason), `said why: ${r.r.reason}`);
+});
+
+await test('cancelling stops what has not gone and leaves what has', async () => {
+  await actAsService();
+  const c2 = (await one(`insert into whatsapp_campaigns (restaurant_id, name, objective, segment)
+    values ($1, 'Weekend', 'weekend', '{}'::jsonb) returning id`, [CAMP_REST])).id;
+  await actAs(AUTH.owner);
+  await db.query(`select launch_campaign($1)`, [c2]);
+
+  const r = await one(`select cancel_campaign($1) as r`, [c2]);
+  assertEq(r.r.cancelled, true, 'cancelled');
+  assertEq(r.r.stopped, 1, 'the one still waiting was stopped');
+
+  await actAsService();
+  // The skipped rows are history and must survive a cancellation: they are
+  // the record of who was not written to and why.
+  const kept = await one(`select count(*)::int as n from whatsapp_messages
+                           where campaign_id = $1 and status = 'skipped_no_consent'`, [c2]);
+  assert(kept.n >= 2, 'the refusals are still on record after cancelling');
+});
+
+await test('a campaign with no connected account says so before queueing anything', async () => {
+  await actAsService();
+  await db.query(`update whatsapp_connections set connection_status = 'disconnected'
+                   where restaurant_id = $1`, [CAMP_REST]);
+  const c3 = (await one(`insert into whatsapp_campaigns (restaurant_id, name, segment)
+    values ($1, 'Nowhere to send from', '{}'::jsonb) returning id`, [CAMP_REST])).id;
+
+  await actAs(AUTH.owner);
+  const r = await one(`select launch_campaign($1) as r`, [c3]);
+  assertEq(r.r.launched, false, 'refused');
+  assert(/No WhatsApp account/i.test(r.r.reason), `said why: ${r.r.reason}`);
+
+  await actAsService();
+  const none = await one(`select count(*)::int as n from whatsapp_messages where campaign_id = $1`, [c3]);
+  assertEq(none.n, 0, 'and queued nothing at all');
+  await db.query(`update whatsapp_connections set connection_status = 'connected'
+                   where restaurant_id = $1`, [CAMP_REST]);
+});
+
+await test('a segment narrows the audience', async () => {
+  await actAsService();
+  await db.query(`update customers set visit_count = 1 where id = $1`, [consenting]);
+  const c4 = (await one(`insert into whatsapp_campaigns (restaurant_id, name, segment)
+    values ($1, 'Regulars only', '{"min_visits": 4}'::jsonb) returning id`, [CAMP_REST])).id;
+
+  await actAs(AUTH.owner);
+  const p = await one(`select preview_campaign($1) as r`, [c4]);
+  assertEq(p.r.will_send, 0, 'the only consenting guest no longer qualifies');
+  await actAsService();
+  await db.query(`update customers set visit_count = 5 where id = $1`, [consenting]);
+});
+
+await test('somebody who asked to be forgotten is not an audience', async () => {
+  await actAsService();
+  await db.query(`update customers set deletion_requested_at = now() where id = $1`, [consenting]);
+  const c5 = (await one(`insert into whatsapp_campaigns (restaurant_id, name, segment)
+    values ($1, 'Everyone', '{}'::jsonb) returning id`, [CAMP_REST])).id;
+  await actAs(AUTH.owner);
+  const p = await one(`select preview_campaign($1) as r`, [c5]);
+  assertEq(p.r.will_send, 0, 'a deletion request takes them out of every campaign');
+  await actAsService();
+  await db.query(`update customers set deletion_requested_at = null where id = $1`, [consenting]);
+});
+
+await test('a manager cannot send marketing', async () => {
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select launch_campaign($1)`, [campaignId]),
+    'not allowed', 'marketing.send is an owner right');
+});
+
 // --- summary --------------------------------------------------------------
 await db.exec('reset role');
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);
