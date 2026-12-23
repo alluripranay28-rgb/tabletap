@@ -4,12 +4,27 @@ Two processes and a Supabase project. The web app serves guests and staff; the
 worker does everything that happens on a clock. Neither holds state, so both
 can be restarted at any moment.
 
+## Web push
+
+Generate the application server's key pair once per deployment:
+
+```
+node --experimental-strip-types scripts/vapid-keygen.mjs
+```
+
+`VAPID_PRIVATE_KEY` goes to the worker's environment and nowhere else — it
+is the credential that lets anything claim to be this application server.
+`NEXT_PUBLIC_VAPID_PUBLIC_KEY` goes to the web app; it is public by
+construction, since a browser cannot subscribe without it. Without the pair
+the push sender is skipped on every pass rather than failing, and the Alerts
+toggle does not appear.
+
 ## Before anything else
 
 **This schema now runs on a live Supabase project**: `TableTap`,
 `jpqdsybyovomkaisrlmp`, in `ap-south-1` (Mumbai), Postgres 17.12. All 72
 migrations are applied and recorded. It currently holds 114 tables, 27 views,
-434 policies, 76 triggers, 325 indexes and 167 functions of our own, 94 of
+434 policies, 76 triggers, 325 indexes and 174 functions of our own, 97 of
 them callable by a client.
 
 At the first live apply, when there were 53 migrations, the project was

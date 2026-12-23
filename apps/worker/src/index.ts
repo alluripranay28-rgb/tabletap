@@ -3,6 +3,7 @@ import { env } from './env.ts';
 import { log } from './log.ts';
 import { loadSchedule, runJob, type ScheduledJob } from './jobs.ts';
 import { pushPosSyncs } from './pos.ts';
+import { sendQueuedPush } from './push.ts';
 import { forgetConnectionCache, sendQueuedWhatsApp } from './whatsapp.ts';
 
 /**
@@ -33,6 +34,7 @@ const client = createClient(env.supabaseUrl, env.serviceRoleKey, {
 
 /** The WhatsApp pass is not in v_job_schedule, because it is not a sweep. */
 const WHATSAPP_EVERY_SECONDS = 20;
+const PUSH_EVERY_SECONDS = 10;
 
 let stopping = false;
 
@@ -64,6 +66,7 @@ async function main(): Promise<void> {
     for (const job of schedule) await runJob(client, job.job_name);
     await sendQueuedWhatsApp(client);
     await pushPosSyncs(client);
+    await sendQueuedPush(client);
     log.info('single pass complete');
     return;
   }
@@ -72,6 +75,10 @@ async function main(): Promise<void> {
   // then nothing for an hour.
   const due = schedule.map((job, i) => ({ job, nextAt: Date.now() + i * 2_000 }));
   let whatsappNextAt = Date.now();
+  // Push drains on its own, much shorter clock. A WhatsApp receipt arriving
+  // a minute late is a receipt; a waiter told a minute late that table four
+  // has been waiting is a waiter who already walked past it.
+  let pushNextAt = Date.now();
 
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
@@ -94,6 +101,11 @@ async function main(): Promise<void> {
         // settled is well within what an accountant notices.
         await pushPosSyncs(client);
         whatsappNextAt = Date.now() + WHATSAPP_EVERY_SECONDS * 1000;
+      }
+
+      if (!stopping && now >= pushNextAt) {
+        await sendQueuedPush(client);
+        pushNextAt = Date.now() + PUSH_EVERY_SECONDS * 1000;
       }
     } catch (cause) {
       // The loop itself must not die: a sweep's own failure is already caught

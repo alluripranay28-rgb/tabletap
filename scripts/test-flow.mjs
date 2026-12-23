@@ -5128,6 +5128,242 @@ await test('a rival restaurant cannot lay out this one\u2019s floor', async () =
     'no such branch', 'the branch is not theirs to name');
 });
 
+
+// --- push notifications (0074) ---------------------------------------------
+
+console.log('\nPush');
+
+/** A device for this staff member, with keys shaped like a real browser's. */
+async function subscribeDevice(staffId, endpoint, extra = {}) {
+  const row = await one(`insert into push_subscriptions
+      (restaurant_id, staff_id, platform, endpoint, p256dh, auth_secret, device_label,
+       is_active, muted_until)
+    values ('22222222-0000-0000-0000-000000000001', $1, 'web', $2,
+            'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
+            'BTBZMqHH6r4Tts7J_aSIgg', $3, $4, $5)
+    returning id`,
+    [staffId, endpoint, extra.label ?? 'Phone', extra.active ?? true, extra.muted ?? null]);
+  return row.id;
+}
+
+async function notifyStaff(staffId, title, extra = {}) {
+  const row = await one(`insert into notifications
+      (restaurant_id, branch_id, event_key, recipient_staff_id, title, body, priority, created_at)
+    values ('22222222-0000-0000-0000-000000000001', $1, 'item.ready', $2, $3, $4, $5, $6)
+    returning id`,
+    [BRANCH, staffId, title, extra.body ?? 'at the pass', extra.priority ?? 1,
+     extra.createdAt ?? new Date().toISOString()]);
+  return row.id;
+}
+
+await test('a notification is queued once per device-owner, not once per device', async () => {
+  await actAsService();
+  const waiter = await one(`select id from staff where restaurant_id = $1 and role = 'waiter' limit 1`,
+    ['22222222-0000-0000-0000-000000000001']);
+  await subscribeDevice(waiter.id, `https://push.example/t1-${Date.now()}`, { label: 'Phone' });
+  await subscribeDevice(waiter.id, `https://push.example/t2-${Date.now()}`, { label: 'Tablet' });
+  const n = await notifyStaff(waiter.id, 'Food ready for table 4');
+
+  const swept = await one(`select app.sweep_push_queue() as r`);
+  assert(swept.r.queued >= 1, `the sweep queued it: ${JSON.stringify(swept.r)}`);
+
+  // Two devices, one delivery row. The row says whether the PERSON was
+  // reached; per-device health lives on push_subscriptions.
+  const d = await one(`select count(*)::int as n from notification_deliveries
+                        where notification_id = $1 and channel = 'web_push'`, [n]);
+  assertEq(d.n, 1, 'one delivery row for the notification');
+
+  // And the claim hands the worker both devices under that one row.
+  const claimed = await one(`select claim_push_batch(100) as r`);
+  const mine = claimed.r.find((c) => c.title === 'Food ready for table 4');
+  assert(mine, 'the batch contains it');
+  assertEq(mine.devices.length, 2, 'with both of that person\u2019s devices');
+});
+
+await test('sweeping twice does not send twice', async () => {
+  await actAsService();
+  const waiter = await one(`select id from staff where restaurant_id = $1 and role = 'waiter' limit 1`,
+    ['22222222-0000-0000-0000-000000000001']);
+  await subscribeDevice(waiter.id, `https://push.example/dup-${Date.now()}`);
+  const n = await notifyStaff(waiter.id, 'Duplicate check');
+
+  await db.query(`select app.sweep_push_queue()`);
+  await db.query(`select app.sweep_push_queue()`);
+  // The unique index is what makes this structural rather than a habit of
+  // the sweep's where clause.
+  const d = await one(`select count(*)::int as n from notification_deliveries
+                        where notification_id = $1`, [n]);
+  assertEq(d.n, 1, 'still one delivery, after two sweeps');
+});
+
+await test('a muted or retired device is not sent to', async () => {
+  await actAsService();
+  const cashier = await one(`select id from staff where restaurant_id = $1 and role = 'cashier' limit 1`,
+    ['22222222-0000-0000-0000-000000000001']);
+  const stamp = Date.now();
+  await subscribeDevice(cashier.id, `https://push.example/muted-${stamp}`,
+    { muted: new Date(Date.now() + 3600_000).toISOString() });
+  await subscribeDevice(cashier.id, `https://push.example/dead-${stamp}`, { active: false });
+
+  const n = await notifyStaff(cashier.id, 'Nobody should get this');
+  const swept = await one(`select app.sweep_push_queue() as r`);
+
+  // Every device this person has is either muted or retired, so there is
+  // nothing to send and no delivery row to carry.
+  const d = await one(`select count(*)::int as n from notification_deliveries
+                        where notification_id = $1`, [n]);
+  assertEq(d.n, 0, 'no delivery queued when every device is silent');
+  assert(swept.r.queued >= 0, 'and the sweep still reports cleanly');
+});
+
+await test('a notification already read is not pushed afterwards', async () => {
+  await actAsService();
+  const kitchen = await one(`select id from staff where restaurant_id = $1 and role = 'kitchen' limit 1`,
+    ['22222222-0000-0000-0000-000000000001']);
+  await subscribeDevice(kitchen.id, `https://push.example/read-${Date.now()}`);
+  const n = await notifyStaff(kitchen.id, 'Already seen');
+  await db.query(`update notifications set read_at = now() where id = $1`, [n]);
+
+  await db.query(`select app.sweep_push_queue()`);
+  const d = await one(`select count(*)::int as n from notification_deliveries
+                        where notification_id = $1`, [n]);
+  // Buzzing a phone about something the person is looking at is the fastest
+  // way to teach them to turn notifications off.
+  assertEq(d.n, 0, 'the screen already told them');
+});
+
+await test('a stale notification is closed out rather than sent late', async () => {
+  await actAsService();
+  const waiter = await one(`select id from staff where restaurant_id = $1 and role = 'waiter' limit 1`,
+    ['22222222-0000-0000-0000-000000000001']);
+  await subscribeDevice(waiter.id, `https://push.example/stale-${Date.now()}`);
+  const old = new Date(Date.now() - 45 * 60_000).toISOString();
+  const n = await notifyStaff(waiter.id, 'Table 4 is waiting', { createdAt: old });
+
+  await db.query(`select app.sweep_push_queue()`);
+  const d = await one(`select count(*)::int as n from notification_deliveries
+                        where notification_id = $1`, [n]);
+  // "Table 4 is waiting", buzzing 45 minutes late, is a claim about now
+  // that is not true.
+  assertEq(d.n, 0, 'nothing is queued for a notification whose moment passed');
+});
+
+await test('claiming moves a delivery out of the queue so a second worker skips it', async () => {
+  await actAsService();
+  const waiter = await one(`select id from staff where restaurant_id = $1 and role = 'waiter' limit 1`,
+    ['22222222-0000-0000-0000-000000000001']);
+  await subscribeDevice(waiter.id, `https://push.example/claim-${Date.now()}`);
+  const n = await notifyStaff(waiter.id, 'Claim me once');
+  await db.query(`select app.sweep_push_queue()`);
+
+  const first = await one(`select claim_push_batch(100) as r`);
+  assert(first.r.some((c) => c.title === 'Claim me once'), 'the first worker gets it');
+
+  const second = await one(`select claim_push_batch(100) as r`);
+  assert(!second.r.some((c) => c.title === 'Claim me once'),
+    'the second worker does not get it again');
+
+  const d = await one(`select status, attempt from notification_deliveries where notification_id = $1`, [n]);
+  // 'sending', not 'sent': it has not been sent yet, and a worker killed
+  // here must not leave a row claiming that it was.
+  assertEq(d.status, 'sending', 'it is marked as in flight, not as delivered');
+  assertEq(d.attempt, 2, 'and the attempt is counted');
+});
+
+await test('a push service saying "gone" retires that device, not the person', async () => {
+  await actAsService();
+  const waiter = await one(`select id from staff where restaurant_id = $1 and role = 'waiter' limit 1`,
+    ['22222222-0000-0000-0000-000000000001']);
+  const stamp = Date.now();
+  const deadId = await subscribeDevice(waiter.id, `https://push.example/gone-${stamp}`);
+  const liveId = await subscribeDevice(waiter.id, `https://push.example/live-${stamp}`);
+  const n = await notifyStaff(waiter.id, 'One device is gone');
+  await db.query(`select app.sweep_push_queue()`);
+  const batch = await one(`select claim_push_batch(100) as r`);
+  const mine = batch.r.find((c) => c.title === 'One device is gone');
+
+  await db.query(`select record_push_result($1, 1, '410', 'gone', $2::uuid[], $3::uuid[])`,
+    [mine.delivery_id, [deadId], [liveId]]);
+
+  const dead = await one(`select is_active from push_subscriptions where id = $1`, [deadId]);
+  const live = await one(`select is_active, failure_count, last_success_at
+                            from push_subscriptions where id = $1`, [liveId]);
+  assertEq(dead.is_active, false, 'the finished subscription is retired');
+  assertEq(live.is_active, true, 'the working one is untouched');
+  assert(live.last_success_at !== null, 'and its success is recorded');
+
+  const d = await one(`select status from notification_deliveries where notification_id = $1`, [n]);
+  // One device out of two took it, so the person was reached.
+  assertEq(d.status, 'sent', 'the delivery counts as sent');
+});
+
+await test('a device that keeps failing is given up on at ten', async () => {
+  await actAsService();
+  const waiter = await one(`select id from staff where restaurant_id = $1 and role = 'waiter' limit 1`,
+    ['22222222-0000-0000-0000-000000000001']);
+  const id = await subscribeDevice(waiter.id, `https://push.example/flaky-${Date.now()}`);
+  for (let i = 0; i < 9; i++) await db.query(`select record_push_failures($1::uuid[])`, [[id]]);
+  const nine = await one(`select is_active, failure_count from push_subscriptions where id = $1`, [id]);
+  assertEq(nine.failure_count, 9, 'nine failures counted');
+  assertEq(nine.is_active, true, 'and the phone is still given the benefit of the doubt');
+
+  await db.query(`select record_push_failures($1::uuid[])`, [[id]]);
+  const ten = await one(`select is_active from push_subscriptions where id = $1`, [id]);
+  assertEq(ten.is_active, false, 'the tenth retires it');
+});
+
+await test('a staff member registers and removes their own device', async () => {
+  await actAs(AUTH.waiter1);
+  const endpoint = `https://push.example/self-${Date.now()}`;
+  const saved = await one(`select save_push_subscription($1, $2, $3, $4, 'web') as r`,
+    [endpoint, 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
+     'BTBZMqHH6r4Tts7J_aSIgg', 'Phone · Chrome']);
+  assert(saved.r.subscription_id, 'the device is registered');
+
+  // Subscribing again from the same browser updates the row rather than
+  // making a second one: the endpoint is unique.
+  await db.query(`select save_push_subscription($1, $2, $3, $4, 'web')`,
+    [endpoint, 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
+     'BTBZMqHH6r4Tts7J_aSIgg', 'Phone · Chrome']);
+  await actAsService();
+  const n = await one(`select count(*)::int as n from push_subscriptions where endpoint = $1`, [endpoint]);
+  assertEq(n.n, 1, 'still one row for that browser');
+
+  await actAs(AUTH.waiter1);
+  const gone = await one(`select remove_push_subscription($1) as r`, [endpoint]);
+  assertEq(gone.r.removed, 1, 'and they can turn it off again');
+});
+
+await test('a guest cannot register a device for notifications', async () => {
+  await actAsGuest();
+  // Refused by the GRANT, before the body runs. The in-body check for
+  // app.current_staff() is still there and still right — it is what stops a
+  // signed-in person with no staff row — but a guest never reaches it,
+  // which is the stronger of the two gates and the one worth asserting.
+  await expectError(() => db.query(`select save_push_subscription($1, $2, $3, null, 'web')`,
+    [`https://push.example/guest-${Date.now()}`, 'x', 'y']),
+    'permission denied', 'push is for the people working, not the people eating');
+});
+
+await test('the worker\u2019s functions are not reachable by a signed-in waiter', async () => {
+  await actAs(AUTH.waiter1);
+  // A GRANT, not a check inside the body: Postgres refuses before the
+  // function runs, and there is nothing in the body to get wrong.
+  await expectError(() => db.query(`select claim_push_batch(10)`),
+    'permission denied', 'claiming the queue is the worker\u2019s alone');
+  await expectError(() => db.query(`select record_push_failures('{}'::uuid[])`),
+    'permission denied', 'and so is writing back what happened');
+});
+
+await test('push_queue is on the schedule and runnable', async () => {
+  await actAsService();
+  const row = await one(`select every_seconds from v_job_schedule where job_name = 'push_queue'`);
+  assert(row, 'the sweep is scheduled, not merely runnable');
+  assert(row.every_seconds <= 60, `and often enough to matter: ${row.every_seconds}s`);
+  const run = await one(`select run_job('push_queue') as r`);
+  assertEq(run.r.outcome, 'ok', 'and the runner knows the name');
+});
+
 // --- summary --------------------------------------------------------------
 await db.exec('reset role');
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);

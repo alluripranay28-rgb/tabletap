@@ -7,7 +7,7 @@ This repository currently holds **the complete data model and the transactional
 core, with working screens over most of it**. The database is the finished
 part: 114 tables, 434 row-level security policies, 68 migrations and 87
 client-callable entry points over 153 functions of our own, exercised end to
-end by 290 tests. The whole service
+end by 302 tests. The whole service
 loop works: a guest can scan, order, track, ask for
 things, request the bill and pay; a kitchen can cook; a waiter can serve, answer,
 collect and hand over; a cashier can issue, charge, verify and collect; a
@@ -22,9 +22,8 @@ agents that drive them, WhatsApp connection and campaigns, offers, coupons
 and loyalty points, deliveries and wastage, the waitlist, and pushing settled
 bills to the restaurant's own POS. Reports and analytics cover takings,
 dishes, categories, peak hours, staff and tables over any date range, each
-exporting to CSV. What is still missing:
-push notifications, which have a table of subscriptions and no sender at all
-(62). [docs/MODULE-MAP.md](docs/MODULE-MAP.md) says
+exporting to CSV. What is still missing: nothing of the ordering,
+billing, service or administration flow. [docs/MODULE-MAP.md](docs/MODULE-MAP.md) says
 exactly which of the 71 requirements are implemented and which are not, and
 [docs/DEPLOY.md](docs/DEPLOY.md) is the runbook — including the three things
 that fail *silently* if you skip them.
