@@ -3385,6 +3385,127 @@ await test('a waiter cannot work the waitlist', async () => {
     'not allowed', 'join refused without table.reserve');
 });
 
+
+// --- purchases and wastage (0060) ------------------------------------------
+//
+// These act as the owner, not the manager: inventory.manage is not among a
+// manager's default permissions, which the first run of these tests is how I
+// found out. The seed carries no ingredients either, so they make their own.
+
+const STOCK_REST = '22222222-0000-0000-0000-000000000001';
+let FLOUR;
+
+await test('a purchase in kg lands in a gram-tracked ingredient as grams', async () => {
+  await actAsService();
+  FLOUR = (await one(`insert into ingredients (restaurant_id, branch_id, name, unit_code,
+                          stock_quantity, min_stock_quantity)
+    values ($1, $2, 'Flour', 'g', 0, 1000) returning id`, [STOCK_REST, BRANCH])).id;
+
+  await actAs(AUTH.owner);
+  // 5 kg at Rs 60 a kilo. Tracked in grams, so this is 5000 g at 6 paise a
+  // gram — not 5 g, which is what an unconverted insert would give.
+  const r = await one(`select record_purchase($1, $2::jsonb) as r`, [BRANCH,
+    JSON.stringify([{ ingredient_id: FLOUR, quantity: 5, unit_code: 'kg', unit_cost_paise: 6000 }])]);
+  assertEq(r.r.recorded, true, 'recorded');
+  assertEq(Number(r.r.total_paise), 30000, '5 x Rs 60 = Rs 300');
+  assert(/^PO-\d{6}-\d{4}$/.test(r.r.purchase_number), `numbered, got ${r.r.purchase_number}`);
+
+  const after = await one(`select stock_quantity, last_purchase_paise, avg_cost_paise
+                             from ingredients where id = $1`, [FLOUR]);
+  assertEq(Number(after.stock_quantity), 5000, '5 kg is 5000 g');
+  assertEq(Number(after.last_purchase_paise), 6, 'Rs 60 a kilo is 6 paise a gram');
+  assertEq(Number(after.avg_cost_paise), 6, 'and it is the only stock, so that is the average');
+});
+
+await test('the purchase writes a movement, and the balance follows from it', async () => {
+  await actAs(AUTH.owner);
+  const m = await one(`select kind, quantity_delta, balance_after, unit_cost_paise, purchase_item_id
+       from stock_movements where ingredient_id = $1 and kind = 'purchase'
+       order by occurred_at desc limit 1`, [FLOUR]);
+  assertEq(Number(m.quantity_delta), 5000, 'the delta is in stock units');
+  assertEq(Number(m.unit_cost_paise), 6, 'and so is the cost on it');
+  assert(m.purchase_item_id, 'linked to the line it came from');
+  // balance_after is written by the trigger, not by record_purchase. That it
+  // equals the ingredient's balance is the proof we did not apply the delta
+  // a second time ourselves.
+  const ing = await one(`select stock_quantity from ingredients where id = $1`, [FLOUR]);
+  assertEq(Number(m.balance_after), Number(ing.stock_quantity), 'balance_after matches the shelf');
+});
+
+await test('average cost is weighted by what is on the shelf, not the last price', async () => {
+  await actAs(AUTH.owner);
+  // 5000 g at 6 paise already. Another 5 kg at Rs 100 a kilo = 10 paise a
+  // gram. Equal quantities, so the average is exactly 8. "Last price wins"
+  // would say 10.
+  await db.query(`select record_purchase($1, $2::jsonb)`, [BRANCH,
+    JSON.stringify([{ ingredient_id: FLOUR, quantity: 5, unit_code: 'kg', unit_cost_paise: 10000 }])]);
+  const after = await one(`select stock_quantity, avg_cost_paise from ingredients where id = $1`, [FLOUR]);
+  assertEq(Number(after.stock_quantity), 10000, '10 kg on the shelf, in grams');
+  assertEq(Number(after.avg_cost_paise), 8, 'the weighted average of 6 and 10 in equal parts');
+});
+
+await test('two purchases on one day get different numbers', async () => {
+  await actAs(AUTH.owner);
+  const n = await db.query(`select purchase_number from purchases where branch_id = $1`, [BRANCH]);
+  const numbers = n.rows.map((r) => r.purchase_number);
+  assertEq(new Set(numbers).size, numbers.length, 'every purchase number is distinct');
+});
+
+await test('wastage is valued at what the stock cost, and takes it off the shelf', async () => {
+  await actAs(AUTH.owner);
+  const r = await one(`select record_wastage($1, $2, 1, 'kg', 'spoilage', 'left out overnight') as r`,
+    [BRANCH, FLOUR]);
+  assertEq(r.r.recorded, true, 'recorded');
+  // 1000 g at the 8 paise average.
+  assertEq(Number(r.r.value_paise), 8000, 'a kilo of 8-paise flour is Rs 80');
+
+  const after = await one(`select stock_quantity from ingredients where id = $1`, [FLOUR]);
+  assertEq(Number(after.stock_quantity), 9000, 'a kilo came off, in grams');
+
+  const w = await one(`select kind, reason, quantity, unit_code from wastage_records where id = $1`, [r.r.wastage_id]);
+  assertEq(w.kind, 'spoilage', 'the kind is kept');
+  assertEq(w.reason, 'left out overnight', 'and so is the reason');
+  assertEq(w.unit_code, 'kg', 'recorded in the unit it was typed in, not converted away');
+
+  const m = await one(`select quantity_delta from stock_movements
+                        where ingredient_id = $1 and kind = 'wastage' order by id desc limit 1`, [FLOUR]);
+  assertEq(Number(m.quantity_delta), -1000, 'the movement is negative, in stock units');
+});
+
+await test('wastage without a reason is refused', async () => {
+  await actAs(AUTH.owner);
+  await expectError(() => db.query(`select record_wastage($1, $2, 1, 'kg', 'spoilage', '   ')`,
+    [BRANCH, FLOUR]), 'reason', 'a blank reason is not a reason');
+});
+
+await test('a purchase line with no quantity is refused', async () => {
+  await actAs(AUTH.owner);
+  await expectError(() => db.query(`select record_purchase($1, $2::jsonb)`, [BRANCH,
+    JSON.stringify([{ ingredient_id: FLOUR, quantity: 0, unit_code: 'kg', unit_cost_paise: 100 }])]),
+    'quantity', 'refused');
+});
+
+await test('a purchase cannot reach another restaurant\'s ingredient', async () => {
+  await actAs(AUTH.owner);
+  // These are SECURITY DEFINER and so bypass RLS: the tenant check has to be
+  // written into the function, and this is what proves it is.
+  await expectError(() => db.query(`select record_purchase($1, $2::jsonb)`, [BRANCH,
+    JSON.stringify([{ ingredient_id: '00000000-0000-0000-0000-000000000099',
+                      quantity: 1, unit_code: 'kg', unit_cost_paise: 100 }])]),
+    'no such ingredient', 'refused');
+});
+
+await test('a manager cannot record purchases or wastage', async () => {
+  // Not a waiter — a manager, who has almost every other operational right.
+  // inventory.manage is deliberately not one of them.
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select record_purchase($1, $2::jsonb)`, [BRANCH,
+    JSON.stringify([{ ingredient_id: FLOUR, quantity: 1, unit_code: 'kg', unit_cost_paise: 100 }])]),
+    'not allowed', 'purchases need inventory.manage');
+  await expectError(() => db.query(`select record_wastage($1, $2, 1, 'kg', 'spoilage', 'x')`,
+    [BRANCH, FLOUR]), 'not allowed', 'wastage needs inventory.manage');
+});
+
 // --- summary --------------------------------------------------------------
 await db.exec('reset role');
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);

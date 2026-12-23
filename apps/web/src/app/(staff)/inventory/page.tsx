@@ -20,7 +20,7 @@ export default async function InventoryPage() {
   if (!mayStock && !mayExpense) redirect('/');
 
   const supabase = await createClient();
-  const [stock, movements, expenses, entries, categories, suppliers, units] = await Promise.all([
+  const [stock, movements, expenses, entries, categories, suppliers, units, branches] = await Promise.all([
     mayStock
       ? supabase.from('v_stock_levels').select('*').order('is_low', { ascending: false }).order('name')
       : Promise.resolve({ data: [] }),
@@ -47,10 +47,15 @@ export default async function InventoryPage() {
     mayExpense
       ? supabase.from('expense_categories').select('key, label, nature').eq('is_active', true).order('sort_order')
       : Promise.resolve({ data: [] }),
-    mayExpense
+    // Suppliers are needed for deliveries as well as for expenses, so this
+    // is no longer gated on expense.manage alone.
+    mayStock || mayExpense
       ? supabase.from('suppliers').select('id, name').eq('is_active', true).order('name')
       : Promise.resolve({ data: [] }),
     supabase.from('units_of_measure').select('code').order('code'),
+    // An owner spans every branch and has no branch_id of their own, but a
+    // delivery lands at one particular door.
+    supabase.from('branches').select('id, name').eq('is_active', true).order('name'),
   ]);
 
   return (
@@ -66,6 +71,7 @@ export default async function InventoryPage() {
       mayExpense={mayExpense}
       restaurantId={identity.restaurantId}
       branchId={identity.branchId}
+      branches={(branches.data ?? []) as { id: string; name: string }[]}
     />
   );
 }

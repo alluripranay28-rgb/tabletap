@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { parseRupeesToPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
+import { Goods } from './goods';
 import { Card, EmptyState, Money, Pill, Stat } from '@/components/ui';
 import { ExpenseForm } from './expense-form';
 import {
@@ -26,6 +27,7 @@ type Props = {
   mayExpense: boolean;
   restaurantId: string;
   branchId: string | null;
+  branches: { id: string; name: string }[];
 };
 
 export function Inventory({
@@ -40,6 +42,7 @@ export function Inventory({
   mayExpense,
   restaurantId,
   branchId,
+  branches,
 }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const [stock, setStock] = useState(initialStock);
@@ -48,6 +51,9 @@ export function Inventory({
   const [entries, setEntries] = useState(initialEntries);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Saving a delivery changes a shelf and a ledger and shows almost nothing
+  // on screen, so without a word of confirmation you cannot tell it worked.
+  const [note, setNote] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const [s, m, sum, ent] = await Promise.all([
@@ -65,6 +71,25 @@ export function Inventory({
     if (sum.data) setExpenses(sum.data as ExpenseSummaryRow[]);
     if (ent.data) setEntries(ent.data as ExpenseEntryRow[]);
   }, [supabase]);
+
+  // The RPC counterpart of `write`: same busy flag, same error surface, same
+  // refresh afterwards, so a delivery lands on the screen like anything else.
+  const callRpc = useCallback(
+    async (fn: string, args: Record<string, unknown>, success: string) => {
+      setBusy(true);
+      setError(null);
+      setNote(null);
+      const { error: failure } = await supabase.rpc(fn, args);
+      if (failure) {
+        setError(failure.message);
+      } else {
+        await refresh();
+        setNote(success);
+      }
+      setBusy(false);
+    },
+    [supabase, refresh],
+  );
 
   const write = useCallback(
     async (work: () => PromiseLike<{ error: { message: string } | null }>) => {
@@ -120,6 +145,12 @@ export function Inventory({
       {error ? (
         <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
           {error}
+        </p>
+      ) : null}
+
+      {note ? (
+        <p role="status" className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          {note}
         </p>
       ) : null}
 
@@ -193,6 +224,17 @@ export function Inventory({
               }
             />
           </Card>
+
+          <Goods
+            ingredients={stock.map((r) => ({
+              ingredient_id: r.ingredient_id, name: r.name, unit_code: r.unit_code,
+            }))}
+            units={units}
+            suppliers={suppliers}
+            branchId={branchId}
+            branches={branches}
+            onDone={callRpc}
+          />
 
           <Card title="Recent movements">
             {movements.length === 0 ? (
