@@ -337,6 +337,16 @@ const STRINGS = {
     te: 'ఆర్డర్ #{n} ఇప్పటికే ఇవ్వబడింది — ఏదీ రెండుసార్లు ఆర్డర్ కాలేదు.',
     hi: 'ऑर्डर #{n} पहले ही दिया जा चुका है — कुछ भी दो बार ऑर्डर नहीं हुआ।',
   },
+  locationDeniedBody: {
+    en: 'Orders can only be placed from inside the restaurant. Enable location for this site in your browser settings, then tap Place order again.',
+    te: 'రెస్టారెంట్ లోపలి నుంచే ఆర్డర్ ఇవ్వగలరు. మీ బ్రౌజర్ సెట్టింగ్స్‌లో ఈ సైట్‌కు లొకేషన్ ఆన్ చేసి, మళ్ళీ "ఆర్డర్ ఇవ్వండి" నొక్కండి.',
+    hi: 'ऑर्डर सिर्फ़ रेस्टोरेंट के अंदर से ही दिया जा सकता है। अपने ब्राउज़र सेटिंग्स में इस साइट के लिए लोकेशन चालू करें, फिर "ऑर्डर दें" दबाएँ।',
+  },
+  outsideByDistance: {
+    en: 'You appear to be about {distance} away. Browse the menu freely — ordering opens when you are at the restaurant.',
+    te: 'మీరు సుమారు {distance} దూరంలో ఉన్నట్టున్నారు. మెనూ హాయిగా చూడండి — రెస్టారెంట్‌కు వచ్చాక ఆర్డర్ చేయవచ్చు.',
+    hi: 'आप लगभग {distance} दूर लग रहे हैं। मेन्यू आराम से देखें — रेस्टोरेंट पहुँचने पर ऑर्डर करना खुल जाएगा।',
+  },
   codeNotActive: { en: 'This code is not active', te: 'ఈ కోడ్ పనిచేయడం లేదు', hi: 'यह कोड सक्रिय नहीं है' },
   codeNotActiveBody: {
     en: 'The QR code on this table is not currently in use. Please ask a member of staff.',

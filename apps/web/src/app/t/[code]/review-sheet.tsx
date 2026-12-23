@@ -62,7 +62,7 @@ export function ReviewSheet({
         <div className="sticky top-0 flex items-center justify-between border-b border-ink-200 bg-white px-5 py-3">
           <div>
             <h2 className="text-base font-semibold text-ink-900">{t('reviewYourOrder')}</h2>
-            <p className="text-xs text-ink-500">Table {tableLabel}</p>
+            <p className="text-xs text-ink-500">{t('table')} {tableLabel}</p>
           </div>
           <button
             type="button"
@@ -144,7 +144,7 @@ export function ReviewSheet({
             className="mt-3 w-full rounded-lg px-5 py-3 text-sm font-semibold text-white disabled:opacity-60"
             style={{ background: 'var(--brand-primary)' }}
           >
-            {submitting ? t('sendingToKitchen') : `Place order · ${formatPaise(totalPaise)}`}
+            {submitting ? t('sendingToKitchen') : `${t('placeOrder')} · ${formatPaise(totalPaise)}`}
           </button>
         </div>
       </div>
