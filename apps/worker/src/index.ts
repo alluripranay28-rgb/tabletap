@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { env } from './env.ts';
 import { log } from './log.ts';
 import { loadSchedule, runJob, type ScheduledJob } from './jobs.ts';
+import { pushPosSyncs } from './pos.ts';
 import { forgetConnectionCache, sendQueuedWhatsApp } from './whatsapp.ts';
 
 /**
@@ -62,6 +63,7 @@ async function main(): Promise<void> {
     // Everything, regardless of interval: whoever called this is the clock.
     for (const job of schedule) await runJob(client, job.job_name);
     await sendQueuedWhatsApp(client);
+    await pushPosSyncs(client);
     log.info('single pass complete');
     return;
   }
@@ -87,6 +89,10 @@ async function main(): Promise<void> {
       if (!stopping && now >= whatsappNextAt) {
         forgetConnectionCache();
         await sendQueuedWhatsApp(client);
+        // Same tick as the WhatsApp drain: both are "carry queued rows out of
+        // the database", and a bill reaching the POS a minute after it is
+        // settled is well within what an accountant notices.
+        await pushPosSyncs(client);
         whatsappNextAt = Date.now() + WHATSAPP_EVERY_SECONDS * 1000;
       }
     } catch (cause) {

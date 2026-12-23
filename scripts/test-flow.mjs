@@ -4071,6 +4071,226 @@ await test('an agent reporting an error is not online', async () => {
   assertEq(unknown.r.ok, false, 'an unknown agent is told so rather than silently accepted');
 });
 
+
+// --- POS sync (0064) -------------------------------------------------------
+
+const POS_REST = '22222222-0000-0000-0000-000000000001';
+let posIntegration, posManual, posInvoice;
+
+await test('settling a bill queues it for every connected POS', async () => {
+  await actAsService();
+  posIntegration = (await one(`insert into pos_integrations (restaurant_id, vendor, mode,
+                                   base_url, is_enabled, status)
+    values ($1, 'petpooja', 'api_push', 'https://example.invalid/api', true, 'ok')
+    returning id`, [POS_REST])).id;
+  // A second integration the owner has not connected to anything. It must
+  // still get a record, or the weekly export would miss the bill.
+  posManual = (await one(`insert into pos_integrations (restaurant_id, vendor, mode, is_enabled)
+    values ($1, 'accountant_csv', 'manual', true) returning id`, [POS_REST])).id;
+  // And one that is switched off, which must get nothing at all.
+  await db.query(`insert into pos_integrations (restaurant_id, vendor, mode, is_enabled)
+    values ($1, 'old_system', 'api_push', false)`, [POS_REST]);
+
+  posInvoice = (await one(`select id from invoices where restaurant_id = $1
+                            and status = 'issued' limit 1`, [POS_REST]))?.id
+    ?? (await one(`select id from invoices where restaurant_id = $1 limit 1`, [POS_REST])).id;
+  await db.query(`update invoices set status = 'issued' where id = $1`, [posInvoice]);
+
+  const before = await one(`select count(*)::int as n from pos_sync_records
+                             where invoice_id = $1`, [posInvoice]);
+  await db.query(`update invoices set status = 'paid', settled_at = now() where id = $1`,
+    [posInvoice]);
+
+  const rows = await db.query(`select integration_id, status, direction, request_payload
+                                 from pos_sync_records where invoice_id = $1`, [posInvoice]);
+  assertEq(rows.rows.length - before.n, 2, 'two connected integrations, two records');
+  const byIntegration = Object.fromEntries(rows.rows.map((r) => [r.integration_id, r.status]));
+  assertEq(byIntegration[posIntegration], 'pending', 'the connected one is waiting to send');
+  // Honest rather than pending: nothing will ever send this one.
+  assertEq(byIntegration[posManual], 'skipped', 'the manual one is for export, not sending');
+  assertEq(rows.rows[0].direction, 'push', 'pushing out, not pulling in');
+});
+
+await test('the payload is the bill, with its lines and tax', async () => {
+  await actAsService();
+  const r = await one(`select request_payload as p from pos_sync_records
+                        where invoice_id = $1 and integration_id = $2`,
+    [posInvoice, posIntegration]);
+  const inv = await one(`select invoice_number, total_paise, tax_paise from invoices where id = $1`,
+    [posInvoice]);
+  assertEq(r.p.invoice_number, inv.invoice_number, 'the invoice number is in it');
+  assertEq(Number(r.p.total_paise), Number(inv.total_paise), 'and the total, in paise');
+  assertEq(Number(r.p.tax_paise), Number(inv.tax_paise), 'and the tax');
+  assertEq(r.p.event, 'paid', 'and which event caused it');
+  assert(Array.isArray(r.p.lines), 'the lines came too');
+  if (r.p.lines.length > 0) {
+    assert('hsn_code' in r.p.lines[0], 'with the HSN code a GST return needs');
+    assert('tax_rate_bp' in r.p.lines[0], 'and the rate it was taxed at');
+  }
+});
+
+await test('the payload is frozen, so a later void cannot rewrite what was sent', async () => {
+  await actAsService();
+  const was = await one(`select request_payload->>'total_paise' as t from pos_sync_records
+                          where invoice_id = $1 and integration_id = $2`,
+    [posInvoice, posIntegration]);
+  // Change the invoice after the fact. The queued payload must not follow:
+  // it is the bill the guest was given.
+  await db.query(`update invoices set total_paise = total_paise + 5000 where id = $1`, [posInvoice]);
+  const now2 = await one(`select request_payload->>'total_paise' as t from pos_sync_records
+                           where invoice_id = $1 and integration_id = $2`,
+    [posInvoice, posIntegration]);
+  assertEq(now2.t, was.t, 'what was queued is what was queued');
+  await db.query(`update invoices set total_paise = total_paise - 5000 where id = $1`, [posInvoice]);
+});
+
+await test('only pushable integrations are claimed, and only once', async () => {
+  await actAsService();
+  const first = await db.query(`select * from claim_pos_sync(50)`);
+  const mine = first.rows.filter((r) => r.integration_id === posIntegration);
+  assertEq(mine.length, 1, 'the api_push one was claimed');
+  assertEq(mine[0].vendor, 'petpooja', 'with the vendor');
+  assertEq(mine[0].base_url, 'https://example.invalid/api', 'and where to send it');
+  assertEq(mine[0].attempt, 1, 'first attempt');
+  // The manual one is 'skipped', not 'pending', so it is not in the queue at
+  // all — nothing will try to send it anywhere.
+  assertEq(first.rows.some((r) => r.integration_id === posManual), false,
+    'the manual one was not claimed');
+
+  // A second worker a moment later must not take the row the first is still
+  // sending, or the bill lands twice in somebody's accounts.
+  const second = await db.query(`select * from claim_pos_sync(50)`);
+  assertEq(second.rows.some((r) => r.integration_id === posIntegration), false,
+    'and a second claim does not take it again');
+
+  // But a worker that died mid-send must not strand the bill for ever.
+  await db.query(`update pos_sync_records set claimed_at = now() - interval '5 minutes'
+                   where integration_id = $1 and invoice_id = $2`, [posIntegration, posInvoice]);
+  const third = await db.query(`select * from claim_pos_sync(50)`);
+  assertEq(third.rows.some((r) => r.integration_id === posIntegration), true,
+    'once the lease has run out it is claimable again');
+});
+
+await test('a failed push retries, then gives up, and the integration says which', async () => {
+  await actAsService();
+  const rec = await one(`select id, attempt from pos_sync_records
+                          where integration_id = $1 and invoice_id = $2`,
+    [posIntegration, posInvoice]);
+
+  const r1 = await one(`select report_pos_sync($1, false, null, null, 'timeout') as r`, [rec.id]);
+  assertEq(r1.r.retrying, true, 'it will try again');
+  let pi = await one(`select status, consecutive_failures from pos_integrations where id = $1`,
+    [posIntegration]);
+  assertEq(pi.status, 'degraded', 'one failure is slow, not broken');
+
+  for (let i = 0; i < 2; i += 1) {
+    await db.query(`select report_pos_sync($1, false, null, null, 'timeout')`, [rec.id]);
+  }
+  pi = await one(`select status, consecutive_failures from pos_integrations where id = $1`,
+    [posIntegration]);
+  assertEq(pi.status, 'error', 'three failures is broken, and says so');
+  assert(pi.consecutive_failures >= 3, `counted: ${pi.consecutive_failures}`);
+});
+
+await test('a successful push clears the failures and records the POS reference', async () => {
+  await actAsService();
+  const rec = await one(`select id from pos_sync_records
+                          where integration_id = $1 and invoice_id = $2`,
+    [posIntegration, posInvoice]);
+  const r = await one(`select report_pos_sync($1, true, 'PP-99421', '{"ok":1}'::jsonb) as r`,
+    [rec.id]);
+  assertEq(r.r.ok, true, 'reported');
+
+  const done = await one(`select status, external_reference, synced_at, error_code
+                            from pos_sync_records where id = $1`, [rec.id]);
+  assertEq(done.status, 'synced', 'synced');
+  // The POS's own id for the bill, which is what somebody reconciling two
+  // systems actually needs.
+  assertEq(done.external_reference, 'PP-99421', 'with the reference the POS gave back');
+  assert(done.synced_at, 'and when');
+  assertEq(done.error_code, null, 'the earlier error is cleared');
+
+  const pi = await one(`select status, consecutive_failures, last_error_code
+                          from pos_integrations where id = $1`, [posIntegration]);
+  assertEq(pi.status, 'ok', 'the integration is well again');
+  assertEq(pi.consecutive_failures, 0, 'and the run of failures is over');
+  assertEq(pi.last_error_code, null, 'with the stale error cleared');
+});
+
+await test('an owner retrying by hand starts the attempts over', async () => {
+  await actAsService();
+  const rec = (await one(`insert into pos_sync_records (restaurant_id, integration_id, invoice_id,
+                              direction, status, attempt, error_code)
+    values ($1, $2, $3, 'push', 'failed', 5, 'bad_credentials') returning id`,
+    [POS_REST, posIntegration, posInvoice])).id;
+
+  await actAs(AUTH.owner);
+  const r = await one(`select retry_pos_sync($1) as r`, [rec]);
+  assertEq(r.r.queued, true, 'queued again');
+  await actAsService();
+  const back = await one(`select status, attempt, error_code from pos_sync_records where id = $1`,
+    [rec]);
+  assertEq(back.status, 'pending', 'waiting again');
+  // Somebody who has just fixed the credentials is not the sixth automatic
+  // retry of a broken integration.
+  assertEq(back.attempt, 0, 'from the start, not from attempt five');
+  assertEq(back.error_code, null, 'and the old error is gone');
+});
+
+await test('a bill already in the POS is not sent twice', async () => {
+  await actAsService();
+  const rec = await one(`select id from pos_sync_records where status = 'synced'
+                          and integration_id = $1 limit 1`, [posIntegration]);
+  await actAs(AUTH.owner);
+  const r = await one(`select retry_pos_sync($1) as r`, [rec.id]);
+  assertEq(r.r.queued, false, 'refused');
+  assert(/already/i.test(r.r.reason), `said why: ${r.r.reason}`);
+});
+
+await test('a waiter cannot retry a POS push or export the day', async () => {
+  await actAs(AUTH.waiter1);
+  const rec = await one(`select id from pos_sync_records limit 1`);
+  await expectError(() => db.query(`select retry_pos_sync($1)`, [rec.id]),
+    'not allowed', 'config.integrations is not a waiter right');
+  await expectError(() => db.query(`select * from export_pos_rows(current_date, current_date)`),
+    'not allowed', 'nor is exporting the financials');
+});
+
+await test('the export gives one row per bill with the payment methods', async () => {
+  await actAs(AUTH.owner);
+  const rows = await db.query(
+    `select * from export_pos_rows(current_date - 30, current_date + 1)`);
+  assert(rows.rows.length > 0, `bills came back: ${rows.rows.length}`);
+  const mine = rows.rows.find((r) => r.invoice_number);
+  assert(mine.invoice_number, 'with its number');
+  assert(mine.total_paise !== null, 'and its total');
+  assertEq(typeof mine.methods, 'string', 'and how it was paid, as one field');
+});
+
+await test('voiding a settled bill tells the POS too', async () => {
+  await actAsService();
+  const before = await one(`select count(*)::int as n from pos_sync_records
+                             where invoice_id = $1`, [posInvoice]);
+  // The schema insists on a reason for a void, which is right: a voided bill
+  // with no stated reason is the first thing an auditor asks about.
+  await db.query(`update invoices set status = 'void', voided_at = now(),
+                    void_reason = 'test: wrong table' where id = $1`, [posInvoice]);
+  const after = await db.query(`select request_payload->>'event' as e from pos_sync_records
+                                 where invoice_id = $1`, [posInvoice]);
+  assertEq(after.rows.length - before.n, 2, 'a void is news the POS needs as much as a sale');
+  assert(after.rows.some((r) => r.e === 'void'), 'and it says it is a void');
+});
+
+await test('a status change that is not a settlement queues nothing', async () => {
+  await actAsService();
+  const before = await one(`select count(*)::int as n from pos_sync_records`);
+  await db.query(`update invoices set status = 'reopened', reopened_at = now(),
+                    reopen_reason = 'test: added an item' where id = $1`, [posInvoice]);
+  await db.query(`update invoices set notes = 'touched' where id = $1`, [posInvoice]);
+  const after = await one(`select count(*)::int as n from pos_sync_records`);
+  assertEq(after.n, before.n, 'reopening and editing are not things to push');
+});
+
 // --- summary --------------------------------------------------------------
 await db.exec('reset role');
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);

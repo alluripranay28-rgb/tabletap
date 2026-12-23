@@ -1,0 +1,25 @@
+-- 0065 — a real bug: settling a session fails on the live database.
+--
+-- app.settle_session carries `search_path = public, app`. Its body calls
+-- gen_random_bytes, which pgcrypto installs into the `extensions` schema on
+-- Supabase, so on the live database the call cannot be resolved and the
+-- function raises:
+--
+--   function gen_random_bytes(integer) does not exist
+--
+-- request_cash_payment calls it, which means confirming a cash payment — the
+-- most common way a bill is settled in an Indian restaurant — has never
+-- worked against the real database.
+--
+-- WHY 250 PASSING TESTS DID NOT CATCH IT
+--
+-- PGlite installs pgcrypto into public, where the default search_path finds
+-- it anyway. Every test passes and the production call fails: the harness is
+-- not Postgres-on-Supabase, and this is the shape of thing it cannot see.
+-- Found by settling one real bill end to end against the live database
+-- rather than by running the suite again.
+--
+-- ALTER rather than CREATE OR REPLACE, deliberately: the body is correct and
+-- re-emitting it here would mean maintaining a second copy of it, which is
+-- how the copy in a later migration goes stale.
+alter function app.settle_session(uuid) set search_path to 'public', 'app', 'extensions';

@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { can, getStaffIdentity } from '@/lib/auth';
+import { type PosRow } from './pos';
 import { type AgentRow, type PrinterRow } from './printers';
 import { SettingsScreen } from './screen';
 import type { BrandingRow, BranchRow, UpiRow, WhatsAppConnectionRow, WhatsAppRow } from './types';
@@ -28,11 +29,13 @@ export default async function SettingsPage() {
     branding: can(identity, 'config.branding'),
     geofence: can(identity, 'config.geofence'),
     printers: can(identity, 'config.printers'),
+    pos: can(identity, 'config.integrations'),
   };
   if (!Object.values(allowed).some(Boolean)) redirect('/');
 
   const supabase = await createClient();
-  const [restaurant, branches, upi, whatsapp, connections, agents, printers] = await Promise.all([
+  const [restaurant, branches, upi, whatsapp, connections, agents, printers, pos] =
+    await Promise.all([
     supabase
       .from('restaurants')
       .select('id, name, legal_name, contact_phone, contact_email, gstin, fssai_licence_no, logo_url, banner_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale')
@@ -54,6 +57,9 @@ export default async function SettingsPage() {
     allowed.printers
       ? supabase.from('printers').select('*').order('name')
       : Promise.resolve({ data: [] }),
+    allowed.pos
+      ? supabase.from('v_pos_integrations').select('*').order('vendor')
+      : Promise.resolve({ data: [] }),
   ]);
 
   return (
@@ -66,6 +72,7 @@ export default async function SettingsPage() {
       connections={(connections.data ?? []) as WhatsAppConnectionRow[]}
       agents={(agents.data ?? []) as AgentRow[]}
       printers={(printers.data ?? []) as PrinterRow[]}
+      pos={(pos.data ?? []) as PosRow[]}
       branchId={identity.branchId}
       restaurantId={identity.restaurantId}
     />

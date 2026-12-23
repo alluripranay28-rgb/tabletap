@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { AppearanceSection } from './appearance';
+import { Pos, type PosRow } from './pos';
 import { Printers, type AgentRow, type PrinterRow } from './printers';
 import { WhatsAppConnection } from './whatsapp-connection';
 import { Card, Pill } from '@/components/ui';
@@ -12,7 +13,8 @@ import { LOCALES, WHATSAPP_EVENTS, type BranchRow, type BrandingRow, type UpiRow
 
 type Props = {
   allowed: { payments: boolean; whatsapp: boolean; branding: boolean; geofence: boolean;
-    printers: boolean };
+    printers: boolean;
+    pos: boolean };
   restaurant: BrandingRow | null;
   branches: BranchRow[];
   upi: UpiRow[];
@@ -20,12 +22,13 @@ type Props = {
   connections: WhatsAppConnectionRow[];
   agents: AgentRow[];
   printers: PrinterRow[];
+  pos: PosRow[];
   branchId: string | null;
   restaurantId: string;
 };
 
 export function SettingsScreen({ allowed, restaurant, branches, upi, whatsapp, restaurantId,
-  connections, agents, printers, branchId,
+  connections, agents, printers, pos, branchId,
 }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const [saved, setSaved] = useState<string | null>(null);
@@ -155,6 +158,10 @@ export function SettingsScreen({ allowed, restaurant, branches, upi, whatsapp, r
           branchId={branchId}
           restaurantId={restaurantId}
         />
+      ) : null}
+
+      {allowed.pos ? (
+        <Pos integrations={pos} branches={branches} restaurantId={restaurantId} />
       ) : null}
 
       {allowed.geofence ? (
