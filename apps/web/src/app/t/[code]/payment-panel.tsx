@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useT } from './locale';
 import { formatPaise } from '@tabletap/shared';
 
 export type GuestPayment = {
@@ -47,6 +48,7 @@ export function PaymentPanel({
   onClaim: (paymentId: string, utr: string) => void;
   onPayCash: () => void;
 }) {
+  const t = useT();
   const [utr, setUtr] = useState('');
 
   const settled = balancePaise <= 0;
@@ -59,8 +61,8 @@ export function PaymentPanel({
   if (settled && verified.length > 0) {
     return (
       <div className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200">
-        <p className="font-medium">Paid in full. Thank you.</p>
-        <p className="mt-0.5">Your receipt is on its way.</p>
+        <p className="font-medium">{t('paidInFull')}</p>
+        <p className="mt-0.5">{t('receiptOnItsWay')}</p>
       </div>
     );
   }
@@ -69,16 +71,16 @@ export function PaymentPanel({
     <div className="mt-3 space-y-3">
       {rejected && (
         <div className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">
-          <p className="font-medium">A payment could not be confirmed</p>
+          <p className="font-medium">{t('paymentNotConfirmed')}</p>
           <p className="mt-0.5">
-            {rejected.rejection_reason ?? 'The restaurant could not find the credit.'} Your server is looking into it.
+            {rejected.rejection_reason ?? t('creditNotFound')} Your server is looking into it.
           </p>
         </div>
       )}
 
       {claimed ? (
         <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
-          <p className="font-medium">Checking your payment</p>
+          <p className="font-medium">{t('checkingPayment')}</p>
           <p className="mt-0.5">
             {formatPaise(claimed.amount_paise)}
             {claimed.claimed_utr && <span className="font-mono"> · {claimed.claimed_utr}</span>}. Someone is confirming
@@ -96,17 +98,11 @@ export function PaymentPanel({
             href={live.upi_intent_url}
             className="mt-2 block w-full rounded-lg px-5 py-3 text-center text-sm font-semibold text-white"
             style={{ background: 'var(--brand-primary)' }}
-          >
-            Open your UPI app
-          </a>
-          <p className="mt-1 text-center text-xs text-ink-500">
-            The amount is fixed and cannot be edited in your app.
-          </p>
+          >{t('openUpiApp')}</a>
+          <p className="mt-1 text-center text-xs text-ink-500">{t('amountFixed')}</p>
 
           <div className="mt-3 border-t border-ink-100 pt-3">
-            <label htmlFor="utr" className="text-xs font-medium text-ink-700">
-              Paid already? Enter the UPI reference (UTR) from your app
-            </label>
+            <label htmlFor="utr" className="text-xs font-medium text-ink-700">{t('enterUtr')}</label>
             <input
               id="utr"
               value={utr}
@@ -122,7 +118,7 @@ export function PaymentPanel({
               onClick={() => onClaim(live.id, utr)}
               className="mt-2 w-full rounded-lg border border-ink-300 px-5 py-2.5 text-sm font-semibold text-ink-900 disabled:opacity-50"
             >
-              {busy === 'claim' ? 'Sending…' : 'I have paid'}
+              {busy === 'claim' ? t('sending') : 'I have paid'}
             </button>
           </div>
         </div>
@@ -139,7 +135,7 @@ export function PaymentPanel({
             className="rounded-lg px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
             style={{ background: 'var(--brand-primary)' }}
           >
-            {busy === 'upi' ? 'Preparing…' : 'Pay by UPI'}
+            {busy === 'upi' ? t('preparing') : t('payByUpi')}
           </button>
           <button
             type="button"
@@ -147,7 +143,7 @@ export function PaymentPanel({
             onClick={onPayCash}
             className="rounded-lg border border-ink-300 px-4 py-3 text-sm font-semibold text-ink-900 disabled:opacity-50"
           >
-            {busy === 'cash' ? 'Telling them…' : 'Pay cash'}
+            {busy === 'cash' ? t('tellingThem') : t('payCash')}
           </button>
         </div>
       )}

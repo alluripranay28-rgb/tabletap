@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { formatPaise } from '@tabletap/shared';
+import { GuestLocaleProvider, LanguagePicker, useLocale } from './locale';
+import { formatPaise, type GuestStringKey } from '@tabletap/shared';
 import { Pill } from '@/components/ui';
 import { createGuestClient } from '@/lib/supabase/guest';
 import {
@@ -27,6 +28,9 @@ type Item = {
   category_id: string;
   name: string;
   short_description: string | null;
+  /** Supplied by the restaurant, never machine generated. See 0052. */
+  name_translations: Record<string, string> | null;
+  description_translations: Record<string, string> | null;
   image_url: string | null;
   base_price_paise: number;
   compare_at_paise: number | null;
@@ -48,7 +52,13 @@ type Item = {
    */
   dish_images: { image_url: string | null }[] | { image_url: string | null } | null;
 };
-type Category = { id: string; name: string; description: string | null; is_paused: boolean };
+type Category = {
+  id: string;
+  name: string;
+  name_translations: Record<string, string> | null;
+  description: string | null;
+  is_paused: boolean;
+};
 
 type GeoState =
   | { status: 'idle' }
@@ -78,35 +88,52 @@ function newRequestId(): string {
  * place_order raises with a `hint` naming the rule that stopped it. Branch on
  * the hint, never on the message: the hints are a contract, the messages are
  * for a developer reading logs.
+ *
+ * Returns a key, not a sentence, because this runs outside the component and
+ * the guest may be reading Telugu. Two cases carry a server-written message
+ * instead — a paused kitchen and a sold-out item, where the restaurant's own
+ * words are the useful part — and those stay in the language the restaurant
+ * typed them in, which is the same rule the menu follows.
  */
-function messageForHint(error: RpcError): string {
+type OrderFailure = { key: GuestStringKey } | { text: string } | { key: GuestStringKey; after: string };
+
+function failureForHint(error: RpcError): OrderFailure {
   const hint = error.hint ?? '';
   if (hint.startsWith('geofence:')) {
     switch (hint.slice('geofence:'.length)) {
       case 'outside_geofence':
-        return 'You are outside the restaurant, so this order was not placed. Please order from your table.';
+        return { key: 'outsideRestaurant' };
       case 'location_accuracy_too_low':
-        return 'Your location is not precise enough to confirm you are here. Move away from a window or try again in a moment.';
+        return { key: 'locationNotPrecise' };
       case 'location_unavailable':
-        return 'Your location could not be read, so this order was not placed. Enable location for this site and try again.';
+        return { key: 'locationNotRead' };
       default:
-        return 'This order could not be placed from your current location.';
+        return { key: 'locationRejected' };
     }
   }
   switch (hint) {
     case 'ordering_paused':
     case 'table_ordering_disabled':
-      return error.message;
+      return { text: error.message };
     case 'item_unavailable':
     case 'variant_unavailable':
-      return `${error.message}. Remove it from your order and try again.`;
+      return { text: error.message, key: 'removeAndRetry' } as OrderFailure;
     case 'session_not_open':
-      return 'This table has already been closed. Please ask your server.';
+      return { key: 'tableClosed' };
     case 'restaurant_suspended':
-      return 'Ordering is unavailable at this restaurant right now.';
+      return { key: 'orderingUnavailableRestaurant' };
     default:
-      return 'The order could not be placed. Nothing has been sent to the kitchen — please try again.';
+      return { key: 'orderFailed' };
   }
+}
+
+/** Renders a failure once a translator is in hand. */
+function sayFailure(failure: OrderFailure, t: (key: GuestStringKey) => string): string {
+  if ('key' in failure && 'text' in failure) {
+    return `${(failure as { text: string }).text}. ${t(failure.key)}`;
+  }
+  if ('key' in failure) return t(failure.key);
+  return failure.text;
 }
 
 /** Matches app.distance_metres so the client's verdict agrees with the server's. */
@@ -118,7 +145,24 @@ function distanceMetres(lat1: number, lon1: number, lat2: number, lon2: number):
   return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
 }
 
-export function GuestApp({
+/**
+ * The guest app, wrapped in the language the guest reads.
+ *
+ * A thin shell on purpose: the provider has to sit above every component
+ * that shows a word, and the body is the thing that has to be inside it.
+ */
+export function GuestApp(props: React.ComponentProps<typeof GuestAppBody>) {
+  return (
+    <GuestLocaleProvider
+      restaurantId={props.restaurant.id}
+      defaultLocale={props.restaurant.default_locale ?? 'en'}
+    >
+      <GuestAppBody {...props} />
+    </GuestLocaleProvider>
+  );
+}
+
+function GuestAppBody({
   publicCode,
   restaurant,
   branch,
@@ -129,11 +173,13 @@ export function GuestApp({
 }: {
   publicCode: string;
   restaurant: {
+    id: string;
     name: string;
     logo_url: string | null;
     brand_primary: string;
     brand_accent: string;
     welcome_message: string | null;
+    default_locale: string | null;
   };
   branch: {
     id: string;
@@ -152,6 +198,7 @@ export function GuestApp({
   items: Item[];
   requestTypes: RequestType[];
 }) {
+  const { t, f, own, locale, chosen, ready } = useLocale();
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
@@ -205,19 +252,19 @@ export function GuestApp({
         const body = await res.json();
         if (cancelled) return;
         if (!res.ok) {
-          setSessionError(body.message ?? 'This table is not available for ordering right now.');
+          setSessionError(body.message ?? t('tableUnavailable'));
           return;
         }
         setSessionId(body.session_id);
         setAccessToken(body.access_token);
       } catch {
-        if (!cancelled) setSessionError('Could not reach the restaurant. Check your connection.');
+        if (!cancelled) setSessionError(t('cannotReach'));
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [publicCode]);
+  }, [publicCode, t]);
 
   /**
    * Location is requested only when the guest is about to order, not on load.
@@ -458,13 +505,13 @@ export function GuestApp({
   /** What the sheet says about location, if anything. Silence means fine. */
   const locationNotice =
     geo.status === 'denied'
-      ? 'Location access is needed to order. Enable it for this site in your browser settings, then try again.'
+      ? t('locationNeededSettings')
       : geo.status === 'outside'
         ? `You appear to be about ${geo.metres >= 1000 ? `${(geo.metres / 1000).toFixed(1)} km` : `${geo.metres} m`} from the restaurant. Orders can only be placed from your table.`
         : geo.status === 'imprecise'
           ? `Your location is only accurate to about ${geo.accuracy} m, which is not precise enough to confirm you are here. Try again in a moment.`
           : geo.status === 'unavailable'
-            ? 'This device cannot report its location, so ordering is unavailable. Please ask your server.'
+            ? t('locationUnavailable')
             : null;
 
   /**
@@ -487,13 +534,13 @@ export function GuestApp({
         setServiceError(
           error instanceof RpcError
             ? error.message
-            : 'Could not reach the restaurant. Please catch your server’s eye.',
+            : t('cannotReachService'),
         );
       } finally {
         setBusyTypeId(null);
       }
     },
-    [client, sessionId, busyTypeId, refreshAll],
+    [client, sessionId, busyTypeId, refreshAll, t],
   );
 
   /**
@@ -517,13 +564,13 @@ export function GuestApp({
           ? error.message
           : error instanceof RpcError
             ? error.message
-            : 'Could not reach the restaurant. Please ask your server for the bill.',
+            : t('cannotReachBill'),
       );
       void refreshAll();
     } finally {
       setRequestingBill(false);
     }
-  }, [client, sessionId, requestingBill, refreshAll]);
+  }, [client, sessionId, requestingBill, refreshAll, t]);
 
   /**
    * Paying.
@@ -558,9 +605,9 @@ export function GuestApp({
     void payAction(
       'upi',
       () => createUpiPaymentRequest(client, invoiceId),
-      'Could not start the payment. Please ask your server.',
+      t('paymentStartFailed'),
     );
-  }, [client, preview?.invoice_id, payAction]);
+  }, [client, preview?.invoice_id, payAction, t]);
 
   const payByCash = useCallback(() => {
     const invoiceId = preview?.invoice_id;
@@ -568,9 +615,9 @@ export function GuestApp({
     void payAction(
       'cash',
       () => requestCashPayment(client, invoiceId),
-      'Could not tell the counter. Please ask your server.',
+      t('counterFailed'),
     );
-  }, [client, preview?.invoice_id, payAction]);
+  }, [client, preview?.invoice_id, payAction, t]);
 
   const claimPayment = useCallback(
     (paymentId: string, utr: string) => {
@@ -578,10 +625,10 @@ export function GuestApp({
       void payAction(
         'claim',
         () => claimUpiPayment(client, paymentId, utr.trim() || undefined),
-        'Could not send your reference. Show your UPI app to your server instead.',
+        t('referenceFailed'),
       );
     },
-    [client, payAction],
+    [client, payAction, t],
   );
 
   /**
@@ -631,15 +678,24 @@ export function GuestApp({
         // the one already placed.
         setOrderError(
           error instanceof RpcError
-            ? messageForHint(error)
-            : 'Could not reach the restaurant. Tap Place order again — if the first one did get through, it will not be ordered twice.',
+            ? sayFailure(failureForHint(error), t)
+            : t('retryPlaceOrder'),
         );
       } finally {
         setSubmitting(false);
       }
     },
-    [client, sessionId, submitting, checkLocation, branch.geofence_enabled, reviewLines, refreshAll],
+    [client, sessionId, submitting, checkLocation, branch.geofence_enabled, reviewLines, refreshAll, t],
   );
+
+  // Recorded for the restaurant, not for the guest: their choice already
+  // applies from localStorage. This is so a waiter walks up speaking the
+  // right language and the printed bill matches the screen. Failing is
+  // allowed to be silent — see 0053.
+  useEffect(() => {
+    if (!client || !chosen) return;
+    void client.rpc('set_guest_locale', { p_locale: locale });
+  }, [client, chosen, locale]);
 
   return (
     <div
@@ -659,10 +715,25 @@ export function GuestApp({
           )}
           <div>
             <h1 className="text-xl font-semibold tracking-tight">{restaurant.name}</h1>
-            <p className="text-xs text-ink-500">Table {table.label}</p>
+            <p className="text-xs text-ink-500">{t('table')} {table.label}</p>
           </div>
         </div>
         {restaurant.welcome_message && <p className="mt-3 text-sm text-ink-600">{restaurant.welcome_message}</p>}
+
+        {/* First visit: the language comes before anything else, because
+            every word below it is in a language the guest may not read.
+            Afterwards it shrinks into the header, still one tap away —
+            a choice you cannot change is a trap, and somebody will hand
+            this phone to the person across the table. */}
+        {ready && !chosen ? (
+          <div className="mt-4">
+            <LanguagePicker variant="welcome" />
+          </div>
+        ) : (
+          <div className="mt-3 flex justify-end">
+            <LanguagePicker variant="header" />
+          </div>
+        )}
       </header>
 
       {branch.customer_announcement && (
@@ -674,8 +745,8 @@ export function GuestApp({
       {orderingBlocked && (
         <p className="mx-5 mt-4 rounded-lg bg-ink-100 px-3 py-2 text-sm text-ink-700">
           {branch.ordering_paused
-            ? branch.ordering_paused_reason ?? 'Ordering is paused — please ask your server.'
-            : 'Ordering is not available at this table — please ask your server.'}
+            ? branch.ordering_paused_reason ?? t('orderingPaused')
+            : t('orderingUnavailableTable')}
         </p>
       )}
 
@@ -688,7 +759,7 @@ export function GuestApp({
       {/* Only the failure cases say anything about location (module 4). */}
       {geo.status === 'denied' && (
         <div className="mx-5 mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
-          <p className="font-medium">Location access is needed to order</p>
+          <p className="font-medium">{t('locationNeeded')}</p>
           <p className="mt-1">
             Orders can only be placed from inside the restaurant. Enable location for this site in your browser
             settings, then tap Place order again.
@@ -709,9 +780,10 @@ export function GuestApp({
         >
           <div className="flex items-start justify-between gap-3">
             <p className="font-medium">
-              {confirmation.duplicate
-                ? `Order #${confirmation.order_number} was already placed — nothing was ordered twice.`
-                : `Order #${confirmation.order_number} is with the kitchen.`}
+              {f(
+                confirmation.duplicate ? 'orderAlreadyPlaced' : 'orderWithKitchen',
+                { n: confirmation.order_number },
+              )}
             </p>
             <button
               type="button"
@@ -757,7 +829,7 @@ export function GuestApp({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search the menu"
+            placeholder={t('searchMenu')}
             className="min-w-0 flex-1 rounded-lg border border-ink-300 bg-white px-3 py-2 text-sm outline-none focus:border-ink-500"
           />
           <button
@@ -768,7 +840,7 @@ export function GuestApp({
               vegOnly ? 'bg-emerald-600 text-white ring-emerald-600' : 'bg-white text-ink-700 ring-ink-300'
             }`}
           >
-            Veg only
+            {t('vegOnly')}
           </button>
         </div>
       </div>
@@ -780,8 +852,8 @@ export function GuestApp({
           return (
             <section key={category.id} className="mt-6">
               <div className="flex items-baseline gap-2">
-                <h2 className="text-base font-semibold text-ink-900">{category.name}</h2>
-                {category.is_paused && <Pill tone="neutral">Unavailable</Pill>}
+                <h2 className="text-base font-semibold text-ink-900">{own(category.name, category.name_translations)}</h2>
+                {category.is_paused && <Pill tone="neutral">{t('unavailable')}</Pill>}
               </div>
               {category.description && <p className="text-xs text-ink-500">{category.description}</p>}
 
@@ -806,7 +878,7 @@ export function GuestApp({
                             dish shown without a pill. */}
                         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                           <span
-                            aria-label={item.diet === 'non_veg' ? 'Non-vegetarian' : 'Vegetarian'}
+                            aria-label={item.diet === 'non_veg' ? t('nonVegetarian') : t('vegetarian')}
                             className={`size-3 shrink-0 rounded-sm ring-1 ${
                               item.diet === 'non_veg' ? 'ring-rose-600' : 'ring-emerald-600'
                             }`}
@@ -817,11 +889,11 @@ export function GuestApp({
                               }`}
                             />
                           </span>
-                          <h3 className="text-sm font-medium leading-snug text-ink-900">{item.name}</h3>
-                          {item.is_bestseller && <Pill tone="warn">Bestseller</Pill>}
+                          <h3 className="text-sm font-medium leading-snug text-ink-900">{own(item.name, item.name_translations)}</h3>
+                          {item.is_bestseller && <Pill tone="warn">{t('bestseller')}</Pill>}
                         </div>
                         {item.short_description && (
-                          <p className="mt-0.5 line-clamp-2 text-xs text-ink-500">{item.short_description}</p>
+                          <p className="mt-0.5 line-clamp-2 text-xs text-ink-500">{own(item.short_description, item.description_translations)}</p>
                         )}
                         <p className="mt-1.5 text-sm font-semibold tabular text-ink-900">
                           {formatPaise(priceOf(item))}
@@ -831,7 +903,7 @@ export function GuestApp({
                             </span>
                           )}
                         </p>
-                        {!item.is_available && <p className="mt-1 text-xs text-ink-500">Sold out</p>}
+                        {!item.is_available && <p className="mt-1 text-xs text-ink-500">{t('soldOut')}</p>}
                       </div>
 
                       {available &&
@@ -848,7 +920,7 @@ export function GuestApp({
                           <div className="flex h-fit shrink-0 items-center gap-2 self-center rounded-lg ring-1 ring-ink-300">
                             <button
                               type="button"
-                              aria-label={`One fewer ${item.name}`}
+                              aria-label={`${t('oneFewer')} ${own(item.name, item.name_translations)}`}
                               onClick={() =>
                                 setCart((c) => {
                                   const next = { ...c };
@@ -864,7 +936,7 @@ export function GuestApp({
                             <span className="min-w-4 text-center text-sm font-semibold tabular">{qty}</span>
                             <button
                               type="button"
-                              aria-label={`One more ${item.name}`}
+                              aria-label={`${t('oneMore')} ${own(item.name, item.name_translations)}`}
                               onClick={() => setCart((c) => ({ ...c, [item.id]: (c[item.id] ?? 0) + 1 }))}
                               className="px-2.5 py-1.5 text-sm font-semibold text-ink-700"
                             >
@@ -881,7 +953,7 @@ export function GuestApp({
         })}
 
         {!visibleItems.length && (
-          <p className="mt-10 text-center text-sm text-ink-500">Nothing matches that search.</p>
+          <p className="mt-10 text-center text-sm text-ink-500">{t('nothingMatches')}</p>
         )}
       </div>
 
@@ -890,8 +962,8 @@ export function GuestApp({
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-xs text-ink-500">
-                {cartCount} item{cartCount === 1 ? '' : 's'}
-                {branch.prices_include_tax ? ' · taxes included' : ' · taxes extra'}
+                {cartCount} {cartCount === 1 ? t('item') : t('items')}
+                {` · ${branch.prices_include_tax ? t('taxesIncluded') : t('taxesExtra')}`}
               </p>
               <p className="text-base font-semibold tabular text-ink-900">{formatPaise(cartTotal)}</p>
             </div>
@@ -905,7 +977,7 @@ export function GuestApp({
               className="shrink-0 rounded-lg px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               style={{ background: 'var(--brand-primary)' }}
             >
-              {client ? 'Review order' : 'Connecting…'}
+              {client ? t('reviewOrder') : t('connecting')}
             </button>
           </div>
         </div>
@@ -928,7 +1000,7 @@ export function GuestApp({
             cartCount > 0 ? 'bottom-24' : 'bottom-6'
           }`}
         >
-          {openRequests.length > 0 ? `Asked for ${openRequests.length}` : 'Call waiter'}
+          {openRequests.length > 0 ? `${t('askedFor')} ${openRequests.length}` : t('callWaiter')}
         </button>
       )}
 

@@ -7,9 +7,9 @@ can be restarted at any moment.
 ## Before anything else
 
 **This schema now runs on a live Supabase project**: `TableTap`,
-`jpqdsybyovomkaisrlmp`, in `ap-south-1` (Mumbai), Postgres 17.12. All 45
+`jpqdsybyovomkaisrlmp`, in `ap-south-1` (Mumbai), Postgres 17.12. All 53
 migrations are applied and recorded, and the live project was checked against
-the PGlite build object by object — 111 tables, 22 views, 428 policies, 69
+the PGlite build object by object — 114 tables, 23 views, 434 policies, 69
 triggers, 313 indexes and 112 of our own functions on both sides, with the
 428 policy expressions hashing identically (`7ddd6837…`). The region was
 chosen over the original London project because every QR scan and Realtime

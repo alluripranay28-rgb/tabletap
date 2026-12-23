@@ -1,6 +1,8 @@
 'use client';
 
 import { formatPaise } from '@tabletap/shared';
+import { useLocale } from './locale';
+import type { GuestStringKey } from '@tabletap/shared';
 
 export type TrackedItem = {
   id: string;
@@ -21,14 +23,21 @@ export type TrackedOrder = {
   order_items: TrackedItem[];
 };
 
-/** What the guest is told each status means. The kitchen's words are not theirs. */
-const ITEM_LABEL: Record<string, string> = {
-  pending: 'Sent to the kitchen',
-  accepted: 'Accepted',
-  preparing: 'Being cooked',
-  ready: 'Ready — on its way',
-  served: 'Served',
-  cancelled: 'Cancelled',
+/**
+ * What the guest is told each status means. The kitchen's words are not
+ * theirs.
+ *
+ * Keys, not sentences: this map is module level, so there is no translator
+ * in scope and no guest whose language to read it in. The component looks
+ * each one up when it renders.
+ */
+const ITEM_LABEL: Record<string, GuestStringKey> = {
+  pending: 'sentToKitchen',
+  accepted: 'accepted',
+  preparing: 'beingCooked',
+  ready: 'readyOnItsWay',
+  served: 'served',
+  cancelled: 'cancelled',
 };
 
 const ITEM_TONE: Record<string, string> = {
@@ -41,6 +50,8 @@ const ITEM_TONE: Record<string, string> = {
 };
 
 export function OrderTracker({ orders }: { orders: TrackedOrder[] }) {
+  // Before the early return, because hooks do not get to be conditional.
+  const { t, f } = useLocale();
   if (!orders.length) return null;
 
   const live = orders.filter((o) => o.status !== 'cancelled');
@@ -52,11 +63,11 @@ export function OrderTracker({ orders }: { orders: TrackedOrder[] }) {
   return (
     <section className="mt-6 px-5">
       <div className="flex items-baseline justify-between">
-        <h2 className="text-base font-semibold text-ink-900">Your orders</h2>
+        <h2 className="text-base font-semibold text-ink-900">{t('yourOrders')}</h2>
         <p className="text-xs text-ink-500">
           {outstanding === 0
-            ? 'Everything has been served'
-            : `${outstanding} item${outstanding === 1 ? '' : 's'} still coming`}
+            ? t('everythingServed')
+            : f(outstanding === 1 ? 'itemStillComing' : 'itemsStillComing', { n: outstanding })}
         </p>
       </div>
 
@@ -65,7 +76,7 @@ export function OrderTracker({ orders }: { orders: TrackedOrder[] }) {
           <li key={order.id} className="rounded-xl border border-ink-200 bg-white p-3">
             <div className="flex items-baseline justify-between">
               <p className="text-sm font-medium text-ink-900">
-                Order #{order.order_number}
+                {f('orderNumber', { n: order.order_number })}
                 {order.sequence_in_session > 1 && (
                   <span className="ml-2 text-xs font-normal text-ink-500">
                     additional order {order.sequence_in_session}
@@ -92,7 +103,7 @@ export function OrderTracker({ orders }: { orders: TrackedOrder[] }) {
                     )}
                   </span>
                   <span className={`shrink-0 text-xs font-medium ${ITEM_TONE[item.status] ?? 'text-ink-500'}`}>
-                    {ITEM_LABEL[item.status] ?? item.status}
+                    {itemLabel(item.status, t)}
                   </span>
                 </li>
               ))}
@@ -106,4 +117,10 @@ export function OrderTracker({ orders }: { orders: TrackedOrder[] }) {
       </ul>
     </section>
   );
+}
+
+/** A status in the guest's language, or the raw status if we do not know it. */
+function itemLabel(status: string, t: (key: GuestStringKey) => string): string {
+  const key = ITEM_LABEL[status];
+  return key ? t(key) : status;
 }

@@ -66,7 +66,7 @@ export default async function TablePage({ params }: { params: Promise<{ code: st
   ] = await Promise.all([
       service
         .from('restaurants')
-        .select('id, name, logo_url, banner_url, brand_primary, brand_accent, menu_theme_key, welcome_message, is_active')
+        .select('id, name, logo_url, banner_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale, is_active')
         .eq('id', qr.restaurant_id)
         .single(),
       service
@@ -87,14 +87,14 @@ export default async function TablePage({ params }: { params: Promise<{ code: st
         .order('sort_order'),
       service
         .from('menu_categories')
-        .select('id, name, description, sort_order, is_paused')
+        .select('id, name, name_translations, description, sort_order, is_paused')
         .eq('restaurant_id', qr.restaurant_id)
         .eq('is_active', true)
         .order('sort_order'),
       service
         .from('menu_items')
         .select(
-          'id, category_id, name, short_description, image_url, base_price_paise, compare_at_paise, diet, spice_level, prep_minutes, is_available, is_recommended, is_bestseller, sort_order, menu_item_variants(id, name, price_paise, is_default, is_available), dish_images!menu_items_dish_image_id_fkey(image_url)',
+          'id, category_id, name, name_translations, short_description, description_translations, image_url, base_price_paise, compare_at_paise, diet, spice_level, prep_minutes, is_available, is_recommended, is_bestseller, sort_order, menu_item_variants(id, name, price_paise, is_default, is_available), dish_images!menu_items_dish_image_id_fkey(image_url)',
         )
         .eq('restaurant_id', qr.restaurant_id)
         .eq('is_active', true)

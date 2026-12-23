@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useT } from './locale';
 import { formatPaise } from '@tabletap/shared';
 
 export type ReviewLine = {
@@ -44,6 +45,7 @@ export function ReviewSheet({
   onClose: () => void;
   onPlace: (instructions: string) => void;
 }) {
+  const t = useT();
   const [instructions, setInstructions] = useState('');
 
   return (
@@ -59,7 +61,7 @@ export function ReviewSheet({
       <div className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl">
         <div className="sticky top-0 flex items-center justify-between border-b border-ink-200 bg-white px-5 py-3">
           <div>
-            <h2 className="text-base font-semibold text-ink-900">Review your order</h2>
+            <h2 className="text-base font-semibold text-ink-900">{t('reviewYourOrder')}</h2>
             <p className="text-xs text-ink-500">Table {tableLabel}</p>
           </div>
           <button
@@ -67,9 +69,7 @@ export function ReviewSheet({
             onClick={onClose}
             disabled={submitting}
             className="rounded-lg px-2 py-1 text-sm font-medium text-ink-600 disabled:opacity-50"
-          >
-            Back
-          </button>
+          >{t('back')}</button>
         </div>
 
         <ul className="divide-y divide-ink-100 px-5">
@@ -97,7 +97,7 @@ export function ReviewSheet({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-ink-900">{line.name}</p>
                 {line.variantName && <p className="text-xs text-ink-500">{line.variantName}</p>}
-                <p className="text-xs text-ink-500">{formatPaise(line.unitPaise)} each</p>
+                <p className="text-xs text-ink-500">{formatPaise(line.unitPaise)} {t('each')}</p>
               </div>
               <span className="shrink-0 text-sm font-semibold tabular text-ink-900">{formatPaise(line.totalPaise)}</span>
             </li>
@@ -105,16 +105,14 @@ export function ReviewSheet({
         </ul>
 
         <div className="px-5 pt-3">
-          <label htmlFor="order-instructions" className="text-xs font-medium text-ink-700">
-            Anything the kitchen should know?
-          </label>
+          <label htmlFor="order-instructions" className="text-xs font-medium text-ink-700">{t('kitchenNote')}</label>
           <textarea
             id="order-instructions"
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
             rows={2}
             maxLength={280}
-            placeholder="Less spicy, no onion…"
+            placeholder={t('kitchenNotePlaceholder')}
             className="mt-1 w-full resize-none rounded-lg border border-ink-300 px-3 py-2 text-sm outline-none focus:border-ink-500"
           />
         </div>
@@ -132,12 +130,11 @@ export function ReviewSheet({
 
         <div className="mt-4 border-t border-ink-200 px-5 pt-3">
           <div className="flex items-baseline justify-between">
-            <span className="text-sm text-ink-600">Total</span>
+            <span className="text-sm text-ink-600">{t('total')}</span>
             <span className="text-lg font-semibold tabular text-ink-900">{formatPaise(totalPaise)}</span>
           </div>
           <p className="mt-0.5 text-xs text-ink-500">
-            {pricesIncludeTax ? 'Taxes included. ' : 'Taxes added on the bill. '}
-            Pay at the end of your meal.
+            {pricesIncludeTax ? t('taxesIncludedSentence') : t('taxesAddedSentence')}
           </p>
 
           <button
@@ -147,7 +144,7 @@ export function ReviewSheet({
             className="mt-3 w-full rounded-lg px-5 py-3 text-sm font-semibold text-white disabled:opacity-60"
             style={{ background: 'var(--brand-primary)' }}
           >
-            {submitting ? 'Sending to the kitchen…' : `Place order · ${formatPaise(totalPaise)}`}
+            {submitting ? t('sendingToKitchen') : `Place order · ${formatPaise(totalPaise)}`}
           </button>
         </div>
       </div>

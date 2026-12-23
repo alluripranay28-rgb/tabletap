@@ -1,6 +1,7 @@
 'use client';
 
 import { formatPaise } from '@tabletap/shared';
+import { useLocale } from './locale';
 
 export type BillPreview = {
   session_id: string;
@@ -49,6 +50,7 @@ export function BillPanel({
   /** The payment controls, once an invoice exists for them to act on. */
   children?: React.ReactNode;
 }) {
+  const { t, f } = useLocale();
   const invoiced = preview.invoice_id !== null;
   const requested = preview.bill_requested_at !== null;
 
@@ -56,7 +58,7 @@ export function BillPanel({
     <section className="mt-6 px-5">
       <div className="rounded-xl border border-ink-200 bg-white p-4">
         <div className="flex items-baseline justify-between">
-          <h2 className="text-base font-semibold text-ink-900">Your bill</h2>
+          <h2 className="text-base font-semibold text-ink-900">{t('yourBill')}</h2>
           {invoiced && preview.invoice_number && (
             <span className="text-xs tabular text-ink-500">{preview.invoice_number}</span>
           )}
@@ -64,24 +66,24 @@ export function BillPanel({
 
         <dl className="mt-3 space-y-1 text-sm">
           <div className="flex justify-between">
-            <dt className="text-ink-600">Items</dt>
+            <dt className="text-ink-600">{t('billItems')}</dt>
             <dd className="tabular text-ink-900">{formatPaise(preview.gross_paise)}</dd>
           </div>
           {preview.estimated_tax_paise > 0 && (
             <div className="flex justify-between">
-              <dt className="text-ink-600">Tax</dt>
+              <dt className="text-ink-600">{t('tax')}</dt>
               <dd className="tabular text-ink-900">{formatPaise(preview.estimated_tax_paise)}</dd>
             </div>
           )}
           <div className="flex justify-between border-t border-ink-100 pt-1">
-            <dt className="font-medium text-ink-900">{invoiced ? 'Total' : 'Estimated total'}</dt>
+            <dt className="font-medium text-ink-900">{invoiced ? 'Total' : t('estimatedTotal')}</dt>
             <dd className="font-semibold tabular text-ink-900">
               {formatPaise(invoiced ? preview.invoice_total_paise ?? 0 : preview.estimated_total_paise)}
             </dd>
           </div>
           {invoiced && (preview.invoice_balance_paise ?? 0) !== preview.invoice_total_paise && (
             <div className="flex justify-between">
-              <dt className="text-ink-600">Still to pay</dt>
+              <dt className="text-ink-600">{t('stillToPay')}</dt>
               <dd className="tabular text-ink-900">{formatPaise(preview.invoice_balance_paise ?? 0)}</dd>
             </div>
           )}
@@ -95,14 +97,10 @@ export function BillPanel({
 
         {invoiced ? (
           children ?? (
-            <p className="mt-3 rounded-lg bg-ink-100 px-3 py-2 text-sm text-ink-700">
-              Your bill is ready. Your server is on their way to settle it.
-            </p>
+            <p className="mt-3 rounded-lg bg-ink-100 px-3 py-2 text-sm text-ink-700">{t('billReady')}</p>
           )
         ) : requested ? (
-          <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200">
-            Bill requested. Someone is preparing it now.
-          </p>
+          <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200">{t('billRequested')}</p>
         ) : (
           <>
             <button
@@ -112,15 +110,16 @@ export function BillPanel({
               className="mt-3 w-full rounded-lg px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
               style={{ background: 'var(--brand-primary)' }}
             >
-              {requesting ? 'Requesting…' : 'Request bill'}
+              {requesting ? t('requestingBill') : t('requestBill')}
             </button>
             {!preview.billing_eligible && (
               <p className="mt-2 text-center text-xs text-ink-500">
                 {preview.total_items === 0
-                  ? 'Order something first.'
-                  : `${preview.outstanding_items} of ${preview.total_items} item${
-                      preview.total_items === 1 ? '' : 's'
-                    } still to be served.`}
+                  ? t('orderSomethingFirst')
+                  : f('itemsStillToServe', {
+                      done: preview.outstanding_items,
+                      total: preview.total_items,
+                    })}
               </p>
             )}
           </>

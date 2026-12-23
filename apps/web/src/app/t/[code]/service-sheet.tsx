@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { useLocale } from './locale';
+import type { GuestStringKey } from '@tabletap/shared';
 
 export type RequestType = {
   id: string;
@@ -17,10 +19,11 @@ export type OpenRequest = {
   requested_at: string;
 };
 
-const STATUS_LABEL: Record<string, string> = {
-  open: 'Sent',
-  acknowledged: 'On the way',
-  escalated: 'Escalated to the manager',
+// Keys, not sentences — see order-tracker.tsx for why.
+const STATUS_LABEL: Record<string, GuestStringKey> = {
+  open: 'sent',
+  acknowledged: 'onTheWay',
+  escalated: 'escalated',
 };
 
 /**
@@ -48,6 +51,7 @@ export function ServiceSheet({
   onClose: () => void;
   onRequest: (type: RequestType, note: string) => void;
 }) {
+  const { t, own } = useLocale();
   const [note, setNote] = useState('');
 
   return (
@@ -56,10 +60,8 @@ export function ServiceSheet({
 
       <div className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl">
         <div className="sticky top-0 flex items-center justify-between border-b border-ink-200 bg-white px-5 py-3">
-          <h2 className="text-base font-semibold text-ink-900">Ask for something</h2>
-          <button type="button" onClick={onClose} className="rounded-lg px-2 py-1 text-sm font-medium text-ink-600">
-            Back
-          </button>
+          <h2 className="text-base font-semibold text-ink-900">{t('askForSomething')}</h2>
+          <button type="button" onClick={onClose} className="rounded-lg px-2 py-1 text-sm font-medium text-ink-600">{t('back')}</button>
         </div>
 
         {open.length > 0 && (
@@ -68,7 +70,7 @@ export function ServiceSheet({
               <li key={request.id} className="flex items-baseline justify-between gap-3 py-1 text-sm">
                 <span className="min-w-0 flex-1 truncate text-ink-800">{request.type_label}</span>
                 <span className="shrink-0 text-xs font-medium text-emerald-700">
-                  {STATUS_LABEL[request.status] ?? request.status}
+                  {statusLabel(request.status, t)}
                 </span>
               </li>
             ))}
@@ -76,9 +78,7 @@ export function ServiceSheet({
         )}
 
         <div className="px-5 pt-3">
-          <label htmlFor="service-note" className="text-xs font-medium text-ink-700">
-            Anything to add? (optional)
-          </label>
+          <label htmlFor="service-note" className="text-xs font-medium text-ink-700">{t('anythingToAdd')}</label>
           <input
             id="service-note"
             value={note}
@@ -104,7 +104,7 @@ export function ServiceSheet({
                 onClick={() => onRequest(type, note)}
                 className="w-full rounded-xl border border-ink-200 bg-white px-3 py-4 text-sm font-medium text-ink-900 transition disabled:opacity-50"
               >
-                {busyTypeId === type.id ? 'Asking…' : type.label}
+                {busyTypeId === type.id ? t('asking') : own(type.label, type.label_translations)}
               </button>
             </li>
           ))}
@@ -118,4 +118,10 @@ export function ServiceSheet({
       </div>
     </div>
   );
+}
+
+/** As order-tracker: an index lookup does not narrow, so this does it once. */
+function statusLabel(status: string, t: (key: GuestStringKey) => string): string {
+  const key = STATUS_LABEL[status];
+  return key ? t(key) : status;
 }

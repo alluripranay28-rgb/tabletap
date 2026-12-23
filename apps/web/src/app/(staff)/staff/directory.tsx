@@ -22,7 +22,7 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
   const [handover, setHandover] = useState<{ name: string; password: string } | null>(null);
   const [resetting, setResetting] = useState<string | null>(null);
 
-  const resetPassword = useCallback(async (staffId: string, name: string) => {
+  const resetPassword = useCallback(async (staffId: string) => {
     setResetting(staffId);
     try {
       const response = await fetch('/api/staff/reset-password', {
@@ -188,7 +188,7 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
                 <button
                   type="button"
                   disabled={resetting === row.staff_id}
-                  onClick={() => resetPassword(row.staff_id, row.full_name)}
+                  onClick={() => resetPassword(row.staff_id)}
                   className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm
                              transition-colors hover:bg-neutral-50 disabled:opacity-40"
                 >
