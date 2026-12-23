@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { can, getStaffIdentity } from '@/lib/auth';
+import { type AgentRow, type PrinterRow } from './printers';
 import { SettingsScreen } from './screen';
 import type { BrandingRow, BranchRow, UpiRow, WhatsAppConnectionRow, WhatsAppRow } from './types';
 
@@ -26,11 +27,12 @@ export default async function SettingsPage() {
     whatsapp: can(identity, 'config.whatsapp'),
     branding: can(identity, 'config.branding'),
     geofence: can(identity, 'config.geofence'),
+    printers: can(identity, 'config.printers'),
   };
   if (!Object.values(allowed).some(Boolean)) redirect('/');
 
   const supabase = await createClient();
-  const [restaurant, branches, upi, whatsapp, connections] = await Promise.all([
+  const [restaurant, branches, upi, whatsapp, connections, agents, printers] = await Promise.all([
     supabase
       .from('restaurants')
       .select('id, name, legal_name, contact_phone, contact_email, gstin, fssai_licence_no, logo_url, banner_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale')
@@ -46,6 +48,12 @@ export default async function SettingsPage() {
       .from('v_whatsapp_status')
       .select('id, branch_id, display_phone_number, business_name, connection_status, last_verified_at, last_error_code, has_token, failed_last_24h')
       .eq('restaurant_id', identity.restaurantId),
+    allowed.printers
+      ? supabase.from('v_print_agents').select('*').order('name')
+      : Promise.resolve({ data: [] }),
+    allowed.printers
+      ? supabase.from('printers').select('*').order('name')
+      : Promise.resolve({ data: [] }),
   ]);
 
   return (
@@ -56,6 +64,9 @@ export default async function SettingsPage() {
       upi={(upi.data ?? []) as UpiRow[]}
       whatsapp={(whatsapp.data ?? null) as WhatsAppRow | null}
       connections={(connections.data ?? []) as WhatsAppConnectionRow[]}
+      agents={(agents.data ?? []) as AgentRow[]}
+      printers={(printers.data ?? []) as PrinterRow[]}
+      branchId={identity.branchId}
       restaurantId={identity.restaurantId}
     />
   );

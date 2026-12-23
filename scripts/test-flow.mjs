@@ -3878,6 +3878,199 @@ await test('a manager cannot send marketing', async () => {
     'not allowed', 'marketing.send is an owner right');
 });
 
+
+// --- print agents and the job queue (0063) ---------------------------------
+
+const PRINT_REST = '22222222-0000-0000-0000-000000000001';
+let agentId, agentKey, kitchenPrinter, billPrinter;
+
+await test('an agent key is shown once and only its hash is kept', async () => {
+  await actAs(AUTH.owner);
+  const r = await one(`select register_print_agent($1, 'Counter PC', 'windows') as r`, [BRANCH]);
+  agentId = r.r.agent_id;
+  agentKey = r.r.api_key;
+  assert(/^tta_/.test(agentKey), `a key came back: ${String(agentKey).slice(0, 8)}…`);
+
+  await actAsService();
+  const row = await one(`select api_key_hash, api_key_prefix, status from print_agents where id = $1`,
+    [agentId]);
+  // The key itself must not be anywhere in the row. Only its digest is, and
+  // the prefix is short enough to name an agent without being one.
+  const stored = Buffer.from(row.api_key_hash);
+  assertEq(stored.length, 32, 'what is stored is a 32-byte sha256, not a key');
+  assertEq(stored.toString('utf8').includes(agentKey), false, 'the key itself is not in it');
+  assert(row.api_key_prefix.length <= 12, 'the prefix is a label, not a key');
+  assertEq(row.status, 'offline', 'it has not said hello yet');
+
+  const found = await one(`select print_agent_for_key($1) as id`, [agentKey]);
+  assertEq(found.id, agentId, 'and the key resolves to this agent');
+  const wrong = await one(`select print_agent_for_key('tta_nonsense') as id`);
+  assertEq(wrong.id, null, 'a wrong key resolves to nobody');
+});
+
+await test('a waiter cannot register a print agent', async () => {
+  await actAs(AUTH.waiter1);
+  await expectError(() => db.query(`select register_print_agent($1, 'Sneaky', 'linux')`, [BRANCH]),
+    'not allowed', 'config.printers is not a waiter right');
+});
+
+await test('a kitchen docket goes to the kitchen printer, a bill to the billing one', async () => {
+  await actAsService();
+  kitchenPrinter = (await one(`insert into printers (restaurant_id, branch_id, agent_id, name,
+                                   purpose, connection)
+    values ($1, $2, $3, 'Kitchen 80mm', 'kitchen', 'usb') returning id`,
+    [PRINT_REST, BRANCH, agentId])).id;
+  billPrinter = (await one(`insert into printers (restaurant_id, branch_id, agent_id, name,
+                                purpose, connection)
+    values ($1, $2, $3, 'Counter 80mm', 'billing', 'usb') returning id`,
+    [PRINT_REST, BRANCH, agentId])).id;
+
+  await actAs(AUTH.owner);
+  const kot = await one(`select queue_print_job($1, 'kot', 'TABLE 4\n2x Paneer Tikka') as r`, [BRANCH]);
+  assertEq(kot.r.queued, true, `queued: ${JSON.stringify(kot.r)}`);
+  assertEq(kot.r.printer, 'Kitchen 80mm', 'the docket went to the kitchen');
+
+  const bill = await one(`select queue_print_job($1, 'bill', 'TOTAL 760.00') as r`, [BRANCH]);
+  assertEq(bill.r.printer, 'Counter 80mm', 'and the bill to the counter');
+});
+
+await test('a printer that names a category beats a general one', async () => {
+  await actAsService();
+  const cat = await one(`select id from menu_categories where restaurant_id = $1 limit 1`, [PRINT_REST]);
+  await db.query(`insert into printers (restaurant_id, branch_id, agent_id, name, purpose,
+                      connection, category_ids)
+    values ($1, $2, $3, 'Tandoor', 'kitchen', 'usb', array[$4::uuid])`,
+    [PRINT_REST, BRANCH, agentId, cat.id]);
+
+  await actAs(AUTH.owner);
+  // Without a category the general kitchen printer still wins; with one, the
+  // printer that names it does. This is the whole point of category_ids.
+  const general = await one(`select queue_print_job($1, 'kot', 'x') as r`, [BRANCH]);
+  assertEq(general.r.printer, 'Kitchen 80mm', 'no category named — the general one');
+  const tandoor = await one(`select queue_print_job($1, 'kot', 'x', null, null, $2) as r`,
+    [BRANCH, cat.id]);
+  assertEq(tandoor.r.printer, 'Tandoor', 'that category is named by the tandoor printer');
+});
+
+await test('with no printer set up it says so instead of queueing into nowhere', async () => {
+  await actAs(AUTH.owner);
+  const r = await one(`select queue_print_job($1, 'reports', 'Z READING') as r`, [BRANCH]);
+  assertEq(r.r.queued, false, 'refused');
+  assert(/No printer/i.test(r.r.reason), `said why: ${r.r.reason}`);
+});
+
+await test('claiming is exclusive, so two agents cannot print the same docket twice', async () => {
+  await actAsService();
+  const before = await one(`select count(*)::int as n from print_jobs
+                             where agent_id = $1 and status = 'queued'`, [agentId]);
+  assert(before.n >= 4, `there is work waiting: ${before.n}`);
+
+  const first = await db.query(`select * from claim_print_jobs($1, 100)`, [agentId]);
+  assertEq(first.rows.length, before.n, 'the first claim takes all of it');
+  assert(first.rows[0].payload.length > 0, 'and the bytes came back as text');
+  assertEq(first.rows[0].attempt, 1, 'first attempt');
+
+  // The second agent asks a moment later and there is nothing left. Without
+  // the claiming UPDATE both would print every docket.
+  const second = await db.query(`select * from claim_print_jobs($1, 100)`, [agentId]);
+  assertEq(second.rows.length, 0, 'the second claim gets nothing');
+
+  const agent = await one(`select status from print_agents where id = $1`, [agentId]);
+  assertEq(agent.status, 'online', 'claiming counts as a heartbeat');
+});
+
+await test('a failure retries, and only gives up after max_attempts', async () => {
+  await actAsService();
+  const j = await one(`select id, attempt, max_attempts from print_jobs
+                        where agent_id = $1 and status = 'printing' limit 1`, [agentId]);
+
+  const r1 = await one(`select report_print_job($1, false, 'out_of_paper') as r`, [j.id]);
+  assertEq(r1.r.retrying, true, 'it will try again');
+  const back = await one(`select status, error_code from print_jobs where id = $1`, [j.id]);
+  assertEq(back.status, 'queued', 'and it is back in the queue');
+  assertEq(back.error_code, 'out_of_paper', 'with the reason on it');
+
+  // Burn the remaining attempts.
+  for (let i = j.attempt; i < j.max_attempts; i += 1) {
+    await db.query(`select * from claim_print_jobs($1, 1)`, [agentId]);
+    await db.query(`select report_print_job($1, false, 'out_of_paper')`, [j.id]);
+  }
+  const dead = await one(`select status, failed_at from print_jobs where id = $1`, [j.id]);
+  assertEq(dead.status, 'failed', 'after the last attempt it is failed');
+  assert(dead.failed_at, 'and when it gave up is recorded');
+});
+
+await test('a dead printer sends its dockets to the fallback instead of losing them', async () => {
+  await actAsService();
+  // A kitchen with a dead printer is a kitchen that stops. The owner names a
+  // fallback precisely so the docket moves.
+  await db.query(`update printers set fallback_printer_id = $1 where id = $2`,
+    [billPrinter, kitchenPrinter]);
+  const job = (await one(`insert into print_jobs (restaurant_id, branch_id, printer_id, agent_id,
+                              document_kind, payload, max_attempts, attempt, status)
+    values ($1, $2, $3, $4, 'kot', convert_to('TABLE 9', 'UTF8'), 1, 1, 'printing')
+    returning id`, [PRINT_REST, BRANCH, kitchenPrinter, agentId])).id;
+
+  const r = await one(`select report_print_job($1, false, 'offline') as r`, [job]);
+  assert(r.r.rerouted_to, `it was rerouted: ${JSON.stringify(r.r)}`);
+
+  const moved = await one(`select printer_id, rerouted_from_printer_id, status, payload
+                             from print_jobs where id = $1`, [r.r.rerouted_to]);
+  assertEq(moved.printer_id, billPrinter, 'to the fallback printer');
+  assertEq(moved.rerouted_from_printer_id, kitchenPrinter, 'and where it came from is recorded');
+  assertEq(moved.status, 'queued', 'ready to print');
+  assertEq(Buffer.from(moved.payload).toString('utf8'), 'TABLE 9',
+    'with the same bytes, not a new document');
+
+  const ev = await one(`select count(*)::int as n from realtime_events
+                         where event_key = 'printer.rerouted' and subject_id = $1`, [job]);
+  assertEq(ev.n, 1, 'and the floor was told');
+});
+
+await test('a successful print is recorded on the job and on the printer', async () => {
+  await actAsService();
+  const j = await one(`select id, printer_id from print_jobs where status = 'queued'
+                        and agent_id = $1 limit 1`, [agentId]);
+  await db.query(`select * from claim_print_jobs($1, 1)`, [agentId]);
+  const r = await one(`select report_print_job($1, true) as r`, [j.id]);
+  assertEq(r.r.ok, true, 'printed');
+
+  const done = await one(`select status, printed_at, error_code from print_jobs where id = $1`, [j.id]);
+  assertEq(done.status, 'printed', 'the job is done');
+  assert(done.printed_at, 'with a time');
+  assertEq(done.error_code, null, 'and an earlier error cleared');
+
+  const pr = await one(`select last_test_result from printers where id = $1`, [j.printer_id]);
+  assertEq(pr.last_test_result, 'ok', 'the printer is known to be working');
+});
+
+await test('an agent that has gone quiet is not shown as live', async () => {
+  await actAsService();
+  await db.query(`update print_agents set status = 'online',
+                    last_heartbeat_at = now() - interval '10 minutes' where id = $1`, [agentId]);
+  // The row still says online. Whether it is actually there is a question
+  // about the heartbeat, not about the column, which is why the view derives
+  // it rather than trusting what the agent last wrote.
+  const v = await one(`select is_live, status from v_print_agents where id = $1`, [agentId]);
+  assertEq(v.status, 'online', 'the column still claims online');
+  assertEq(v.is_live, false, 'but it has not been heard from, so it is not live');
+
+  await db.query(`select print_agent_heartbeat($1, '1.2.0')`, [agentId]);
+  const v2 = await one(`select is_live, agent_version from v_print_agents where id = $1`, [agentId]);
+  assertEq(v2.is_live, true, 'after a heartbeat it is live');
+  assertEq(v2.agent_version, '1.2.0', 'and it said which version it is');
+});
+
+await test('an agent reporting an error is not online', async () => {
+  await actAsService();
+  await db.query(`select print_agent_heartbeat($1, '1.2.0', 'printer not found')`, [agentId]);
+  const a = await one(`select status, last_error from print_agents where id = $1`, [agentId]);
+  assertEq(a.status, 'error', 'it is in error');
+  assertEq(a.last_error, 'printer not found', 'and said what is wrong');
+  const unknown = await one(`select print_agent_heartbeat(gen_random_uuid()) as r`);
+  assertEq(unknown.r.ok, false, 'an unknown agent is told so rather than silently accepted');
+});
+
 // --- summary --------------------------------------------------------------
 await db.exec('reset role');
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);
