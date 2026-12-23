@@ -43,7 +43,7 @@ export function UpiQr({ url, size = 180 }: { url: string; size?: number }) {
 
   return (
     <div
-      className="flex items-center justify-center rounded-lg bg-white ring-1 ring-ink-200"
+      className="flex items-center justify-center rounded-lg surface ring-1 ring-ink-200"
       style={{ width: size, height: size }}
     >
       {dataUrl ? (

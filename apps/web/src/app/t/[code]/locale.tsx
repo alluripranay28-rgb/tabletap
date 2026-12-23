@@ -134,17 +134,34 @@ export function GuestLocaleProvider({
     [key],
   );
 
+  // Keyed on the locale alone, because the locale is the only thing that
+  // changes what they return. Rebuilding them whenever `ready` or `stored`
+  // moves would be free in itself, but these three are read as effect and
+  // memo dependencies all over the app — and a `t` with a new identity on
+  // the first client render re-ran the effect that opens the dining
+  // session, so one scan POSTed /api/session three times.
+  const t = useCallback((k: GuestStringKey) => guestText(locale, k), [locale]);
+  const f = useCallback(
+    (k: GuestStringKey, v: Record<string, string | number>) => guestFormat(locale, k, v),
+    [locale],
+  );
+  const own = useCallback(
+    (original: string, translations: Record<string, string> | null | undefined) =>
+      localised(original, translations, locale),
+    [locale],
+  );
+
   const value = useMemo<LocaleValue>(
     () => ({
       locale,
       setLocale,
-      t: (k) => guestText(locale, k),
-      f: (k, v) => guestFormat(locale, k, v),
-      own: (original, translations) => localised(original, translations, locale),
+      t,
+      f,
+      own,
       ready,
       chosen: stored !== null,
     }),
-    [locale, setLocale, ready, stored],
+    [locale, setLocale, t, f, own, ready, stored],
   );
 
   return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;

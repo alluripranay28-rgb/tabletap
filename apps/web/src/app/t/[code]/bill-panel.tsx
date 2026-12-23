@@ -56,7 +56,7 @@ export function BillPanel({
 
   return (
     <section className="mt-6 px-5">
-      <div className="rounded-xl border border-ink-200 bg-white p-4">
+      <div className="rounded-xl border border-ink-200 surface p-4">
         <div className="flex items-baseline justify-between">
           <h2 className="text-base font-semibold text-ink-900">{t('yourBill')}</h2>
           {invoiced && preview.invoice_number && (

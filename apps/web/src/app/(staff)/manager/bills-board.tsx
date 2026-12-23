@@ -166,7 +166,7 @@ export function BillsBoard({
           No bills have been raised today.
         </p>
       ) : (
-        <ul className="divide-y divide-ink-100 rounded-xl border border-ink-200 bg-white">
+        <ul className="divide-y divide-ink-100 rounded-xl border border-ink-200 surface">
           {bills.map((b) => (
             <li key={b.invoice_id}>
               <button
@@ -215,7 +215,7 @@ export function BillsBoard({
                   {formatPaise(r.amount_paise)}
                 </span>
                 {r.approval_request_id && r.status === 'pending' ? (
-                  <span className="rounded bg-white/70 px-1.5 py-0.5 text-[11px] text-amber-900">
+                  <span className="rounded surface/70 px-1.5 py-0.5 text-[11px] text-amber-900">
                     waiting on the owner
                   </span>
                 ) : (

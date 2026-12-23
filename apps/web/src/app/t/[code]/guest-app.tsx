@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GuestLocaleProvider, LanguagePicker, useLocale } from './locale';
-import { formatPaise, type GuestStringKey } from '@tabletap/shared';
+import { themeVars, formatPaise, type GuestStringKey } from '@tabletap/shared';
 import { Pill } from '@/components/ui';
 import { createGuestClient } from '@/lib/supabase/guest';
 import {
@@ -36,10 +36,7 @@ type Item = {
   base_price_paise: number;
   compare_at_paise: number | null;
   diet: string;
-  spice_level: number | null;
-  prep_minutes: number;
   is_available: boolean;
-  is_recommended: boolean;
   is_bestseller: boolean;
   menu_item_variants: Variant[];
   /**
@@ -181,6 +178,7 @@ function GuestAppBody({
     brand_accent: string;
     welcome_message: string | null;
     default_locale: string | null;
+    menu_theme_key: string | null;
   };
   branch: {
     id: string;
@@ -240,6 +238,19 @@ function GuestAppBody({
   /** PostgREST and Realtime both authorised by the session's own JWT. */
   const client = useMemo(() => (accessToken ? createGuestClient(accessToken) : null), [accessToken]);
 
+  /**
+   * The translator, held in a ref for the handful of places that only need it
+   * to word a failure. `t` is a new closure on every language change, so an
+   * effect that lists it as a dependency re-runs when the guest taps Telugu —
+   * which for the session exchange below meant opening the table session
+   * again for nothing. Read through the ref, the exchange depends on the one
+   * thing it is actually about: the scanned code.
+   */
+  const translate = useRef(t);
+  useEffect(() => {
+    translate.current = t;
+  });
+
   // Exchange the scanned code for a scoped session JWT. Everything the guest
   // does afterwards is authorised by the dining_session_id claim it carries.
   useEffect(() => {
@@ -254,19 +265,19 @@ function GuestAppBody({
         const body = await res.json();
         if (cancelled) return;
         if (!res.ok) {
-          setSessionError(body.message ?? t('tableUnavailable'));
+          setSessionError(body.message ?? translate.current('tableUnavailable'));
           return;
         }
         setSessionId(body.session_id);
         setAccessToken(body.access_token);
       } catch {
-        if (!cancelled) setSessionError(t('cannotReach'));
+        if (!cancelled) setSessionError(translate.current('cannotReach'));
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [publicCode, t]);
+  }, [publicCode]);
 
   /**
    * Location is requested only when the guest is about to order, not on load.
@@ -473,6 +484,28 @@ function GuestAppBody({
     });
   }, [items, vegOnly, search, own]);
 
+  /**
+   * The menu grouped by category, built once per filter change.
+   *
+   * The rows for a section used to be found with a filter inside the render,
+   * once per category, so a twelve-section menu walked the whole item list
+   * twelve times — and that happened again on every keystroke in the search
+   * box and every tap on a + button, which is exactly when a phone is least
+   * able to spare the work.
+   */
+  const itemsByCategory = useMemo(() => {
+    const byCategory = new Map<string, Item[]>();
+    for (const item of visibleItems) {
+      const held = byCategory.get(item.category_id);
+      if (held) held.push(item);
+      else byCategory.set(item.category_id, [item]);
+    }
+    return byCategory;
+  }, [visibleItems]);
+
+  /** The cart holds ids; this is how a line finds its dish without a scan. */
+  const itemsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+
   function priceOf(item: Item): number {
     const def = item.menu_item_variants.find((v) => v.is_default);
     return def ? def.price_paise : item.base_price_paise;
@@ -481,10 +514,10 @@ function GuestAppBody({
   const cartTotal = useMemo(
     () =>
       Object.entries(cart).reduce((sum, [id, qty]) => {
-        const item = items.find((i) => i.id === id);
+        const item = itemsById.get(id);
         return item ? sum + priceOf(item) * qty : sum;
       }, 0),
-    [cart, items],
+    [cart, itemsById],
   );
   const cartCount = Object.values(cart).reduce((a, b) => a + b, 0);
 
@@ -493,7 +526,7 @@ function GuestAppBody({
   const reviewLines = useMemo<ReviewLine[]>(
     () =>
       Object.entries(cart).flatMap(([id, quantity]) => {
-        const item = items.find((i) => i.id === id);
+        const item = itemsById.get(id);
         if (!item) return [];
         const unitPaise = priceOf(item);
         const variant = item.menu_item_variants.find((v) => v.is_default);
@@ -512,7 +545,7 @@ function GuestAppBody({
           },
         ];
       }),
-    [cart, items, own],
+    [cart, itemsById, own],
   );
 
   /** What the sheet says about location, if anything. Silence means fine. */
@@ -737,9 +770,13 @@ function GuestAppBody({
 
   return (
     <div
-      className="min-h-dvh pb-28"
+      className="themed min-h-dvh pb-28"
       style={
         {
+          ...themeVars(restaurant.menu_theme_key, {
+            primary: restaurant.brand_primary,
+            accent: restaurant.brand_accent,
+          }),
           '--brand-primary': restaurant.brand_primary,
           '--brand-accent': restaurant.brand_accent,
         } as React.CSSProperties
@@ -748,8 +785,17 @@ function GuestAppBody({
       <header className="px-5 pt-6" style={{ color: 'var(--brand-primary)' }}>
         <div className="flex items-center gap-3">
           {restaurant.logo_url && (
+            // The size the class already gives it, stated so the browser
+            // reserves the box from the intrinsic size too and the name
+            // beside it does not step sideways when the logo lands.
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={restaurant.logo_url} alt="" className="size-10 rounded-lg object-cover" />
+            <img
+              src={restaurant.logo_url}
+              alt=""
+              width={40}
+              height={40}
+              className="size-10 rounded-lg object-cover"
+            />
           )}
           <div>
             <h1 className="text-xl font-semibold tracking-tight">{restaurant.name}</h1>
@@ -866,14 +912,14 @@ function GuestAppBody({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t('searchMenu')}
-            className="min-w-0 flex-1 rounded-lg border border-ink-300 bg-white px-3 py-2 text-sm outline-none focus:border-ink-500"
+            className="min-w-0 flex-1 rounded-lg border border-ink-300 surface px-3 py-2 text-sm outline-none focus:border-ink-500"
           />
           <button
             type="button"
             onClick={() => setVegOnly((v) => !v)}
             aria-pressed={vegOnly}
             className={`shrink-0 rounded-lg px-3 py-2 text-sm font-medium ring-1 transition ${
-              vegOnly ? 'bg-emerald-600 text-white ring-emerald-600' : 'bg-white text-ink-700 ring-ink-300'
+              vegOnly ? 'bg-emerald-600 text-white ring-emerald-600' : 'surface text-ink-700 ring-ink-300'
             }`}
           >
             {t('vegOnly')}
@@ -883,8 +929,8 @@ function GuestAppBody({
 
       <div className="px-5">
         {categories.map((category) => {
-          const rows = visibleItems.filter((i) => i.category_id === category.id);
-          if (!rows.length) return null;
+          const rows = itemsByCategory.get(category.id);
+          if (!rows?.length) return null;
           return (
             <section key={category.id} className="mt-6">
               <div className="flex items-baseline gap-2">
@@ -900,7 +946,7 @@ function GuestAppBody({
                   return (
                     <li
                       key={item.id}
-                      className={`flex gap-3 rounded-xl border bg-white p-3 ${
+                      className={`flex gap-3 rounded-xl border surface p-3 ${
                         available ? 'border-ink-200' : 'border-ink-200 opacity-60'
                       }`}
                     >
@@ -994,7 +1040,7 @@ function GuestAppBody({
       </div>
 
       {cartCount > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-ink-200 bg-white px-5 py-3 shadow-lg">
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-ink-200 surface px-5 py-3 shadow-lg">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-xs text-ink-500">
@@ -1032,7 +1078,7 @@ function GuestAppBody({
             setServiceError(null);
             setServicing(true);
           }}
-          className={`fixed right-4 z-20 rounded-full border border-ink-300 bg-white px-4 py-3 text-sm font-semibold text-ink-900 shadow-lg ${
+          className={`fixed right-4 z-20 rounded-full border border-ink-300 surface px-4 py-3 text-sm font-semibold text-ink-900 shadow-lg ${
             cartCount > 0 ? 'bottom-24' : 'bottom-6'
           }`}
         >

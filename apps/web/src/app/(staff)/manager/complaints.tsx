@@ -146,7 +146,7 @@ export function Complaints({
       ) : (
         <ul className="space-y-2">
           {open.map((r) => (
-            <li key={r.id} className="rounded-xl border border-ink-200 bg-white p-4">
+            <li key={r.id} className="rounded-xl border border-ink-200 surface p-4">
               <div className="flex flex-wrap items-baseline gap-2">
                 <span className="text-sm font-semibold text-ink-900">
                   {KIND_LABEL[r.kind] ?? r.kind.replace(/_/g, ' ')}
@@ -273,7 +273,7 @@ export function Complaints({
       )}
 
       {closed.length > 0 && (
-        <details className="rounded-xl border border-ink-200 bg-white">
+        <details className="rounded-xl border border-ink-200 surface">
           <summary className="cursor-pointer px-4 py-2.5 text-sm font-medium text-ink-800">
             Resolved today ({closed.length})
           </summary>

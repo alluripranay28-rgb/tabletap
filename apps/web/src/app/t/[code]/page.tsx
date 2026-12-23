@@ -64,14 +64,22 @@ export default async function TablePage({ params }: { params: Promise<{ code: st
     { data: categories },
     { data: items },
   ] = await Promise.all([
+      // Every column selected here crosses the wire twice — once from
+      // Postgres, then again inside the RSC payload the phone downloads — so
+      // these lists are the columns the guest screen actually renders and
+      // nothing else. banner_url and the branch's name were fetched and
+      // never read; add a column back when something shows it.
+      // menu_theme_key is here because it is now read: it drives the whole
+      // palette through themeVars. It was briefly dropped as dead weight,
+      // which it genuinely was while the themes were applied nowhere.
       service
         .from('restaurants')
-        .select('id, name, logo_url, banner_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale, is_active')
+        .select('id, name, logo_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale, is_active')
         .eq('id', qr.restaurant_id)
         .single(),
       service
         .from('branches')
-        .select('id, name, latitude, longitude, geofence_enabled, geofence_radius_m, geofence_max_accuracy_m, ordering_paused, ordering_paused_reason, customer_announcement, prices_include_tax')
+        .select('id, latitude, longitude, geofence_enabled, geofence_radius_m, geofence_max_accuracy_m, ordering_paused, ordering_paused_reason, customer_announcement, prices_include_tax')
         .eq('id', qr.branch_id)
         .single(),
       service.from('restaurant_tables').select('id, label, ordering_disabled').eq('id', qr.table_id).single(),
@@ -87,14 +95,17 @@ export default async function TablePage({ params }: { params: Promise<{ code: st
         .order('sort_order'),
       service
         .from('menu_categories')
-        .select('id, name, name_translations, description, sort_order, is_paused')
+        .select('id, name, name_translations, description, is_paused')
         .eq('restaurant_id', qr.restaurant_id)
         .eq('is_active', true)
         .order('sort_order'),
+      // The longest list on the page, and the one the guest waits for. Order
+      // still happens on sort_order; PostgREST sorts on a column whether or
+      // not it is returned, so it does not have to be carried to the phone.
       service
         .from('menu_items')
         .select(
-          'id, category_id, name, name_translations, short_description, description_translations, image_url, base_price_paise, compare_at_paise, diet, spice_level, prep_minutes, is_available, is_recommended, is_bestseller, sort_order, menu_item_variants(id, name, price_paise, is_default, is_available), dish_images!menu_items_dish_image_id_fkey(image_url)',
+          'id, category_id, name, name_translations, short_description, description_translations, image_url, base_price_paise, compare_at_paise, diet, is_available, is_bestseller, menu_item_variants(id, name, price_paise, is_default, is_available), dish_images!menu_items_dish_image_id_fkey(image_url)',
         )
         .eq('restaurant_id', qr.restaurant_id)
         .eq('is_active', true)

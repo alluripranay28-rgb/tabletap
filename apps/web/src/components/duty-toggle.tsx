@@ -93,7 +93,7 @@ export function DutyToggle({
             : 'bg-ink-200 text-ink-700 hover:bg-ink-300'}
           disabled:opacity-60`}
       >
-        <span className={`size-2 rounded-full ${onDuty ? 'bg-white' : 'bg-ink-500'}`} aria-hidden />
+        <span className={`size-2 rounded-full ${onDuty ? 'surface' : 'bg-ink-500'}`} aria-hidden />
         {onDuty ? 'On duty' : 'Off duty'}
       </button>
 
@@ -110,7 +110,7 @@ export function DutyToggle({
             }}
             className="absolute inset-0 bg-ink-900/50"
           />
-          <div className="relative w-full max-w-sm rounded-2xl bg-white p-5 text-left shadow-xl">
+          <div className="relative w-full max-w-sm rounded-2xl surface p-5 text-left shadow-xl">
             <h2 className="text-base font-semibold text-ink-900">Hand your tables over</h2>
             <p className="mt-1 text-sm text-ink-600">{handoverPrompt}</p>
 
@@ -130,7 +130,7 @@ export function DutyToggle({
                   id="handover-to"
                   value={chosen}
                   onChange={(e) => setChosen(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-ink-300 bg-white px-3 py-2 text-sm outline-none focus:border-ink-500"
+                  className="mt-1 w-full rounded-lg border border-ink-300 surface px-3 py-2 text-sm outline-none focus:border-ink-500"
                 >
                   <option value="">Choose a waiter…</option>
                   {candidates.map((c) => (

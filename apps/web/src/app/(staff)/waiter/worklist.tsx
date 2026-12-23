@@ -181,7 +181,7 @@ export function Worklist({
             onClick={() => setWholeFloor((w) => !w)}
             aria-pressed={wholeFloor}
             className={`rounded-lg px-3 py-1.5 text-sm font-medium ring-1 transition ${
-              wholeFloor ? 'bg-ink-900 text-white ring-ink-900' : 'bg-white text-ink-700 ring-ink-300'
+              wholeFloor ? 'bg-ink-900 text-white ring-ink-900' : 'surface text-ink-700 ring-ink-300'
             }`}
           >
             Whole floor

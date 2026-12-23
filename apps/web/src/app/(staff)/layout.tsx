@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { themeVars } from '@tabletap/shared';
 import { StaffNav } from '@/components/staff-nav';
 import { redirect } from 'next/navigation';
 import { ROLE_HOME, type Permission } from '@tabletap/shared';
@@ -52,15 +53,19 @@ export default async function StaffLayout({ children }: { children: React.ReactN
     // saw them. Staff spend their whole shift in here; a tool that looks
     // like the restaurant is a tool that feels like the restaurant's.
     <div
-      className="flex min-h-dvh flex-col"
+      className="themed flex min-h-dvh flex-col"
       style={
         {
+          ...themeVars(identity.menuThemeKey, {
+            primary: identity.brandPrimary,
+            accent: identity.brandAccent,
+          }),
           '--brand-primary': identity.brandPrimary,
           '--brand-accent': identity.brandAccent,
         } as React.CSSProperties
       }
     >
-      <header className="sticky top-0 z-20 border-b border-ink-200 bg-white/90 backdrop-blur">
+      <header className="sticky top-0 z-20 border-b border-ink-200 surface/90 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-2.5">
           <Link href={ROLE_HOME[identity.role]} className="flex items-baseline gap-2">
             <span

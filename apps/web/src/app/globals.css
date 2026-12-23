@@ -1,16 +1,24 @@
 @import "tailwindcss";
 
+/* The ink scale is the app's only grey, used by every screen about 500
+   times. Each step is a variable rather than a literal, so setting the
+   theme tokens on a wrapper re-colours everything inside it — guest menu,
+   kitchen board, owner reports — without touching a single class name.
+
+   The themes were defined and then applied nowhere but their own preview
+   in Settings: an owner could pick one, see it, save it, and the customer
+   menu would ignore it. This is what connects them. */
 @theme {
-  --color-ink-50:  #f8fafc;
-  --color-ink-100: #f1f5f9;
-  --color-ink-200: #e2e8f0;
-  --color-ink-300: #cbd5e1;
-  --color-ink-400: #94a3b8;
-  --color-ink-500: #64748b;
-  --color-ink-600: #475569;
-  --color-ink-700: #334155;
-  --color-ink-800: #1e293b;
-  --color-ink-900: #0f172a;
+  --color-ink-50:  var(--tt-ink-50,  #f8fafc);
+  --color-ink-100: var(--tt-ink-100, #f1f5f9);
+  --color-ink-200: var(--tt-ink-200, #e2e8f0);
+  --color-ink-300: var(--tt-ink-300, #cbd5e1);
+  --color-ink-400: var(--tt-ink-400, #94a3b8);
+  --color-ink-500: var(--tt-ink-500, #64748b);
+  --color-ink-600: var(--tt-ink-600, #475569);
+  --color-ink-700: var(--tt-ink-700, #334155);
+  --color-ink-800: var(--tt-ink-800, #1e293b);
+  --color-ink-900: var(--tt-ink-900, #0f172a);
 
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
@@ -22,6 +30,35 @@
   --brand-primary: #0f172a;
   --brand-accent: #f97316;
 }
+
+/* Put `.themed` on a wrapper that also sets the theme tokens (--bg,
+   --surface, --text, --muted, --border from themeVars) and the grey scale
+   inside it is derived from them.
+
+   A theme gives five greys, not ten, so the in-between steps are mixed.
+   They are mixed in oklab, where a halfway mix looks halfway to the eye;
+   mixing in sRGB would make the mid-greys sink and muddy, which on a menu
+   photographed under warm restaurant light is exactly the wrong direction. */
+.themed {
+  --tt-ink-50:  var(--bg);
+  --tt-ink-100: color-mix(in oklab, var(--border) 35%, var(--bg));
+  --tt-ink-200: var(--border);
+  --tt-ink-300: color-mix(in oklab, var(--muted) 35%, var(--border));
+  --tt-ink-400: color-mix(in oklab, var(--muted) 70%, var(--border));
+  --tt-ink-500: var(--muted);
+  --tt-ink-600: color-mix(in oklab, var(--text) 35%, var(--muted));
+  --tt-ink-700: color-mix(in oklab, var(--text) 55%, var(--muted));
+  --tt-ink-800: color-mix(in oklab, var(--text) 78%, var(--muted));
+  --tt-ink-900: var(--text);
+
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+/* `bg-white` is a literal and cannot follow a theme. Cards and sheets use
+   this instead, which falls back to white wherever no theme is set — the
+   login page, the password reset page. */
+.surface { background-color: var(--surface, #ffffff); }
 
 html, body { height: 100%; }
 

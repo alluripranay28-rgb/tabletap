@@ -128,7 +128,7 @@ export function BillPanel({
     <div className="fixed inset-0 z-40 flex items-center justify-center p-4" role="dialog" aria-modal="true">
       <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-ink-900/50" />
 
-      <div className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
+      <div className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-2xl surface p-5 shadow-xl">
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="text-base font-semibold text-ink-900">{bill.invoice_number}</h2>
           <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${STATUS_TONE[bill.status] ?? STATUS_TONE.draft}`}>
@@ -463,7 +463,7 @@ export function BillPanel({
               id="refund-method"
               value={method}
               onChange={(e) => setMethod(e.target.value as typeof method)}
-              className="mt-1 w-full rounded-lg border border-ink-300 bg-white px-3 py-2 text-sm outline-none focus:border-ink-500"
+              className="mt-1 w-full rounded-lg border border-ink-300 surface px-3 py-2 text-sm outline-none focus:border-ink-500"
             >
               <option value="cash">Cash from the drawer</option>
               <option value="upi_manual">UPI, sent by hand</option>

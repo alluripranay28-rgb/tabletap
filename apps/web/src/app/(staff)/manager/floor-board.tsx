@@ -209,13 +209,13 @@ export function FloorBoard({
                     {(t.session_group_id || t.ordering_disabled || t.bill_requested_at) && (
                       <p className="mt-1 flex flex-wrap gap-1 text-[10px]">
                         {t.session_group_id && (
-                          <span className="rounded bg-white/70 px-1 text-ink-700">joined</span>
+                          <span className="rounded surface/70 px-1 text-ink-700">joined</span>
                         )}
                         {t.bill_requested_at && (
-                          <span className="rounded bg-white/70 px-1 text-violet-800">bill asked</span>
+                          <span className="rounded surface/70 px-1 text-violet-800">bill asked</span>
                         )}
                         {t.ordering_disabled && (
-                          <span className="rounded bg-white/70 px-1 text-rose-800">no orders</span>
+                          <span className="rounded surface/70 px-1 text-rose-800">no orders</span>
                         )}
                       </p>
                     )}
@@ -232,7 +232,7 @@ export function FloorBoard({
         </p>
       )}
 
-      <section className="rounded-xl border border-ink-200 bg-white p-4">
+      <section className="rounded-xl border border-ink-200 surface p-4">
         <h2 className="mb-3 text-sm font-semibold text-ink-900">Emergency controls</h2>
         <EmergencyControls
           branch={branch}
@@ -302,7 +302,7 @@ function Tile({
   tone?: 'normal' | 'danger';
 }) {
   return (
-    <div className="rounded-xl border border-ink-200 bg-white px-4 py-3">
+    <div className="rounded-xl border border-ink-200 surface px-4 py-3">
       <p className="text-xs text-ink-500">{label}</p>
       <p
         className={`mt-0.5 text-lg font-semibold tabular ${

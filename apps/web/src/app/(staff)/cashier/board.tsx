@@ -437,7 +437,7 @@ export function CashierBoard({
       {qr && (
         <div className="fixed inset-0 z-30 flex items-center justify-center p-4" role="dialog" aria-modal="true">
           <button type="button" aria-label="Close" onClick={() => setQr(null)} className="absolute inset-0 bg-ink-900/50" />
-          <div className="relative w-full max-w-sm rounded-2xl bg-white p-5 text-center shadow-xl">
+          <div className="relative w-full max-w-sm rounded-2xl surface p-5 text-center shadow-xl">
             <h2 className="text-base font-semibold text-ink-900">Scan to pay</h2>
             <p className="mt-0.5 text-sm text-ink-600">{qr.payee_name}</p>
             <p className="mt-2 text-2xl font-semibold tabular text-ink-900">{formatPaise(qr.amount_paise)}</p>

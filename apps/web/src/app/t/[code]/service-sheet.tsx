@@ -58,8 +58,8 @@ export function ServiceSheet({
     <div className="fixed inset-0 z-30 flex items-end justify-center" role="dialog" aria-modal="true" aria-label="Ask for something">
       <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-ink-900/40" />
 
-      <div className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl">
-        <div className="sticky top-0 flex items-center justify-between border-b border-ink-200 bg-white px-5 py-3">
+      <div className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-2xl surface pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl">
+        <div className="sticky top-0 flex items-center justify-between border-b border-ink-200 surface px-5 py-3">
           <h2 className="text-base font-semibold text-ink-900">{t('askForSomething')}</h2>
           <button type="button" onClick={onClose} className="rounded-lg px-2 py-1 text-sm font-medium text-ink-600">{t('back')}</button>
         </div>
@@ -102,7 +102,7 @@ export function ServiceSheet({
                 type="button"
                 disabled={busyTypeId !== null}
                 onClick={() => onRequest(type, note)}
-                className="w-full rounded-xl border border-ink-200 bg-white px-3 py-4 text-sm font-medium text-ink-900 transition disabled:opacity-50"
+                className="w-full rounded-xl border border-ink-200 surface px-3 py-4 text-sm font-medium text-ink-900 transition disabled:opacity-50"
               >
                 {busyTypeId === type.id ? t('asking') : own(type.label, type.label_translations)}
               </button>

@@ -73,7 +73,7 @@ export function OrderTracker({ orders }: { orders: TrackedOrder[] }) {
 
       <ul className="mt-3 space-y-3">
         {live.map((order) => (
-          <li key={order.id} className="rounded-xl border border-ink-200 bg-white p-3">
+          <li key={order.id} className="rounded-xl border border-ink-200 surface p-3">
             <div className="flex items-baseline justify-between">
               <p className="text-sm font-medium text-ink-900">
                 {f('orderNumber', { n: order.order_number })}

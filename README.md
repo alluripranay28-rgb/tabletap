@@ -5,7 +5,7 @@ waiter service, billing, UPI and cash payments, and the back office around them.
 
 This repository currently holds **the complete data model and the transactional
 core, with working screens over most of it**. The database is the finished
-part: 114 tables, 434 row-level security policies, 53 migrations and 59
+part: 114 tables, 434 row-level security policies, 58 migrations and 60
 server-side entry points, exercised end to end by 192 tests. The whole service
 loop works: a guest can scan, order, track, ask for
 things, request the bill and pay; a kitchen can cook; a waiter can serve, answer,

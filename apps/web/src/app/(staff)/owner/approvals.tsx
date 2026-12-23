@@ -135,7 +135,7 @@ export function Approvals({
       ) : (
         <ul className="space-y-2">
           {waiting.map((r) => (
-            <li key={r.request_id} className="rounded-xl border border-ink-200 bg-white p-4">
+            <li key={r.request_id} className="rounded-xl border border-ink-200 surface p-4">
               <div className="flex flex-wrap items-baseline gap-2">
                 <span className="text-sm font-semibold text-ink-900">
                   {TYPE_LABEL[r.request_type] ?? r.request_type.replace(/_/g, ' ')}
@@ -234,7 +234,7 @@ export function Approvals({
           <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-500">
             Lapsed undecided ({lapsed.length})
           </h3>
-          <ul className="mt-2 divide-y divide-ink-100 rounded-xl border border-ink-200 bg-white">
+          <ul className="mt-2 divide-y divide-ink-100 rounded-xl border border-ink-200 surface">
             {lapsed.map((r) => (
               <li key={r.request_id} className="flex flex-wrap items-baseline gap-2 px-4 py-2.5">
                 <span className="text-sm text-ink-700">
@@ -272,7 +272,7 @@ export function Approvals({
       )}
 
       {decided.length > 0 && (
-        <details className="rounded-xl border border-ink-200 bg-white">
+        <details className="rounded-xl border border-ink-200 surface">
           <summary className="cursor-pointer px-4 py-2.5 text-sm font-medium text-ink-800">
             Decided today ({decided.length})
           </summary>

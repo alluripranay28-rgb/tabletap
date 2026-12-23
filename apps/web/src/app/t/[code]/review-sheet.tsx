@@ -65,8 +65,8 @@ export function ReviewSheet({
         className="absolute inset-0 bg-ink-900/40"
       />
 
-      <div className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl">
-        <div className="sticky top-0 flex items-center justify-between border-b border-ink-200 bg-white px-5 py-3">
+      <div className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-2xl surface pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl">
+        <div className="sticky top-0 flex items-center justify-between border-b border-ink-200 surface px-5 py-3">
           <div>
             <h2 className="text-base font-semibold text-ink-900">{t('reviewYourOrder')}</h2>
             <p className="text-xs text-ink-500">{t('table')} {tableLabel}</p>

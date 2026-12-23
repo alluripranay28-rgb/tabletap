@@ -124,7 +124,7 @@ export function AppearanceSection({ restaurant, onPatch }: Props) {
   );
 
   return (
-    <section className="rounded-2xl border border-ink-200 bg-white p-5 shadow-sm sm:p-6">
+    <section className="rounded-2xl border border-ink-200 surface p-5 shadow-sm sm:p-6">
       <header className="mb-5">
         <h2 className="text-lg font-semibold text-ink-900">Appearance</h2>
         <p className="mt-1 text-sm text-ink-500">
@@ -370,7 +370,7 @@ function Swatch({
           type="color"
           value={shown}
           onChange={(e) => onChange(e.target.value)}
-          className="h-9 w-12 cursor-pointer rounded-lg border border-ink-200 bg-white p-0.5
+          className="h-9 w-12 cursor-pointer rounded-lg border border-ink-200 surface p-0.5
                      transition-transform duration-150 hover:scale-105 motion-reduce:transform-none"
           aria-label={label}
         />
@@ -433,7 +433,7 @@ function Upload({
           </span>
         )}
         {busy ? (
-          <span className="absolute inset-0 flex items-center justify-center bg-white/75 backdrop-blur-sm">
+          <span className="absolute inset-0 flex items-center justify-center surface/75 backdrop-blur-sm">
             <span className="h-5 w-5 animate-spin rounded-full border-2 border-ink-300 border-t-ink-900" />
           </span>
         ) : null}

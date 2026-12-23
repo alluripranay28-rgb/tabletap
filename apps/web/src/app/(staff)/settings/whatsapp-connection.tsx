@@ -114,7 +114,7 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
   }
 
   return (
-    <section className="rounded-2xl border border-ink-200 bg-white p-5 shadow-sm sm:p-6">
+    <section className="rounded-2xl border border-ink-200 surface p-5 shadow-sm sm:p-6">
       <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-ink-900">WhatsApp account</h2>
@@ -156,7 +156,7 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
               <button
                 type="button"
                 onClick={() => setOpen((v) => !v)}
-                className="rounded-lg border border-ink-300 bg-white px-3 py-1.5 text-sm
+                className="rounded-lg border border-ink-300 surface px-3 py-1.5 text-sm
                            transition-colors hover:bg-ink-100"
               >
                 Replace credentials
@@ -165,7 +165,7 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
                 type="button"
                 disabled={busy}
                 onClick={disconnect}
-                className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-sm text-red-700
+                className="rounded-lg border border-red-200 surface px-3 py-1.5 text-sm text-red-700
                            transition-colors hover:bg-red-50 disabled:opacity-50"
               >
                 Disconnect

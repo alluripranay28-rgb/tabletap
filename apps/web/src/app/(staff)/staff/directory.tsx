@@ -126,7 +126,7 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
           <button
             type="button"
             onClick={() => setHandover(null)}
-            className="mt-2 rounded-md border border-green-300 bg-white px-3 py-1 text-xs
+            className="mt-2 rounded-md border border-green-300 surface px-3 py-1 text-xs
                        transition-colors hover:bg-green-100"
           >
             Done

@@ -19,6 +19,8 @@ export type StaffIdentity = {
   /** The restaurant's own colours, so staff screens match the guest app. */
   brandPrimary: string;
   brandAccent: string;
+  /** The theme the owner chose, so staff see what guests see. */
+  menuThemeKey: string | null;
 };
 
 /**
@@ -50,7 +52,7 @@ export const getStaffIdentity = cache(async (): Promise<StaffIdentity | null> =>
   // one should never again be able to impersonate the first.
   const { data: staff, error } = await supabase
     .from('staff')
-    .select('id, restaurant_id, branch_id, role, full_name, is_on_duty, sound_enabled, sound_language, restaurants(name, brand_primary, brand_accent), branches!staff_branch_id_fkey(name)')
+    .select('id, restaurant_id, branch_id, role, full_name, is_on_duty, sound_enabled, sound_language, restaurants(name, brand_primary, brand_accent, menu_theme_key), branches!staff_branch_id_fkey(name)')
     .eq('auth_user_id', auth.user.id)
     .eq('is_active', true)
     .maybeSingle();
@@ -78,7 +80,12 @@ export const getStaffIdentity = cache(async (): Promise<StaffIdentity | null> =>
   }
 
   const restaurant = staff.restaurants as unknown as
-    | { name: string; brand_primary: string | null; brand_accent: string | null }
+    | {
+        name: string;
+        brand_primary: string | null;
+        brand_accent: string | null;
+        menu_theme_key: string | null;
+      }
     | null;
   const branch = staff.branches as unknown as { name: string } | null;
 
@@ -96,6 +103,7 @@ export const getStaffIdentity = cache(async (): Promise<StaffIdentity | null> =>
     branchName: branch?.name ?? null,
     brandPrimary: restaurant?.brand_primary ?? '#0f172a',
     brandAccent: restaurant?.brand_accent ?? '#f97316',
+    menuThemeKey: restaurant?.menu_theme_key ?? null,
   };
 });
 

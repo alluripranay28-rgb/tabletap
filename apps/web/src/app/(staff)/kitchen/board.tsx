@@ -156,7 +156,7 @@ export function KitchenBoard({
             return (
               <article
                 key={key}
-                className={`animate-rise rounded-xl border bg-white shadow-sm transition-shadow hover:shadow-md ${
+                className={`animate-rise rounded-xl border surface shadow-sm transition-shadow hover:shadow-md ${
                   overdue > 0 ? 'border-rose-300 ring-1 ring-rose-200' : 'border-ink-200'
                 }`}
               >
@@ -231,7 +231,7 @@ function StationTab({
       type="button"
       onClick={onClick}
       className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-        active ? 'bg-ink-900 text-white' : 'bg-white text-ink-600 ring-1 ring-ink-200 hover:bg-ink-100'
+        active ? 'bg-ink-900 text-white' : 'surface text-ink-600 ring-1 ring-ink-200 hover:bg-ink-100'
       }`}
     >
       {children}

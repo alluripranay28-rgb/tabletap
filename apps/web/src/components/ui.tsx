@@ -50,7 +50,7 @@ export function Card({
   className?: string;
 }) {
   return (
-    <section className={`rounded-xl border border-ink-200 bg-white shadow-sm ${className}`}>
+    <section className={`rounded-xl border border-ink-200 surface shadow-sm ${className}`}>
       {(title || action) && (
         <header className="flex items-center justify-between gap-3 border-b border-ink-100 px-4 py-3">
           <h2 className="text-sm font-semibold text-ink-800">{title}</h2>
@@ -64,7 +64,7 @@ export function Card({
 
 export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
   return (
-    <div className="rounded-xl border border-ink-200 bg-white px-4 py-3 shadow-sm">
+    <div className="rounded-xl border border-ink-200 surface px-4 py-3 shadow-sm">
       <div className="text-xs font-medium uppercase tracking-wide text-ink-500">{label}</div>
       <div className="mt-1 text-2xl font-semibold text-ink-900">{value}</div>
       {hint && <div className="mt-0.5 text-xs text-ink-500">{hint}</div>}
@@ -105,7 +105,7 @@ export function NotBuiltYet({
           {calls.map((c, i) => (
             <span key={c}>
               {i > 0 && ', '}
-              <code className="rounded bg-white px-1 py-0.5 font-mono text-ink-700 ring-1 ring-ink-200">{c}</code>
+              <code className="rounded surface px-1 py-0.5 font-mono text-ink-700 ring-1 ring-ink-200">{c}</code>
             </span>
           ))}
           .
