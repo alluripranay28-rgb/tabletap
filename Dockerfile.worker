@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1
+
+# =====================================================================
+# TableTap — the job runner.
+#
+# A separate image from the web app on purpose. It scales differently (one
+# of it, ever, rather than one per thousand guests), it holds the service
+# role key which the web app's browser bundle must never see, and it should
+# be restartable without touching anyone's open order screen.
+# =====================================================================
+
+FROM node:24-alpine AS deps
+WORKDIR /repo
+COPY package.json package-lock.json ./
+COPY apps/web/package.json apps/web/
+COPY apps/worker/package.json apps/worker/
+COPY packages/shared/package.json packages/shared/
+RUN npm ci --omit=dev --workspace @tabletap/worker --include-workspace-root
+
+
+FROM node:24-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+
+RUN addgroup -g 1001 -S nodejs && adduser -S -u 1001 -G nodejs tabletap
+
+COPY --from=deps --chown=tabletap:nodejs /repo/node_modules ./node_modules
+COPY --chown=tabletap:nodejs apps/worker ./apps/worker
+COPY --chown=tabletap:nodejs packages/shared ./packages/shared
+
+USER tabletap
+
+# The worker is a loop with no port to probe, so its health is whether it is
+# still running. `job_runs` is where a human sees whether it is doing
+# anything — the admin console reads it.
+CMD ["node", "--experimental-strip-types", "apps/worker/src/index.ts"]

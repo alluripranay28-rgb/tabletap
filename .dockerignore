@@ -1,0 +1,15 @@
+node_modules
+**/node_modules
+.next
+**/.next
+.git
+.github
+*.md
+docs
+supabase/seed.sql
+.env
+.env.*
+**/.env
+**/.env.*
+*.tsbuildinfo
+.DS_Store

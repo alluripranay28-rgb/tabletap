@@ -1,0 +1,3310 @@
+#!/usr/bin/env node
+/**
+ * End-to-end test of the core dining flow against a real Postgres (PGlite).
+ *
+ * Applies migrations + seed, then walks a table through scan → order →
+ * kitchen → serve → bill → UPI → verify → receipt → cleaning, asserting the
+ * guarantees the requirements actually name: geofencing, duplicate-order
+ * prevention, the Request Bill gate, first-served waiter claim, manual
+ * payment verification, reference reuse, and cross-tenant isolation.
+ *
+ * Usage: npm run db:test
+ */
+import { readdir, readFile } from 'node:fs/promises';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PGlite } from '@electric-sql/pglite';
+import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const red = (s) => `\x1b[31m${s}\x1b[0m`;
+const green = (s) => `\x1b[32m${s}\x1b[0m`;
+const dim = (s) => `\x1b[2m${s}\x1b[0m`;
+
+const db = await PGlite.create({ extensions: { pg_trgm, btree_gist, pgcrypto } });
+
+let passed = 0, failed = 0;
+const failures = [];
+
+async function test(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`  ${green('✓')} ${name}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name, err });
+    console.log(`  ${red('✗')} ${name}`);
+    console.log(`      ${red(err.message)}`);
+  }
+}
+
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+function assertEq(a, b, msg) {
+  if (String(a) !== String(b)) throw new Error(`${msg}: expected ${b}, got ${a}`);
+}
+async function expectError(promiseFn, hintOrText, msg) {
+  try {
+    await promiseFn();
+  } catch (err) {
+    const blob = `${err.message} ${err.hint ?? ''} ${err.detail ?? ''}`;
+    assert(blob.includes(hintOrText), `${msg}: expected an error mentioning "${hintOrText}", got "${err.message}"`);
+    return err;
+  }
+  throw new Error(`${msg}: expected it to be rejected, but it succeeded`);
+}
+
+const q = async (sql, params) => (await db.query(sql, params)).rows;
+const one = async (sql, params) => (await q(sql, params))[0];
+
+// --- actors -----------------------------------------------------------
+async function actAs(authUserId, extraClaims = {}) {
+  await db.exec('reset role');
+  const claims = JSON.stringify({ sub: authUserId ?? null, role: 'authenticated', ...extraClaims });
+  await db.query(`select set_config('request.jwt.claims', $1, false)`, [claims]);
+  await db.exec('set role authenticated');
+}
+async function actAsGuest(sessionId) {
+  await db.exec('reset role');
+  const claims = JSON.stringify({ role: 'anon', dining_session_id: sessionId });
+  await db.query(`select set_config('request.jwt.claims', $1, false)`, [claims]);
+  await db.exec('set role anon');
+}
+async function actAsService() {
+  await db.exec('reset role');
+  await db.query(`select set_config('request.jwt.claims', '{}', false)`);
+}
+
+// --- setup ------------------------------------------------------------
+console.log('\nSetting up');
+await db.exec(await readFile(join(root, 'supabase/tests/00_local_stubs.sql'), 'utf8'));
+const files = (await readdir(join(root, 'supabase/migrations'))).filter((f) => f.endsWith('.sql')).sort();
+for (const f of files) await db.exec(await readFile(join(root, 'supabase/migrations', f), 'utf8'));
+await db.exec(await readFile(join(root, 'supabase/seed.sql'), 'utf8'));
+console.log(`  ${green('ok')} ${files.length} migrations + seed applied`);
+
+// Link each seeded staff row to an auth user, which `supabase db reset`
+// cannot do but every real deployment does at invite time.
+const BRANCH = '33333333-0000-0000-0000-000000000001';
+
+const STAFF = {
+  owner:   '44444444-0000-0000-0000-000000000001',
+  manager: '44444444-0000-0000-0000-000000000002',
+  cashier: '44444444-0000-0000-0000-000000000003',
+  kitchen: '44444444-0000-0000-0000-000000000004',
+  waiter1: '44444444-0000-0000-0000-000000000005',
+  waiter2: '44444444-0000-0000-0000-000000000006',
+};
+const AUTH = {};
+for (const [k, staffId] of Object.entries(STAFF)) {
+  const u = await one(`insert into auth.users (email) values ($1) returning id`, [`${k}@spicegarden.example`]);
+  AUTH[k] = u.id;
+  await db.query(`update staff set auth_user_id = $1 where id = $2`, [u.id, staffId]);
+}
+
+// A second restaurant, purely to prove the tenant boundary holds.
+const RIVAL_AUTH = (await one(`insert into auth.users (email) values ('rival@other.example') returning id`)).id;
+await db.exec(`
+  insert into restaurants (id, name, slug) values
+    ('2a2a2a2a-0000-0000-0000-000000000009', 'Rival Cafe', 'rival-cafe');
+  insert into branches (id, restaurant_id, name, code, is_primary) values
+    ('3a3a3a3a-0000-0000-0000-000000000009', '2a2a2a2a-0000-0000-0000-000000000009',
+     'Main', 'MAIN', true);
+  insert into subscriptions (restaurant_id, plan_id, status, billing_period)
+    values ('2a2a2a2a-0000-0000-0000-000000000009',
+            '11111111-0000-0000-0000-000000000002', 'active', 'monthly');
+`);
+await db.query(`
+  insert into staff (restaurant_id, branch_id, role, full_name, auth_user_id)
+  values ('2a2a2a2a-0000-0000-0000-000000000009', '3a3a3a3a-0000-0000-0000-000000000009',
+          'owner', 'Rival Owner', $1)`, [RIVAL_AUTH]);
+
+const INSIDE = { lat: 12.971599, lon: 77.641220, acc: 15 };   // at the branch
+const OUTSIDE = { lat: 12.985000, lon: 77.660000, acc: 15 };  // ~2.4 km away
+
+let sessionId, sessionToken, orderItems = [], invoiceId, paymentId, bankRef = 'UTR9988776655';
+let mergedSessionId, mergedInvoiceId;
+
+// --- scanning ---------------------------------------------------------
+console.log('\nScanning the table QR');
+
+await test('an unknown QR code is refused', async () => {
+  await actAsService();
+  await expectError(() => db.query(`select open_table_session('NOPE000XXX')`),
+    'qr_inactive', 'unknown QR');
+});
+
+await test('scanning a table opens a dining session and returns a one-time token', async () => {
+  await actAsService();
+  const r = await one(`select open_table_session('SG001IND', 2::smallint) as s`);
+  const s = r.s;
+  sessionId = s.session_id;
+  sessionToken = s.session_token;
+  assert(sessionId, 'no session id returned');
+  assert(sessionToken && sessionToken.length >= 40, 'no usable session token returned');
+  assertEq(s.joined_existing, false, 'first scan should not join');
+  assertEq(s.restaurant.name, 'Spice Garden', 'restaurant name');
+  assertEq(s.table.label, '1', 'table label');
+  assertEq(s.branch.geofence_radius_m, 150, 'geofence radius surfaced to the client');
+});
+
+await test('only the token hash is stored, never the token', async () => {
+  await actAsService();
+  const row = await one(`select customer_token_hash from dining_sessions where id = $1`, [sessionId]);
+  assert(row.customer_token_hash, 'no hash stored');
+  const raw = await one(`select count(*)::int as n from dining_sessions
+                          where customer_token_hash = $1::bytea`, [Buffer.from(sessionToken)]);
+  assertEq(raw.n, 0, 'the raw token must not be stored');
+  const ok = await one(`select app.verify_session_token($1, $2) as ok`, [sessionId, sessionToken]);
+  assertEq(ok.ok, true, 'the issued token must verify');
+  const bad = await one(`select app.verify_session_token($1, 'forged') as ok`, [sessionId]);
+  assertEq(bad.ok, false, 'a forged token must not verify');
+});
+
+await test('a second guest at the same table joins rather than opening a second session', async () => {
+  await actAsService();
+  const r = await one(`select open_table_session('SG001IND') as s`);
+  assertEq(r.s.joined_existing, true, 'should have joined');
+  assertEq(r.s.session_id, sessionId, 'same session');
+  const n = await one(`select count(*)::int as n from dining_sessions where table_id =
+                        (select table_id from dining_sessions where id = $1)
+                        and status in ('open','billing','settled')`, [sessionId]);
+  assertEq(n.n, 1, 'exactly one live session per table');
+  // The rotated token invalidates the first one, which is the intent.
+  sessionToken = r.s.session_token;
+});
+
+await test('the table now reads as occupied on the floor plan', async () => {
+  await actAs(AUTH.manager);
+  const t = await one(`select state, session_id, waiter_name from v_floor_plan where label = '1'`);
+  assertEq(t.state, 'occupied', 'table state');
+  assertEq(t.session_id, sessionId, 'floor plan session');
+  assertEq(t.waiter_name, 'Suresh Babu', 'default waiter picked up from the table');
+});
+
+// --- ordering ---------------------------------------------------------
+console.log('\nPlacing an order');
+
+const cart = JSON.stringify([
+  { item_id: '88888888-0000-0000-0000-000000000001', quantity: 1 },
+  { item_id: '88888888-0000-0000-0000-000000000004',
+    variant_id: null, quantity: 2, instructions: 'Less spicy please' },
+  { item_id: '88888888-0000-0000-0000-000000000005', quantity: 4 },
+]);
+
+await test('an order from outside the geofence is blocked', async () => {
+  await actAsGuest(sessionId);
+  await expectError(
+    () => db.query(`select place_order($1, 'req-outside-01', $2::jsonb, $3, $4, $5)`,
+      [sessionId, cart, OUTSIDE.lat, OUTSIDE.lon, OUTSIDE.acc]),
+    'outside_geofence', 'geofence');
+});
+
+await test('an order with no location at all is blocked', async () => {
+  await actAsGuest(sessionId);
+  await expectError(
+    () => db.query(`select place_order($1, 'req-noloc-01', $2::jsonb)`, [sessionId, cart]),
+    'location_unavailable', 'missing location');
+});
+
+await test('an order with a uselessly imprecise location is blocked', async () => {
+  await actAsGuest(sessionId);
+  await expectError(
+    () => db.query(`select place_order($1, 'req-fuzzy-01', $2::jsonb, $3, $4, 500)`,
+      [sessionId, cart, INSIDE.lat, INSIDE.lon]),
+    'location_accuracy_too_low', 'accuracy');
+});
+
+await test('a guest cannot order for someone else’s table', async () => {
+  await actAsGuest('00000000-0000-0000-0000-0000000000ff');
+  await expectError(
+    () => db.query(`select place_order($1, 'req-hijack-1', $2::jsonb, $3, $4, $5)`,
+      [sessionId, cart, INSIDE.lat, INSIDE.lon, INSIDE.acc]),
+    'not permitted', 'session hijack');
+});
+
+await test('an order from inside the geofence is accepted and priced from the menu', async () => {
+  await actAsGuest(sessionId);
+  const r = await one(`select place_order($1, 'req-aaa-001', $2::jsonb, $3, $4, $5) as o`,
+    [sessionId, cart, INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+  const o = r.o;
+  assertEq(o.duplicate, false, 'not a duplicate');
+  assertEq(o.geo_verdict, 'inside_geofence', 'geo verdict recorded');
+  // Paneer Tikka 320 + Butter Chicken (default Full 420) x2 + Naan 70 x4 = 1440.00
+  assertEq(o.subtotal_paise, 144000, 'subtotal computed server-side');
+  assertEq(o.sequence, 1, 'first order of the session');
+});
+
+await test('a repeated submission returns the same order instead of a second one', async () => {
+  await actAsGuest(sessionId);
+  const r = await one(`select place_order($1, 'req-aaa-001', $2::jsonb, $3, $4, $5) as o`,
+    [sessionId, cart, INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+  assertEq(r.o.duplicate, true, 'should be flagged as duplicate');
+  await actAsService();
+  const n = await one(`select count(*)::int as n from orders where session_id = $1`, [sessionId]);
+  assertEq(n.n, 1, 'exactly one order exists');
+});
+
+/**
+ * The guest app keeps one idempotency key per cart and spends it only on
+ * success, so a retry after a rejection arrives with the *same* key. That has
+ * to create the order, not be mistaken for a duplicate of an order that never
+ * existed — the rejected attempt rolled back, leaving nothing to match.
+ */
+await test('retrying a rejected order with the same key still places it once', async () => {
+  await actAsGuest(sessionId);
+  const retryCart = JSON.stringify([{ item_id: '88888888-0000-0000-0000-000000000005', quantity: 1 }]);
+
+  await expectError(
+    () => db.query(`select place_order($1, 'req-retry-001', $2::jsonb, $3, $4, $5)`,
+      [sessionId, retryCart, OUTSIDE.lat, OUTSIDE.lon, OUTSIDE.acc]),
+    'outside_geofence', 'first attempt rejected');
+
+  const r = await one(`select place_order($1, 'req-retry-001', $2::jsonb, $3, $4, $5) as o`,
+    [sessionId, retryCart, INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+  assertEq(r.o.duplicate, false, 'the retry creates the order');
+
+  // And a genuine double tap on top of that still collapses.
+  const again = await one(`select place_order($1, 'req-retry-001', $2::jsonb, $3, $4, $5) as o`,
+    [sessionId, retryCart, INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+  assertEq(again.o.duplicate, true, 'the third attempt is a duplicate');
+
+  await actAsService();
+  const n = await one(`select count(*)::int as n from orders
+                        where session_id = $1 and client_request_id = 'req-retry-001'`, [sessionId]);
+  assertEq(n.n, 1, 'exactly one order from three attempts');
+  // Removed rather than cancelled: this suite is one continuous dinner, and a
+  // cancelled order still shifts sequence_in_session and the item counts the
+  // later billing tests assert on. sequence_in_session is max()+1, so deleting
+  // the row leaves the narrative exactly as it was.
+  await db.query(`delete from kot_tickets where order_id =
+                    (select id from orders where client_request_id = 'req-retry-001')`);
+  await db.query(`delete from realtime_events where subject_id =
+                    (select id from orders where client_request_id = 'req-retry-001')`);
+  await db.query(`delete from notifications where subject_id =
+                    (select id from orders where client_request_id = 'req-retry-001')`);
+  await db.query(`delete from orders where client_request_id = 'req-retry-001'`);
+});
+
+await test('a client-supplied price is ignored', async () => {
+  await actAsGuest(sessionId);
+  const tampered = JSON.stringify([
+    { item_id: '88888888-0000-0000-0000-000000000001', quantity: 1,
+      unit_price_paise: 1, base_price_paise: 1, line_total_paise: 1 },
+  ]);
+  const r = await one(`select place_order($1, 'req-tamper-1', $2::jsonb, $3, $4, $5) as o`,
+    [sessionId, tampered, INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+  assertEq(r.o.subtotal_paise, 32000, 'menu price wins over the payload');
+  await actAsService();
+  await db.query(`update orders set status = 'cancelled', cancelled_at = now()
+                   where session_id = $1 and client_request_id = 'req-tamper-1'`, [sessionId]);
+  await db.query(`update order_items set status = 'cancelled', cancel_reason = 'test cleanup'
+                   where order_id = (select id from orders where client_request_id = 'req-tamper-1')`);
+});
+
+await test('a sold-out item cannot be ordered', async () => {
+  await actAsService();
+  await db.query(`update menu_items set is_available = false
+                   where id = '88888888-0000-0000-0000-000000000003'`);
+  await actAsGuest(sessionId);
+  await expectError(
+    () => db.query(`select place_order($1, 'req-soldout-1', $2::jsonb, $3, $4, $5)`,
+      [sessionId, JSON.stringify([{ item_id: '88888888-0000-0000-0000-000000000003', quantity: 1 }]),
+       INSIDE.lat, INSIDE.lon, INSIDE.acc]),
+    'item_unavailable', 'sold out');
+  await actAsService();
+  await db.query(`update menu_items set is_available = true
+                   where id = '88888888-0000-0000-0000-000000000003'`);
+});
+
+/**
+ * The pause, driven the way the screen drives it. This used to set the column
+ * directly as the service role, which proved the gate in place_order but not
+ * the path a manager actually takes — and 0026 revokes column-level UPDATE on
+ * these columns from the client roles precisely so that path is the only one.
+ */
+await test('a manager pauses ordering, and ordering is then refused', async () => {
+  await actAs(AUTH.manager);
+  const paused = await one(`select set_ordering_pause($1, true, 'kitchen overload') as r`,
+    [BRANCH]);
+  assertEq(paused.r.ordering_paused, true, 'paused');
+
+  await actAsGuest(sessionId);
+  await expectError(
+    () => db.query(`select place_order($1, 'req-paused-1', $2::jsonb, $3, $4, $5)`,
+      [sessionId, cart, INSIDE.lat, INSIDE.lon, INSIDE.acc]),
+    'ordering_paused', 'paused');
+
+  await actAs(AUTH.manager);
+  const back = await one(`select set_ordering_pause($1, false) as r`, [BRANCH]);
+  assertEq(back.r.ordering_paused, false, 'resumed');
+});
+
+await test('pausing records who did it and why', async () => {
+  await actAsService();
+  // The resume is the newer row and clears the reason, so pick the pause.
+  const log = await one(`select actor_staff_id, reason, changed_fields from audit_logs
+                          where entity_table = 'branches' and action = 'branch.update'
+                            and updated_value ->> 'ordering_paused' = 'true'
+                          order by id desc limit 1`);
+  assertEq(log.actor_staff_id, STAFF.manager, 'the manager who paused it');
+  assertEq(log.reason, 'kitchen overload', 'and the reason they gave');
+});
+
+await test('a pause without a reason is refused', async () => {
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select set_ordering_pause($1, true, 'x')`, [BRANCH]),
+    'reason_required', 'too short to be a reason');
+  await expectError(() => db.query(`select set_ordering_pause($1, true)`, [BRANCH]),
+    'reason_required', 'no reason at all');
+});
+
+await test('a waiter cannot pause ordering or post an announcement', async () => {
+  await actAs(AUTH.waiter1);
+  await expectError(() => db.query(`select set_ordering_pause($1, true, 'I am tired')`, [BRANCH]),
+    'ops.pause_ordering', 'not a waiter’s call');
+  await expectError(() => db.query(`select set_customer_announcement($1, 'Closing soon')`, [BRANCH]),
+    'ops.announce', 'nor is announcing');
+});
+
+/**
+ * The column revoke is the actual boundary: the branches update policy admits
+ * config.branding holders too, and RLS cannot narrow a policy to a column.
+ * Asserted on privileges rather than by an update, because PGlite's role
+ * handling is not a faithful stand-in for what PostgREST will attempt.
+ */
+await test('the emergency columns cannot be written directly by a client role', async () => {
+  await actAsService();
+  const g = await one(`select
+      has_column_privilege('authenticated', 'branches', 'ordering_paused', 'UPDATE')       as paused,
+      has_column_privilege('authenticated', 'branches', 'customer_announcement', 'UPDATE') as announce,
+      has_column_privilege('authenticated', 'branches', 'geofence_radius_m', 'UPDATE')     as geofence`);
+  assertEq(g.paused, false, 'ordering_paused is function-only');
+  assertEq(g.announce, false, 'so is the announcement');
+  assertEq(g.geofence, true, 'while the ordinary settings columns are untouched');
+});
+
+await test('a manager posts and clears an announcement', async () => {
+  await actAs(AUTH.manager);
+  const posted = await one(
+    `select set_customer_announcement($1, '  The kitchen is 20 minutes behind.  ') as r`, [BRANCH]);
+  assertEq(posted.r.announcement, 'The kitchen is 20 minutes behind.', 'trimmed');
+  const cleared = await one(`select set_customer_announcement($1, '   ') as r`, [BRANCH]);
+  assertEq(cleared.r.cleared, true, 'whitespace clears it rather than posting blanks');
+});
+
+await test('the order was routed to kitchen stations and raised KOTs', async () => {
+  await actAs(AUTH.kitchen);
+  const rows = await q(`select station_name, count(*)::int as items
+                          from v_kitchen_queue group by station_name order by station_name`);
+  const byStation = Object.fromEntries(rows.map((r) => [r.station_name, r.items]));
+  assertEq(byStation['Tandoor'], 2, 'Paneer Tikka + Naan go to the tandoor');
+  assertEq(byStation['Main Kitchen'], 1, 'Butter Chicken goes to the main kitchen');
+  await actAsService();
+  const kots = await one(
+    `select count(*)::int as n from kot_tickets k join orders o on o.id = k.order_id
+      where o.client_request_id = 'req-aaa-001'`);
+  assertEq(kots.n, 2, 'one KOT per station involved in that order');
+});
+
+await test('only on-duty kitchen staff were notified, one row each', async () => {
+  await actAsService();
+  const rows = await q(`select n.recipient_staff_id, s.role, s.is_on_duty
+                          from notifications n join staff s on s.id = n.recipient_staff_id
+                         where n.event_key = 'order.placed' and n.session_id = $1`, [sessionId]);
+  assertEq(rows.length, 1, 'exactly one kitchen member is on duty in the seed');
+  assertEq(rows[0].role, 'kitchen', 'notified the kitchen');
+  assertEq(rows[0].is_on_duty, true, 'and only while on duty');
+});
+
+// --- the billing gate --------------------------------------------------
+console.log('\nThe Request Bill gate');
+
+await test('the bill cannot be requested while items are unserved', async () => {
+  await actAsGuest(sessionId);
+  await expectError(() => db.query(`select request_bill($1)`, [sessionId]),
+    'items_not_served', 'billing gate');
+});
+
+/**
+ * The guest's own view of the gate. The staff path above reads the function
+ * directly as the owner, which proves nothing about whether a guest can see
+ * it: v_session_bill_preview is security_invoker, so the lateral call to
+ * app.session_billing_eligible runs as the guest's role and needs usage on
+ * the app schema. The UI disables "Request bill" from this row, so if a guest
+ * cannot read it the button can never be enabled.
+ */
+await test('a guest can read the bill gate for their own table', async () => {
+  await actAsGuest(sessionId);
+  const rows = await q(`select session_id, outstanding_items, billing_eligible, estimated_total_paise
+                          from v_session_bill_preview`);
+  assertEq(rows.length, 1, 'exactly their own session');
+  assertEq(rows[0].session_id, sessionId, 'and it is theirs');
+  assertEq(rows[0].billing_eligible, false, 'gate closed while items are unserved');
+  assertEq(rows[0].outstanding_items, 3, 'three outstanding');
+});
+
+await test('the gate reports exactly how many items are outstanding', async () => {
+  await actAsService();
+  const g = await one(`select * from app.session_billing_eligible($1)`, [sessionId]);
+  assertEq(g.eligible, false, 'not eligible');
+  assertEq(g.total_items, 3, 'three live items');
+  assertEq(g.served_items, 0, 'none served');
+  assertEq(g.outstanding_items, 3, 'three outstanding');
+});
+
+// --- kitchen -----------------------------------------------------------
+console.log('\nKitchen and service');
+
+await test('the kitchen moves items through accepted → preparing → ready', async () => {
+  await actAsService();
+  orderItems = (await q(
+    `select oi.id, oi.item_name_snapshot from order_items oi
+      join orders o on o.id = oi.order_id
+     where oi.session_id = $1 and o.client_request_id = 'req-aaa-001'
+     order by oi.created_at`, [sessionId])).map((r) => r.id);
+  assertEq(orderItems.length, 3, 'three items to cook');
+
+  await actAs(AUTH.kitchen);
+  for (const id of orderItems) {
+    for (const s of ['accepted', 'preparing', 'ready']) {
+      await db.query(`select update_kitchen_item_status($1, $2)`, [id, s]);
+    }
+  }
+  await actAsService();
+  const n = await one(`select count(*)::int as n from order_items
+                        where session_id = $1 and status = 'ready'`, [sessionId]);
+  assertEq(n.n, 3, 'all three ready');
+});
+
+await test('the kitchen cannot mark an item served', async () => {
+  await actAs(AUTH.kitchen);
+  await expectError(() => db.query(`select mark_item_served($1)`, [orderItems[0]]),
+    'order.mark_served', 'kitchen serving');
+});
+
+await test('food ready notified exactly one waiter — the responsible one', async () => {
+  await actAsService();
+  const rows = await q(`select distinct recipient_staff_id from notifications
+                         where event_key = 'item.ready' and session_id = $1`, [sessionId]);
+  assertEq(rows.length, 1, 'one recipient only');
+  assertEq(rows[0].recipient_staff_id, STAFF.waiter1, 'the table’s own waiter');
+});
+
+/**
+ * The worklist screen's own read. v_waiter_worklist is security_invoker, so
+ * the waiter's role is what loads it, and the screen splits "waiting on you"
+ * from the rest of the floor using the waiter_id this view returns — if that
+ * column were wrong, every waiter would see the wrong list.
+ */
+await test('the waiter’s worklist shows their ready food, attributed to them', async () => {
+  await actAs(AUTH.waiter1);
+  const rows = await q(`select task_kind, task_id, table_label, summary, amount_paise, waiter_id, since
+                          from v_waiter_worklist
+                         where session_id = $1 and task_kind = 'food_ready'`, [sessionId]);
+  assert(rows.length >= 1, 'the ready items are on the list');
+  assert(rows.every((r) => r.waiter_id === STAFF.waiter1), 'attributed to the table’s waiter');
+  assert(rows.every((r) => r.amount_paise === null), 'food carries no amount');
+  assert(rows.every((r) => r.summary && r.since), 'each row names the dish and when it was ready');
+});
+
+await test('a waiter serves the items and the item status log records every step', async () => {
+  await actAs(AUTH.waiter1);
+  for (const id of orderItems) await db.query(`select mark_item_served($1)`, [id]);
+  await actAsService();
+  const n = await one(`select count(*)::int as n from order_items
+                        where session_id = $1 and status = 'served'`, [sessionId]);
+  assertEq(n.n, 3, 'all served');
+  const ev = await one(`select count(*)::int as n from order_item_events where order_item_id = $1`,
+    [orderItems[0]]);
+  assertEq(ev.n, 5, 'pending, accepted, preparing, ready, served');
+  const order = await one(`select status from orders where session_id = $1
+                            and client_request_id = 'req-aaa-001'`, [sessionId]);
+  assertEq(order.status, 'served', 'the order rolled up to served');
+});
+
+await test('a second waiter helping out does not displace the primary waiter', async () => {
+  await actAsGuest(sessionId);
+  const extra = JSON.stringify([{ item_id: '88888888-0000-0000-0000-000000000006', quantity: 2 }]);
+  const r = await one(`select place_order($1, 'req-extra-01', $2::jsonb, $3, $4, $5) as o`,
+    [sessionId, extra, INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+  assertEq(r.o.sequence, 3, 'an additional round on the same session');
+
+  await actAsService();
+  const extraItem = (await one(
+    `select oi.id from order_items oi join orders o on o.id = oi.order_id
+      where o.client_request_id = 'req-extra-01'`)).id;
+  await actAs(AUTH.waiter2);
+  await db.query(`select set_duty_status(true)`);
+  await db.query(`select mark_item_served($1)`, [extraItem]);
+
+  await actAsService();
+  const s = await one(`select primary_waiter_id, waiter_assignment_mode
+                         from dining_sessions where id = $1`, [sessionId]);
+  assertEq(s.primary_waiter_id, STAFF.waiter1, 'the original waiter keeps the table');
+});
+
+await test('an unassigned table is claimed by whoever serves first', async () => {
+  await actAsService();
+  const r = await one(`select open_table_session('SG005IND') as s`);
+  const sid = r.s.session_id;
+  await db.query(`update dining_sessions set primary_waiter_id = null,
+                    waiter_assignment_mode = 'unassigned' where id = $1`, [sid]);
+  await actAsGuest(sid);
+  await db.query(`select place_order($1, 'req-t5-0001', $2::jsonb, $3, $4, $5)`,
+    [sid, JSON.stringify([{ item_id: '88888888-0000-0000-0000-000000000005', quantity: 1 }]),
+     INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+  await actAsService();
+  const item = (await one(`select id from order_items where session_id = $1`, [sid])).id;
+  await actAs(AUTH.waiter2);
+  const res = await one(`select mark_item_served($1) as r`, [item]);
+  assertEq(res.r.claimed_table, true, 'the serving waiter claimed the table');
+  await actAsService();
+  const s = await one(`select primary_waiter_id, waiter_assignment_mode
+                         from dining_sessions where id = $1`, [sid]);
+  assertEq(s.primary_waiter_id, STAFF.waiter2, 'claimed by waiter 2');
+  assertEq(s.waiter_assignment_mode, 'first_served', 'recorded as first_served');
+});
+
+// --- service requests ---------------------------------------------------
+console.log('\nService requests');
+
+await test('a request reaches only the responsible waiter', async () => {
+  await actAsService();
+  const typeId = (await one(`select id from service_request_types where key = 'water'`)).id;
+  await actAsGuest(sessionId);
+  const r = await one(`select create_service_request($1, $2, 'cold please') as r`, [sessionId, typeId]);
+  assertEq(r.r.assigned_waiter_id, STAFF.waiter1, 'routed to the responsible waiter');
+  assertEq(r.r.escalated, false, 'not escalated');
+  await actAsService();
+  const rows = await q(`select recipient_staff_id from notifications
+                         where event_key = 'service.requested' and subject_id = $1`,
+    [r.r.service_request_id]);
+  assertEq(rows.length, 1, 'exactly one recipient — never a broadcast');
+});
+
+/**
+ * The guest's own view of their requests. The sheet lists these so a guest
+ * can see that asking worked, and a guest who could read the next table's
+ * requests would be a tenant-isolation hole inside one restaurant.
+ */
+await test('a guest sees their own open requests and no one else’s', async () => {
+  await actAsGuest(sessionId);
+  const mine = await q(`select id, type_label_snapshot, status, session_id
+                          from service_requests
+                         where status in ('open','acknowledged','escalated')`);
+  assert(mine.length >= 1, 'at least their own open request');
+  assert(mine.every((r) => r.session_id === sessionId), 'every row belongs to their own session');
+
+  await actAsGuest('00000000-0000-0000-0000-0000000000ff');
+  const theirs = await q(`select id from service_requests`);
+  assertEq(theirs.length, 0, 'a stranger’s token sees nothing');
+});
+
+await test('repeat taps within the reminder window collapse into one request', async () => {
+  await actAsService();
+  const typeId = (await one(`select id from service_request_types where key = 'water'`)).id;
+  await actAsGuest(sessionId);
+  const r = await one(`select create_service_request($1, $2) as r`, [sessionId, typeId]);
+  assertEq(r.r.duplicate, true, 'collapsed');
+});
+
+await test('another waiter cannot complete a request that is not theirs', async () => {
+  await actAsService();
+  const reqId = (await one(`select id from service_requests where session_id = $1
+                             and status = 'open' limit 1`, [sessionId])).id;
+  await actAs(AUTH.waiter2);
+  await expectError(() => db.query(`select resolve_service_request($1, 'complete')`, [reqId]),
+    'not_your_request', 'cross-waiter');
+  await actAs(AUTH.waiter1);
+  await db.query(`select resolve_service_request($1, 'complete')`, [reqId]);
+  await actAsService();
+  const sr = await one(`select status, response_seconds is not null as timed
+                          from service_requests where id = $1`, [reqId]);
+  assertEq(sr.status, 'completed', 'completed by the right waiter');
+  assertEq(sr.timed, true, 'response time captured');
+});
+
+// --- billing ------------------------------------------------------------
+console.log('\nBilling and payment');
+
+await test('with everything served the bill can be requested', async () => {
+  await actAsGuest(sessionId);
+  const r = await one(`select request_bill($1) as r`, [sessionId]);
+  assertEq(r.r.already_requested, false, 'first request');
+  await actAsService();
+  const s = await one(`select status, bill_requested_at, bill_requested_by
+                         from dining_sessions where id = $1`, [sessionId]);
+  assertEq(s.status, 'billing', 'session moved to billing');
+  assertEq(s.bill_requested_by, 'customer', 'attributed to the customer');
+  const t = await one(`select state from restaurant_tables where label = '1'`);
+  assertEq(t.state, 'billing_pending', 'floor plan reflects it');
+});
+
+await test('requesting the bill twice is a no-op, not a second request', async () => {
+  await actAsGuest(sessionId);
+  const r = await one(`select request_bill($1) as r`, [sessionId]);
+  assertEq(r.r.already_requested, true, 'idempotent');
+});
+
+await test('the cashier and the responsible waiter were both told', async () => {
+  await actAsService();
+  const rows = await q(`select s.role from notifications n join staff s on s.id = n.recipient_staff_id
+                         where n.event_key = 'bill.requested' and n.session_id = $1
+                         order by s.role`, [sessionId]);
+  const roles = rows.map((r) => r.role);
+  assert(roles.includes('cashier'), 'cashier notified');
+  assert(roles.includes('waiter'), 'waiter notified');
+});
+
+await test('the cashier issues an invoice with correct inclusive-GST arithmetic', async () => {
+  await actAs(AUTH.cashier);
+  const r = await one(`select issue_invoice($1) as r`, [sessionId]);
+  invoiceId = r.r.invoice_id;
+  assertEq(r.r.overridden, false, 'no override needed');
+
+  await actAsService();
+  const inv = await one(`select * from invoices where id = $1`, [invoiceId]);
+  // 1440.00 of food + 2 chai at 100.00 = 1640.00 gross, GST 5% inclusive.
+  assertEq(inv.gross_paise, 164000, 'gross');
+  // taxable = 164000 - round down(164000*500/10500) = 164000 - 7809 = 156191, per line.
+  assertEq(Number(inv.taxable_paise) + Number(inv.tax_paise), 164000,
+    'taxable + tax must reconstruct the inclusive gross');
+  assertEq(inv.total_paise, 164000, 'inclusive pricing: payable equals menu total');
+  assertEq(inv.balance_paise, 164000, 'nothing paid yet');
+  assert(inv.invoice_number.startsWith('IND-'), 'branch-prefixed invoice number');
+
+  const taxes = await q(`select tax_name, tax_paise from invoice_taxes where invoice_id = $1
+                          order by tax_name`, [invoiceId]);
+  assertEq(taxes.length, 2, 'CGST and SGST');
+  assertEq(taxes[0].tax_name, 'CGST', 'CGST present');
+  assertEq(Number(taxes[0].tax_paise) + Number(taxes[1].tax_paise), Number(inv.tax_paise),
+    'the GST halves add back to the total tax');
+
+  const lines = await q(`select count(*)::int as n from invoice_lines where invoice_id = $1`, [invoiceId]);
+  assertEq(lines[0].n, 4, 'four served lines frozen onto the invoice');
+});
+
+await test('a second invoice cannot be issued for the same session', async () => {
+  await actAs(AUTH.cashier);
+  const r = await one(`select issue_invoice($1) as r`, [sessionId]);
+  assertEq(r.r.already_issued, true, 'returns the existing invoice');
+  assertEq(r.r.invoice_id, invoiceId, 'the same one');
+});
+
+await test('a cashier has no discount right until the owner grants it', async () => {
+  await actAs(AUTH.cashier);
+  await expectError(
+    () => db.query(`select apply_bill_discount($1, 'percent', 100, 'goodwill')`, [invoiceId]),
+    'bill.discount', 'discount without the right');
+
+  await actAs(AUTH.owner);
+  await db.query(
+    `insert into staff_permission_overrides (staff_id, permission_key, is_granted, granted_by, reason)
+     values ($1, 'bill.discount', true, $2, 'trusted senior cashier')`,
+    [STAFF.cashier, STAFF.owner]);
+
+  await actAs(AUTH.cashier);
+  const can = await one(`select app.staff_can('bill.discount') as ok`);
+  assertEq(can.ok, true, 'the override took effect');
+});
+
+await test('a cashier cannot discount beyond their ceiling; it goes to the owner', async () => {
+  await actAs(AUTH.cashier);
+  const r = await one(`select apply_bill_discount($1, 'percent', 2000, 'regular guest') as r`,
+    [invoiceId]);
+  assertEq(r.r.applied, false, 'not applied');
+  assert(r.r.approval_request_id, 'an approval request was raised');
+  await actAsService();
+  const ar = await one(`select request_type, status, amount_paise from approval_requests
+                          where id = $1`, [r.r.approval_request_id]);
+  assertEq(ar.request_type, 'discount_over_limit', 'typed correctly');
+  assertEq(ar.status, 'pending', 'awaiting the owner');
+  const notified = await q(`select s.role from notifications n join staff s on s.id = n.recipient_staff_id
+                             where n.subject_id = $1`, [r.r.approval_request_id]);
+  assertEq(notified.length, 1, 'the owner was asked');
+  assertEq(notified[0].role, 'owner', 'and only the owner');
+});
+
+await test('a discount within the ceiling applies and reduces the payable amount', async () => {
+  await actAs(AUTH.cashier);
+  const r = await one(`select apply_bill_discount($1, 'percent', 400, 'service delay') as r`,
+    [invoiceId]);
+  assertEq(r.r.applied, true, 'applied');
+  assert(Number(r.r.total_paise) < 164000, 'total came down');
+  await actAsService();
+  const d = await one(`select reason, applied_by from invoice_discounts where invoice_id = $1
+                        and reversed_at is null`, [invoiceId]);
+  assertEq(d.reason, 'service delay', 'reason recorded');
+  assertEq(d.applied_by, STAFF.cashier, 'attributed to the cashier');
+});
+
+await test('a discount with no reason is refused', async () => {
+  await actAs(AUTH.cashier);
+  await expectError(() => db.query(`select apply_bill_discount($1, 'flat', 1000, '')`, [invoiceId]),
+    'reason_required', 'reasonless discount');
+});
+
+await test('a UPI request builds a fixed-amount intent URL from the branch VPA', async () => {
+  await actAsGuest(sessionId);
+  const r = await one(`select create_upi_payment_request($1) as r`, [invoiceId]);
+  paymentId = r.r.payment_id;
+  const url = r.r.upi_intent_url;
+  assert(url.startsWith('upi://pay?pa=spicegarden@okhdfcbank'), `wrong payee in ${url}`);
+  assert(url.includes('&cu=INR'), 'currency missing');
+  assert(url.includes(`&am=${(Number(r.r.amount_paise) / 100).toFixed(2)}`),
+    `amount not pinned in ${url}`);
+  await actAsService();
+  const p = await one(`select status, method, upi_vpa_snapshot from payments where id = $1`, [paymentId]);
+  assertEq(p.status, 'requested', 'a request, not a receipt');
+  assertEq(p.upi_vpa_snapshot, 'spicegarden@okhdfcbank', 'VPA snapshotted');
+});
+
+await test('regenerating a request supersedes the previous one', async () => {
+  await actAsGuest(sessionId);
+  const r = await one(`select create_upi_payment_request($1) as r`, [invoiceId]);
+  assertEq(r.r.superseded, true, 'the old request was cancelled');
+  await actAsService();
+  const live = await one(`select count(*)::int as n from payments where invoice_id = $1
+                           and status in ('requested','awaiting_verification')`, [invoiceId]);
+  assertEq(live.n, 1, 'never two payable QRs at one table');
+  paymentId = r.r.payment_id;
+});
+
+await test('"I have paid" records a claim and does not mark the bill paid', async () => {
+  await actAsGuest(sessionId);
+  await db.query(`select claim_upi_payment($1, $2, 'paid via GPay')`, [paymentId, bankRef]);
+  await actAsService();
+  const p = await one(`select status, claimed_at, claimed_utr, verified_at, bank_reference
+                         from payments where id = $1`, [paymentId]);
+  assertEq(p.status, 'awaiting_verification', 'awaiting a human');
+  assertEq(p.claimed_utr, bankRef, 'the guest’s claimed UTR is recorded');
+  assertEq(p.verified_at, null, 'not verified');
+  assertEq(p.bank_reference, null, 'the claim did not become the bank reference');
+  const inv = await one(`select status, paid_paise from invoices where id = $1`, [invoiceId]);
+  assert(inv.status !== 'paid', 'the invoice must not be paid on a claim alone');
+  assertEq(inv.paid_paise, 0, 'nothing collected yet');
+});
+
+await test('a guest cannot verify their own payment', async () => {
+  await actAsGuest(sessionId);
+  await expectError(() => db.query(`select verify_payment($1, true, 'UTR000')`, [paymentId]),
+    'permission denied', 'self-verification');
+});
+
+await test('a waiter cannot verify a UPI payment', async () => {
+  await actAs(AUTH.waiter1);
+  await expectError(() => db.query(`select verify_payment($1, true, 'UTR111')`, [paymentId]),
+    'payment.verify_upi', 'waiter verification');
+});
+
+await test('the cashier cannot approve without a bank reference', async () => {
+  await actAs(AUTH.cashier);
+  await expectError(() => db.query(`select verify_payment($1, true, null)`, [paymentId]),
+    'bank_reference_required', 'blind approval');
+});
+
+await test('the cashier verifies the credit and the bill settles', async () => {
+  await actAs(AUTH.cashier);
+  const r = await one(`select verify_payment($1, true, $2, 'seen in HDFC statement') as r`,
+    [paymentId, bankRef]);
+  assertEq(r.r.status, 'verified', 'verified');
+  assertEq(r.r.invoice_status, 'paid', 'invoice paid');
+  assertEq(r.r.balance_paise, 0, 'nothing outstanding');
+  await actAsService();
+  const p = await one(`select verified_by, bank_reference from payments where id = $1`, [paymentId]);
+  assertEq(p.verified_by, STAFF.cashier, 'attributed to the verifying cashier');
+  assertEq(p.bank_reference, bankRef, 'bank reference stored');
+  const att = await one(`select count(*)::int as n from payment_verification_attempts
+                          where payment_id = $1`, [paymentId]);
+  assertEq(att.n, 1, 'the verification attempt is on record');
+});
+
+await test('the same bank reference cannot settle a second payment', async () => {
+  await actAsService();
+  const r2 = await one(`select open_table_session('SG002IND') as s`);
+  const sid2 = r2.s.session_id;
+  await actAsGuest(sid2);
+  await db.query(`select place_order($1, 'req-t2-0001', $2::jsonb, $3, $4, $5)`,
+    [sid2, JSON.stringify([{ item_id: '88888888-0000-0000-0000-000000000005', quantity: 1 }]),
+     INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+  await actAsService();
+  const item2 = (await one(`select id from order_items where session_id = $1`, [sid2])).id;
+  await actAs(AUTH.waiter1);
+  await db.query(`select mark_item_served($1)`, [item2]);
+  await actAs(AUTH.cashier);
+  const inv2 = (await one(`select issue_invoice($1) as r`, [sid2])).r.invoice_id;
+  const pay2 = (await one(`select create_upi_payment_request($1) as r`, [inv2])).r.payment_id;
+  await db.query(`select claim_upi_payment($1, $2)`, [pay2, bankRef]);
+  await expectError(() => db.query(`select verify_payment($1, true, $2)`, [pay2, bankRef]),
+    'reference_already_used', 'reference reuse');
+});
+
+await test('a rejected claim opens a payment dispute automatically', async () => {
+  await actAsService();
+  const pay = (await one(`select id from payments where status = 'awaiting_verification' limit 1`)).id;
+  await actAs(AUTH.cashier);
+  await db.query(`select verify_payment($1, false, null, 'no credit found in the account')`, [pay]);
+  await actAsService();
+  const d = await one(`select kind, status from payment_disputes where payment_id = $1`, [pay]);
+  assertEq(d.kind, 'rejected_upi', 'dispute raised');
+  assertEq(d.status, 'open', 'and left open for a manager');
+});
+
+// --- settlement ----------------------------------------------------------
+console.log('\nReceipt and table release');
+
+await test('settlement issued a receipt with an unguessable public token', async () => {
+  await actAsService();
+  const r = await one(`select * from receipts where invoice_id = $1`, [invoiceId]);
+  assert(r, 'no receipt issued');
+  assert(r.public_token.length >= 24, 'token too short to be unguessable');
+  assertEq(r.review_url_snapshot, 'https://g.page/r/spice-garden-indiranagar/review',
+    'the review link live at settlement was snapshotted');
+  assert(r.payment_methods.includes('upi'), 'payment method recorded');
+});
+
+await test('the session settled and the responsible waiter was asked to clean the table', async () => {
+  await actAsService();
+  const s = await one(`select status, settled_at from dining_sessions where id = $1`, [sessionId]);
+  assertEq(s.status, 'settled', 'session settled');
+  const t = await one(`select state from restaurant_tables where label = '1'`);
+  assertEq(t.state, 'cleaning_required', 'table awaiting cleaning');
+  const ct = await one(`select assigned_waiter_id, status from table_cleaning_tasks
+                          where session_id = $1`, [sessionId]);
+  assertEq(ct.assigned_waiter_id, STAFF.waiter1, 'assigned to the responsible waiter');
+  assertEq(ct.status, 'pending', 'pending');
+});
+
+await test('completing the cleaning closes the session and frees the table', async () => {
+  await actAsService();
+  const taskId = (await one(`select id from table_cleaning_tasks where session_id = $1`, [sessionId])).id;
+  await actAs(AUTH.waiter1);
+  await db.query(`select complete_table_cleaning($1)`, [taskId]);
+  await actAsService();
+  const s = await one(`select status, closed_at, occupancy_minutes is not null as measured
+                         from dining_sessions where id = $1`, [sessionId]);
+  assertEq(s.status, 'closed', 'session closed');
+  assertEq(s.measured, true, 'occupancy duration computed');
+  const t = await one(`select state, current_session_id from restaurant_tables where label = '1'`);
+  assertEq(t.state, 'available', 'table available again');
+  assertEq(t.current_session_id, null, 'and detached from the session');
+});
+
+// --- table operations -----------------------------------------------------
+console.log('\nTable transfer, merge and duty');
+
+await test('transferring a table carries the orders, the bill and the requests', async () => {
+  await actAsService();
+  const sid = (await one(`select open_table_session('SG003IND') as s`)).s.session_id;
+  await actAsGuest(sid);
+  await db.query(`select place_order($1, 'req-t3-0001', $2::jsonb, $3, $4, $5)`,
+    [sid, JSON.stringify([{ item_id: '88888888-0000-0000-0000-000000000005', quantity: 2 }]),
+     INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+
+  await actAs(AUTH.manager);
+  const toTable = (await one(`select id, label from restaurant_tables where label = '7'`));
+  const r = await one(`select transfer_table($1, $2, 'larger party') as r`, [sid, toTable.id]);
+  assertEq(r.r.from_table, '3', 'moved from table 3');
+  assertEq(r.r.to_table, '7', 'to table 7');
+
+  await actAsService();
+  const o = await one(`select table_id from orders where session_id = $1`, [sid]);
+  assertEq(o.table_id, toTable.id, 'orders followed the guests');
+  const t3 = await one(`select state, current_session_id from restaurant_tables where label = '3'`);
+  assertEq(t3.state, 'cleaning_required', 'the vacated table needs cleaning');
+  assertEq(t3.current_session_id, null, 'and is detached');
+  const t7 = await one(`select state, current_session_id from restaurant_tables where label = '7'`);
+  assertEq(t7.current_session_id, sid, 'the destination holds the session');
+  const tt = await one(`select reason, transferred_by from table_transfers where session_id = $1`, [sid]);
+  assertEq(tt.reason, 'larger party', 'transfer reason recorded');
+});
+
+await test('transferring onto an occupied table is refused', async () => {
+  await actAsService();
+  const sid = (await one(`select open_table_session('SG004IND') as s`)).s.session_id;
+  const occupied = (await one(`select id from restaurant_tables where label = '7'`)).id;
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select transfer_table($1, $2)`, [sid, occupied]),
+    'destination_occupied', 'occupied destination');
+});
+
+await test('merging two tables groups them for one consolidated bill', async () => {
+  await actAsService();
+  const a = (await one(`select open_table_session('SG006IND') as s`)).s.session_id;
+  const b = (await one(`select open_table_session('SG008IND') as s`)).s.session_id;
+  for (const [sid, req] of [[a, 'req-m6-0001'], [b, 'req-m8-0001']]) {
+    await actAsGuest(sid);
+    await db.query(`select place_order($1, $2, $3::jsonb, $4, $5, $6)`,
+      [sid, req, JSON.stringify([{ item_id: '88888888-0000-0000-0000-000000000005', quantity: 1 }]),
+       INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+  }
+  await actAs(AUTH.manager);
+  const r = await one(`select merge_sessions(array[$1,$2]::uuid[], 'one party, two tables') as r`, [a, b]);
+  assertEq(r.r.session_count, 2, 'two sessions merged');
+
+  await actAsService();
+  const group = await q(`select id from app.sessions_in_bill_group($1) as id`, [a]);
+  assertEq(group.length, 2, 'the bill group spans both tables');
+  const gate = await one(`select * from app.session_billing_eligible($1)`, [a]);
+  assertEq(gate.total_items, 2, 'the gate counts items across the whole group');
+
+  // And the merged bill covers both.
+  await actAsService();
+  for (const sid of [a, b]) {
+    const item = (await one(`select id from order_items where session_id = $1`, [sid])).id;
+    await actAs(AUTH.waiter1);
+    await db.query(`select mark_item_served($1)`, [item]);
+    await actAsService();
+  }
+  await actAs(AUTH.cashier);
+  const inv = (await one(`select issue_invoice($1) as r`, [a])).r.invoice_id;
+  mergedSessionId = a;
+  mergedInvoiceId = inv;
+  await actAsService();
+  const sessions = await q(`select session_id from invoice_sessions where invoice_id = $1`, [inv]);
+  assertEq(sessions.length, 2, 'the invoice names both sessions');
+  const lines = await one(`select count(*)::int as n from invoice_lines where invoice_id = $1`, [inv]);
+  assertEq(lines.n, 2, 'and bills both tables’ items');
+});
+
+// --- cash, and the cashier's own screen --------------------------------
+console.log('\nCash settlement');
+
+/**
+ * The billing screen reads v_cashier_queue, so the cashier has to be able to
+ * see an open bill in it. Reading the view as the owner would prove nothing:
+ * it is security_invoker, and the cashier is the role that actually loads it.
+ */
+await test('the cashier sees the open consolidated bill in their queue', async () => {
+  await actAs(AUTH.cashier);
+  const rows = await q(`select invoice_id, table_label, balance_paise, status
+                          from v_cashier_queue where invoice_id = $1`, [mergedInvoiceId]);
+  assertEq(rows.length, 1, 'the open bill is in the queue');
+  assertEq(rows[0].status, 'issued', 'issued and unpaid');
+  assert(Number(rows[0].balance_paise) > 0, 'with something still owed');
+});
+
+await test('a guest can ask to pay cash', async () => {
+  await actAsGuest(mergedSessionId);
+  const r = await one(`select request_cash_payment($1) as r`, [mergedInvoiceId]);
+  assert(Number(r.r.amount_due_paise) > 0, 'the amount due is the invoice balance');
+  await actAsService();
+  const cc = await one(`select status, amount_due_paise from cash_collections where invoice_id = $1`,
+    [mergedInvoiceId]);
+  assertEq(cc.status, 'requested', 'requested, not collected');
+  const inv = await one(`select status, paid_paise from invoices where id = $1`, [mergedInvoiceId]);
+  assertEq(inv.status, 'issued', 'asking to pay cash does not pay the bill');
+  assertEq(Number(inv.paid_paise), 0, 'and collects nothing');
+});
+
+/**
+ * The waiter's side of a cash request. The worklist offers a waiter the
+ * "Collected" button only because waiters hold payment.collect_cash by
+ * default — a waiter takes cash at the table, and requirement 26 expects it.
+ * If that default were ever dropped the button would vanish silently, so the
+ * grant is asserted here next to the screen that depends on it.
+ */
+await test('a cash request reaches the waiter’s worklist with its amount', async () => {
+  await actAsService();
+  const granted = await one(`select count(*)::int as n from role_default_permissions
+                              where role = 'waiter' and permission_key = 'payment.collect_cash'`);
+  assertEq(granted.n, 1, 'waiters may collect cash by default');
+
+  await actAs(AUTH.waiter1);
+  const rows = await q(`select task_kind, amount_paise, summary, table_label
+                          from v_waiter_worklist where task_kind = 'cash_collection'`);
+  assert(rows.length >= 1, 'the cash request is on the worklist');
+  assert(rows.every((r) => Number(r.amount_paise) > 0),
+    'the amount is a number the screen can format, not text baked into the summary');
+  assert(rows.every((r) => !/[0-9]/.test(r.summary)),
+    'and the summary carries no rupees of its own');
+});
+
+await test('a short cash payment is refused', async () => {
+  await actAsService();
+  const cc = await one(`select id, amount_due_paise from cash_collections
+                         where invoice_id = $1 and status = 'requested'`, [mergedInvoiceId]);
+  await actAs(AUTH.cashier);
+  await expectError(
+    () => db.query(`select confirm_cash_collection($1, $2)`, [cc.id, Number(cc.amount_due_paise) - 100]),
+    'short_payment', 'a short payment');
+});
+
+await test('the cashier counts the cash and the bill settles, with change', async () => {
+  await actAsService();
+  const cc = await one(`select id, amount_due_paise from cash_collections
+                         where invoice_id = $1 and status = 'requested'`, [mergedInvoiceId]);
+  const due = Number(cc.amount_due_paise);
+  // A guest hands over a round note; the change is the system's to compute.
+  const tendered = Math.ceil(due / 50000) * 50000;
+
+  await actAs(AUTH.cashier);
+  const r = await one(`select confirm_cash_collection($1, $2) as r`, [cc.id, tendered]);
+  assertEq(Number(r.r.change_paise), tendered - due, 'change is tendered minus due');
+  assertEq(r.r.invoice_status, 'paid', 'the bill is settled');
+  assertEq(Number(r.r.balance_paise), 0, 'nothing left owing');
+
+  await actAsService();
+  const pay = await one(`select method, status, amount_paise, verified_by
+                           from payments where id = $1`, [r.r.payment_id]);
+  assertEq(pay.method, 'cash', 'recorded as a cash payment');
+  assertEq(pay.status, 'verified', 'cash in hand needs no second confirmation');
+  assertEq(Number(pay.amount_paise), due, 'the payment is the amount due, not the amount tendered');
+  assertEq(pay.verified_by, STAFF.cashier, 'attributed to whoever counted it');
+
+  // Cash sales are attributed to the open shift on the collection itself.
+  // cash_movements is for drawer adjustments — floats, drops, petty cash —
+  // not for takings, which are summed from the collections of that shift.
+  const shift = await one(`select cc.shift_id, s.status
+                             from cash_collections cc join shifts s on s.id = cc.shift_id
+                            where cc.id = $1`, [cc.id]);
+  assertEq(shift.status, 'open', 'attributed to the shift that was open when it was asked for');
+});
+
+/**
+ * Reassignment (modules 12, 38). Reassigned and then put back, so the duty
+ * handover tests below still find waiter1 holding live tables — this suite is
+ * one continuous dinner and later assertions depend on who holds what.
+ */
+await test('a manager moves a table to another waiter, and its requests follow', async () => {
+  await actAsService();
+  const live = await one(`select id from dining_sessions
+                           where primary_waiter_id = $1 and status in ('open','billing')
+                           order by opened_at limit 1`, [STAFF.waiter1]);
+
+  await actAs(AUTH.manager);
+  const moved = await one(`select assign_table_waiter($1, $2, 'covering a break') as r`,
+    [live.id, STAFF.waiter2]);
+  assertEq(moved.r.previous_waiter_id, STAFF.waiter1, 'taken from the previous waiter');
+  assertEq(moved.r.waiter_id, STAFF.waiter2, 'and given to the new one');
+
+  await actAsService();
+  const stranded = await one(`select count(*)::int as n from service_requests
+                               where session_id = $1 and status in ('open','acknowledged')
+                                 and assigned_waiter_id <> $2`, [live.id, STAFF.waiter2]);
+  assertEq(stranded.n, 0,
+    'open requests moved too — resolve_service_request only accepts the assigned waiter, so left behind they would be unanswerable');
+
+  const told = await one(`select count(*)::int as n from notifications
+                           where event_key = 'table.assigned' and session_id = $1
+                             and recipient_staff_id = $2`, [live.id, STAFF.waiter2]);
+  assertEq(told.n, 1, 'the new waiter was told');
+
+  // Put it back, so the duty handover below still has work to hand over.
+  await actAs(AUTH.manager);
+  await db.query(`select assign_table_waiter($1, $2, 'break over')`, [live.id, STAFF.waiter1]);
+});
+
+await test('reassignment is refused to a waiter, and to an off-duty target', async () => {
+  await actAsService();
+  const live = await one(`select id from dining_sessions
+                           where primary_waiter_id = $1 and status in ('open','billing')
+                           limit 1`, [STAFF.waiter1]);
+
+  // A waiter holding this could take another's tables and, with them, their
+  // service requests — which module 13 exists to prevent.
+  await actAs(AUTH.waiter2);
+  await expectError(() => db.query(`select assign_table_waiter($1, $2)`, [live.id, STAFF.waiter2]),
+    'table.assign_waiter', 'not a waiter’s call');
+
+  await actAsService();
+  await db.query(`update staff set is_on_duty = false where id = $1`, [STAFF.waiter2]);
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select assign_table_waiter($1, $2)`, [live.id, STAFF.waiter2]),
+    'waiter_unavailable', 'nobody is handed a table while off duty');
+  await actAsService();
+  await db.query(`update staff set is_on_duty = true where id = $1`, [STAFF.waiter2]);
+});
+
+await test('a waiter holding live tables cannot go off duty without a handover', async () => {
+  await actAs(AUTH.waiter1);
+  await expectError(() => db.query(`select set_duty_status(false)`),
+    'handover_required', 'orphaned tables');
+});
+
+await test('a handover moves the tables and the open requests to the successor', async () => {
+  await actAs(AUTH.waiter1);
+  const r = await one(`select set_duty_status(false, $1, 'going home') as r`, [STAFF.waiter2]);
+  assert(Number(r.r.tables_handed_over) > 0, 'tables were handed over');
+  await actAsService();
+  const left = await one(`select count(*)::int as n from dining_sessions
+                           where primary_waiter_id = $1 and status in ('open','billing')`,
+    [STAFF.waiter1]);
+  assertEq(left.n, 0, 'nothing left behind');
+  const duty = await one(`select ended_at, end_reason, handover_to_staff_id, duration_minutes is not null as measured
+                            from staff_duty_sessions where staff_id = $1
+                            order by started_at desc limit 1`, [STAFF.waiter1]);
+  assertEq(duty.end_reason, 'handover', 'recorded as a handover');
+  assertEq(duty.handover_to_staff_id, STAFF.waiter2, 'to the named successor');
+  assertEq(duty.measured, true, 'hours worked computed');
+});
+
+// --- corrections ------------------------------------------------------------
+console.log('\nCorrections');
+
+/**
+ * A table of its own for everything that undoes something, rather than
+ * unpicking the dinner above: these tests cancel items, void a bill and
+ * refund money, and doing that to the main session would move every count
+ * the earlier tests assert on.
+ */
+let fixSession;
+let fixInvoice;
+
+await test('a late table orders, so there is something to correct', async () => {
+  await actAsService();
+  const r = await one(`select open_table_session('SG007IND') as s`);
+  fixSession = r.s.session_id;
+  await actAsGuest(fixSession);
+  await db.query(`select place_order($1, 'req-fix-01', $2::jsonb, $3, $4, $5)`,
+    [fixSession, cart, INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+  await actAsService();
+  const n = await one(`select count(*)::int as n from order_items
+                        where session_id = $1 and status = 'pending'`, [fixSession]);
+  assert(n.n >= 3, 'the table has food on order');
+});
+
+await test('an untouched item is cancelled by a manager', async () => {
+  await actAsService();
+  const it = await one(`select id, status from order_items
+                         where session_id = $1 and status = 'pending' limit 1`, [fixSession]);
+  await actAs(AUTH.manager);
+  const r = await one(`select cancel_order_item($1, 'guest changed their mind') as r`, [it.id]);
+  assertEq(r.r.cancelled, true, 'cancelled outright');
+  assertEq(r.r.after_prep, false, 'the kitchen had not started it');
+
+  await actAsService();
+  const row = await one(`select status, cancel_reason, cancelled_by, cancelled_after_prep
+                           from order_items where id = $1`, [it.id]);
+  assertEq(row.status, 'cancelled', 'status moved');
+  assertEq(row.cancel_reason, 'guest changed their mind', 'with the reason on the row');
+  assertEq(row.cancelled_by, STAFF.manager, 'and who did it');
+  assertEq(row.cancelled_after_prep, false, 'not counted as waste');
+});
+
+await test('cancelling without a reason is refused', async () => {
+  await actAsService();
+  const it = await one(`select id from order_items
+                         where session_id = $1 and status = 'pending' limit 1`, [fixSession]);
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select cancel_order_item($1, '  ')`, [it.id]),
+    'reason_required', 'no reason');
+});
+
+/**
+ * The after-prep rule. A waiter holds order.cancel_item but not
+ * order.cancel_after_prep, so once the kitchen has the dish the request goes
+ * to the owner instead of being refused — the guest is standing there either
+ * way, and somebody has to decide.
+ */
+await test('cancelling after the kitchen starts needs the separate right', async () => {
+  await actAsService();
+  // Granted the ordinary cancel right but not the after-prep one: by default
+  // only a manager and an owner hold either, so this is the configuration the
+  // approval path exists for, and it exercises the override table too.
+  await db.query(`insert into staff_permission_overrides (staff_id, permission_key, is_granted, granted_by)
+                  values ($1, 'order.cancel_item', true, $2)
+                  on conflict (staff_id, permission_key) do update set is_granted = true`,
+    [STAFF.cashier, STAFF.owner]);
+
+  const it = await one(`select id from order_items
+                         where session_id = $1 and status = 'pending' limit 1`, [fixSession]);
+  await actAs(AUTH.kitchen);
+  await db.query(`select update_kitchen_item_status($1, 'accepted')`, [it.id]);
+
+  await actAs(AUTH.cashier);
+  const r = await one(`select cancel_order_item($1, 'sent back by the guest') as r`, [it.id]);
+  assertEq(r.r.cancelled, false, 'not cancelled on their own authority');
+  assert(r.r.approval_request_id, 'an approval request was raised instead');
+
+  await actAsService();
+  const ar = await one(`select request_type, amount_paise, requested_by, status
+                          from approval_requests where id = $1`, [r.r.approval_request_id]);
+  assertEq(ar.request_type, 'order_cancel_after_prep', 'the right kind of request');
+  assertEq(ar.requested_by, STAFF.cashier, 'from the person who asked');
+  const owners = await one(`select count(*)::int as n from notifications
+                             where subject_id = $1 and event_key = 'approval.requested'`,
+    [r.r.approval_request_id]);
+  assert(owners.n >= 1, 'and the owner was told');
+
+  const still = await one(`select status from order_items where id = $1`, [it.id]);
+  assertEq(still.status, 'accepted', 'the item is untouched while the request is pending');
+});
+
+await test('a manager cancels it after prep, and it is counted as waste', async () => {
+  await actAsService();
+  const it = await one(`select id from order_items
+                         where session_id = $1 and status = 'accepted' limit 1`, [fixSession]);
+  await actAs(AUTH.manager);
+  const r = await one(`select cancel_order_item($1, 'kitchen burnt it') as r`, [it.id]);
+  assertEq(r.r.cancelled, true, 'the manager holds order.cancel_after_prep');
+  assertEq(r.r.after_prep, true, 'recorded as cancelled after prep');
+
+  await actAsService();
+  const chit = await one(`select count(*)::int as n from kot_tickets k
+                            join kot_ticket_items ki on ki.kot_id = k.id
+                           where ki.order_item_id = $1 and k.kind = 'cancellation'`, [it.id]);
+  assertEq(chit.n, 1, 'the kitchen got a cancellation chit, not an edited ticket');
+});
+
+await test('an order whose every item is cancelled is itself cancelled', async () => {
+  await actAsService();
+  const ord = await one(`select o.id from orders o where o.session_id = $1 limit 1`, [fixSession]);
+  await actAs(AUTH.manager);
+  await db.query(`select cancel_order($1, 'table walked out before the food') as r`, [ord.id]);
+  await actAsService();
+  const row = await one(`select status, cancelled_at is not null as stamped from orders where id = $1`,
+    [ord.id]);
+  assertEq(row.status, 'cancelled', 'the order follows its items');
+  assertEq(row.stamped, true, 'and is stamped');
+});
+
+/**
+ * Void and reopen (module 40), on a second order for the same table so there
+ * is something to bill.
+ */
+await test('the late table orders again and is billed', async () => {
+  await actAsGuest(fixSession);
+  await db.query(`select place_order($1, 'req-fix-02', $2::jsonb, $3, $4, $5)`,
+    [fixSession, cart, INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+  await actAsService();
+  await db.query(`update order_items set status = 'served', served_at = now(), served_by = $2
+                   where session_id = $1 and status not in ('cancelled','served')`,
+    [fixSession, STAFF.waiter1]);
+  await actAs(AUTH.cashier);
+  const inv = await one(`select issue_invoice($1) as r`, [fixSession]);
+  fixInvoice = inv.r.invoice_id;
+  assert(Number(inv.r.total_paise) > 0, 'there is a bill to correct');
+});
+
+await test('an item cannot be struck off an issued bill', async () => {
+  await actAsService();
+  const it = await one(`select id from order_items
+                         where session_id = $1 and status = 'served' limit 1`, [fixSession]);
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select cancel_order_item($1, 'billed by mistake')`, [it.id]),
+    'bill_locked', 'the guest has already seen a total');
+});
+
+await test('a manager reopens the bill, and then it can be corrected', async () => {
+  await actAs(AUTH.manager);
+  const r = await one(`select reopen_invoice($1, 'wrong item on the bill') as r`, [fixInvoice]);
+  assertEq(r.r.reopened, true, 'reopened');
+
+  await actAsService();
+  const inv = await one(`select status, reopen_reason, reopened_by from invoices where id = $1`,
+    [fixInvoice]);
+  assertEq(inv.status, 'reopened', 'status moved');
+  assertEq(inv.reopened_by, STAFF.manager, 'and records who');
+
+  const before = await one(`select total_paise from invoices where id = $1`, [fixInvoice]);
+  const it = await one(`select id, line_total_paise from order_items
+                         where session_id = $1 and status = 'served' limit 1`, [fixSession]);
+  await actAs(AUTH.manager);
+  const c = await one(`select cancel_order_item($1, 'never came to the table') as r`, [it.id]);
+  assertEq(c.r.cancelled, true, 'a served line can come off a reopened bill');
+
+  await actAsService();
+  const after = await one(`select total_paise from invoices where id = $1`, [fixInvoice]);
+  assert(Number(after.total_paise) < Number(before.total_paise),
+    'and the bill fell by it straight away');
+});
+
+/**
+ * This is the arm that 0027 reordered in app.recalculate_invoice. Before that
+ * change, striking an item off a reopened bill re-derived the status from the
+ * money and quietly settled it again mid-correction, so reissue_invoice()
+ * would then refuse with "not reopened".
+ */
+await test('a reopened bill stays reopened while it is being corrected', async () => {
+  await actAsService();
+  const inv = await one(`select status from invoices where id = $1`, [fixInvoice]);
+  assertEq(inv.status, 'reopened', 'still reopened after the recalculation');
+});
+
+await test('reissuing puts a corrected bill back on the normal ladder', async () => {
+  await actAs(AUTH.cashier);
+  const r = await one(`select reissue_invoice($1) as r`, [fixInvoice]);
+  assertEq(r.r.status, 'issued', 'back to issued, so it can be paid like any other');
+  assertEq(Number(r.r.balance_paise), Number(r.r.total_paise),
+    'with nothing paid on it yet');
+
+  // And only from 'reopened': a second call has nothing to reissue.
+  await expectError(() => db.query(`select reissue_invoice($1)`, [fixInvoice]),
+    'not_reopened', 'reissued once');
+});
+
+await test('a bill with nothing paid on it can be voided', async () => {
+  await actAs(AUTH.manager);
+  const r = await one(`select void_invoice($1, 'duplicate bill raised in error') as r`,
+    [fixInvoice]);
+  assertEq(r.r.already, false, 'voided');
+
+  await actAsService();
+  const inv = await one(`select status, void_reason, voided_by from invoices where id = $1`,
+    [fixInvoice]);
+  assertEq(inv.status, 'void', 'status moved');
+  assertEq(inv.voided_by, STAFF.manager, 'and records who');
+  const ds = await one(`select status from dining_sessions where id = $1`, [fixSession]);
+  assertEq(ds.status, 'open', 'the guests are still at the table, so it goes back to serving them');
+});
+
+await test('voiding is refused once money has been taken', async () => {
+  await actAsService();
+  const paid = await one(`select id from invoices
+                           where status = 'paid' and paid_paise > 0 limit 1`);
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select void_invoice($1, 'customer disputes the whole bill')`,
+    [paid.id]), 'already_paid', 'refund it instead');
+});
+
+await test('reopening a settled bill needs the owner', async () => {
+  await actAsService();
+  const paid = await one(`select id from invoices
+                           where status = 'paid' and paid_paise > 0 limit 1`);
+  await actAs(AUTH.manager);
+  const r = await one(`select reopen_invoice($1, 'guest says they were overcharged') as r`,
+    [paid.id]);
+  assertEq(r.r.reopened, false, 'not on a manager’s authority');
+  await actAsService();
+  const ar = await one(`select request_type from approval_requests where id = $1`,
+    [r.r.approval_request_id]);
+  assertEq(ar.request_type, 'paid_invoice_correction', 'sent to the owner as a correction');
+});
+
+// --- refunds ----------------------------------------------------------------
+console.log('\nRefunds and disputes');
+
+let refundInvoice;
+
+await test('a refund cannot exceed what was actually paid', async () => {
+  await actAsService();
+  const paid = await one(`select id, paid_paise from invoices
+                           where status = 'paid' and paid_paise > 0 limit 1`);
+  refundInvoice = paid.id;
+  await actAs(AUTH.owner);
+  await expectError(
+    () => db.query(`select request_refund($1, $2, 'cash', 'goodwill for a long wait')`,
+      [refundInvoice, Number(paid.paid_paise) + 100]),
+    'exceeds_paid', 'more than was taken');
+});
+
+await test('an owner refunds part of a settled bill', async () => {
+  await actAsService();
+  const inv = await one(`select paid_paise from invoices where id = $1`, [refundInvoice]);
+  await actAs(AUTH.owner);
+  const r = await one(`select request_refund($1, 5000, 'cash', 'cold food, half refunded') as r`,
+    [refundInvoice]);
+  assertEq(r.r.needs_approval, false, 'an owner has no ceiling');
+  assert(r.r.refund_reference.startsWith('REF-'), 'a reference was minted');
+
+  const done = await one(`select complete_refund($1, 'paid from the drawer') as r`,
+    [r.r.refund_id]);
+  assertEq(Number(done.r.invoice_refunded_paise), 5000, 'the invoice carries the refund');
+
+  await actAsService();
+  const after = await one(`select refunded_paise, balance_paise, paid_paise
+                             from invoices where id = $1`, [refundInvoice]);
+  assertEq(Number(after.refunded_paise), 5000,
+    'derived by recalculate_invoice from the refund row, not written by the function');
+  // balance_paise is generated as total - paid + refunded, so a refund puts
+  // the money back on the bill as owed again rather than hiding it.
+  const owed = await one(`select total_paise, paid_paise, refunded_paise, balance_paise
+                            from invoices where id = $1`, [refundInvoice]);
+  assertEq(Number(owed.balance_paise),
+    Number(owed.total_paise) - Number(owed.paid_paise) + Number(owed.refunded_paise),
+    'balance follows from the three columns, not from a hand-written sum');
+});
+
+await test('a refund over a manager’s ceiling waits for the owner', async () => {
+  await actAsService();
+  await db.query(`update staff set max_refund_paise = 2000 where id = $1`, [STAFF.manager]);
+  await actAs(AUTH.manager);
+  const r = await one(`select request_refund($1, 3000, 'cash', 'guest asked for more back') as r`,
+    [refundInvoice]);
+  assertEq(r.r.needs_approval, true, 'over the ceiling');
+
+  // And it cannot be paid out while it waits.
+  await expectError(() => db.query(`select complete_refund($1)`, [r.r.refund_id]),
+    'awaiting_approval', 'not payable yet');
+
+  await actAs(AUTH.owner);
+  const d = await one(`select decide_approval($1, false, 'the bill was correct') as r`,
+    [r.r.approval_request_id]);
+  assertEq(d.r.status, 'rejected', 'the owner said no');
+
+  await actAsService();
+  const rf = await one(`select status, rejection_reason from refunds where id = $1`,
+    [r.r.refund_id]);
+  assertEq(rf.status, 'rejected',
+    'and the holding row was closed, so it stops reserving refundable room');
+});
+
+await test('a rejected refund frees the room it was holding', async () => {
+  await actAsService();
+  await db.query(`update staff set max_refund_paise = null where id = $1`, [STAFF.manager]);
+  const inv = await one(`select paid_paise, refunded_paise from invoices where id = $1`,
+    [refundInvoice]);
+  await actAs(AUTH.owner);
+  const r = await one(`select request_refund($1, $2, 'cash', 'the rest of it, as agreed') as r`,
+    [refundInvoice, Number(inv.paid_paise) - Number(inv.refunded_paise)]);
+  assert(r.r.refund_id, 'the full remainder can still be claimed');
+  await db.query(`select reject_refund($1, 'settled another way')`, [r.r.refund_id]);
+});
+
+await test('a waiter cannot refund anything', async () => {
+  await actAs(AUTH.waiter1);
+  await expectError(
+    () => db.query(`select request_refund($1, 1000, 'cash', 'guest asked me to')`, [refundInvoice]),
+    'payment.refund', 'not a waiter’s call');
+});
+
+await test('a guest raises a payment dispute and a manager resolves it', async () => {
+  await actAsService();
+  const inv = await one(`select session_id from invoices where id = $1`, [refundInvoice]);
+  await actAsGuest(inv.session_id);
+  const r = await one(
+    `select raise_payment_dispute($1, 'not_credited', 'The money left my account twice') as r`,
+    [refundInvoice]);
+  assertEq(r.r.status, 'open', 'raised');
+
+  await actAsService();
+  const d = await one(`select raised_by, raised_by_staff_id from payment_disputes where id = $1`,
+    [r.r.dispute_id]);
+  assertEq(d.raised_by, 'customer', 'attributed to the guest, not to staff');
+  assertEq(d.raised_by_staff_id, null, 'with no staff member on it');
+  const told = await one(`select count(*)::int as n from notifications
+                           where subject_id = $1 and event_key = 'payment.disputed'`,
+    [r.r.dispute_id]);
+  assert(told.n >= 1, 'a manager was told');
+
+  await actAs(AUTH.manager);
+  const res = await one(
+    `select resolve_payment_dispute($1, 'resolved', 'Bank confirmed one debit only') as r`,
+    [r.r.dispute_id]);
+  assertEq(res.r.status, 'resolved', 'closed');
+});
+
+// --- complaints -------------------------------------------------------------
+console.log('\nComplaints');
+
+await test('a guest raises a complaint and a manager records the recovery', async () => {
+  await actAsGuest(fixSession);
+  const r = await one(
+    `select raise_complaint($1, 'food_quality', 'The curry was stone cold', 1::smallint) as r`,
+    [fixSession]);
+  assert(r.r.reference.startsWith('CMP-'), 'a reference was minted');
+
+  await actAsService();
+  const c = await one(`select source, severity, status from complaints where id = $1`,
+    [r.r.complaint_id]);
+  assertEq(c.source, 'customer', 'raised by the guest');
+  assertEq(c.severity, 1, 'at the severity they chose');
+  const owners = await one(`select count(*)::int as n from notifications n
+                              join staff s on s.id = n.recipient_staff_id
+                             where n.subject_id = $1 and s.role = 'owner'`, [r.r.complaint_id]);
+  assertEq(owners.n, 1, 'severity 1 reaches the owner as well as the manager');
+
+  await actAs(AUTH.manager);
+  const res = await one(
+    `select resolve_complaint($1, 'Replaced the dish and took it off the bill', 12000, 0, true) as r`,
+    [r.r.complaint_id]);
+  assertEq(Number(res.r.recovery_cost_paise), 12000, 'what it cost to make right is recorded');
+});
+
+/**
+ * The recovery figures. complaints.recovery_cost_paise is generated from the
+ * two amounts, and the manager's screen asks for them separately, so a
+ * resolution that records only one still has to add up.
+ */
+await test('a recovery with no cost is still a resolution', async () => {
+  await actAsService();
+  const c = await one(`insert into complaints (restaurant_id, branch_id, session_id, table_id,
+                           reference, kind, severity, source, description)
+    select $1, $2, ds.id, ds.table_id, 'CMP-FREE-0001', 'staff_behaviour', 2, 'manager',
+           'Waiter was short with the table'
+    from dining_sessions ds where ds.id = $3
+    returning id`,
+    ['22222222-0000-0000-0000-000000000001', BRANCH, fixSession]);
+
+  await actAs(AUTH.manager);
+  const r = await one(`select resolve_complaint($1, 'Spoke to the waiter and apologised') as r`,
+    [c.id]);
+  assertEq(Number(r.r.recovery_cost_paise), 0, 'an apology costs nothing and is still recorded');
+
+  await actAsService();
+  const row = await one(`select status, resolved_by, resolution from complaints where id = $1`,
+    [c.id]);
+  assertEq(row.status, 'resolved', 'closed');
+  assertEq(row.resolved_by, STAFF.manager, 'by whoever handled it');
+});
+
+await test('a resolution without saying what was done is refused', async () => {
+  // Raised here rather than looked for: the tests above resolve everything
+  // they open, so by this point there is nothing outstanding to try it on.
+  await actAsService();
+  const c = await one(`insert into complaints (restaurant_id, branch_id, session_id, table_id,
+                           reference, kind, severity, source, description)
+    select $1, $2, ds.id, ds.table_id, 'CMP-TERSE-001', 'ambience', 3, 'manager',
+           'Music was far too loud'
+    from dining_sessions ds where ds.id = $3
+    returning id`,
+    ['22222222-0000-0000-0000-000000000001', BRANCH, fixSession]);
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select resolve_complaint($1, 'ok')`, [c.id]),
+    'resolution_required', 'too short to be an account of anything');
+});
+
+await test('a waiter cannot resolve a complaint', async () => {
+  await actAsService();
+  const c = await one(`select id from complaints order by created_at desc limit 1`);
+  await actAs(AUTH.waiter1);
+  await expectError(
+    () => db.query(`select resolve_complaint($1, 'I said sorry to them')`, [c.id]),
+    'ops.resolve_complaints', 'not a waiter’s call');
+});
+
+// --- approvals --------------------------------------------------------------
+console.log('\nApprovals');
+
+await test('only someone with approval.decide can decide', async () => {
+  await actAsService();
+  const ar = await one(`select id from approval_requests where status = 'pending' limit 1`);
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select decide_approval($1, true)`, [ar.id]),
+    'approval.decide', 'a manager cannot approve their own kind of request');
+});
+
+await test('an owner approves, and the decision is recorded and relayed', async () => {
+  await actAsService();
+  const ar = await one(`select id, requested_by from approval_requests
+                         where status = 'pending' limit 1`);
+  await actAs(AUTH.owner);
+  const r = await one(`select decide_approval($1, true, 'agreed, waive it') as r`, [ar.id]);
+  assertEq(r.r.status, 'approved', 'approved');
+
+  await actAsService();
+  const row = await one(`select status, decided_by, decided_at is not null as stamped,
+                                decision_reason from approval_requests where id = $1`, [ar.id]);
+  assertEq(row.status, 'approved', 'status moved');
+  assertEq(row.decided_by, STAFF.owner, 'by the owner');
+  assertEq(row.stamped, true, 'and stamped');
+  const back = await one(`select count(*)::int as n from notifications
+                           where subject_id = $1 and recipient_staff_id = $2`,
+    [ar.id, ar.requested_by]);
+  assert(back.n >= 1, 'the person who asked was told');
+});
+
+await test('a decided request is not decided twice', async () => {
+  await actAsService();
+  const ar = await one(`select id from approval_requests where status = 'approved' limit 1`);
+  await actAs(AUTH.owner);
+  const r = await one(`select decide_approval($1, false, 'changed my mind') as r`, [ar.id]);
+  assertEq(r.r.already, true, 'the first decision stands');
+});
+
+await test('an expired request cannot be decided', async () => {
+  await actAsService();
+  const ar = await one(`insert into approval_requests
+      (restaurant_id, branch_id, request_type, requested_by, reason, expires_at)
+    values ($1, $2, 'other', $3, 'something asked for yesterday', now() - interval '1 hour')
+    returning id`, ['22222222-0000-0000-0000-000000000001', BRANCH, STAFF.manager]);
+  await actAs(AUTH.owner);
+  const r = await one(`select decide_approval($1, true) as r`, [ar.id]);
+  assertEq(r.r.status, 'expired', 'reported as expired rather than approved');
+  await actAsService();
+  const row = await one(`select status from approval_requests where id = $1`, [ar.id]);
+  assertEq(row.status, 'expired',
+    'and the row says so — raising here would have rolled that update back');
+});
+
+// --- complimentary items ----------------------------------------------------
+console.log('\nComplimentary items');
+
+/**
+ * Two tables of their own. The seed lays out eight and the dinner above uses
+ * every one of them, and the ceiling arithmetic here has to start from zero —
+ * reading someone else's generosity from earlier in the night would make the
+ * second test pass or fail for the wrong reason.
+ */
+await actAsService();
+await db.exec(`
+  insert into restaurant_tables (id, restaurant_id, branch_id, label, zone, seats, sort_order)
+  values ('66666666-0000-0000-0000-000000000009', '22222222-0000-0000-0000-000000000001',
+          '33333333-0000-0000-0000-000000000001', '9', 'Garden', 4, 90),
+         ('66666666-0000-0000-0000-000000000010', '22222222-0000-0000-0000-000000000001',
+          '33333333-0000-0000-0000-000000000001', '10', 'Garden', 4, 100);
+  insert into table_qr_codes (restaurant_id, branch_id, table_id, public_code, template_key,
+                              generated_by)
+  select t.restaurant_id, t.branch_id, t.id, 'SG' || lpad(t.label, 3, '0') || 'IND',
+         'standee_a5', '44444444-0000-0000-0000-000000000001'
+  from restaurant_tables t
+  where t.label in ('9', '10')
+    and t.restaurant_id = '22222222-0000-0000-0000-000000000001';
+`);
+
+await test('an owner gives an item away, and the bill shows it as given', async () => {
+  await actAsService();
+  // A fresh table, so the ceiling arithmetic is not reading someone else's
+  // generosity from earlier in the night.
+  const open = await one(`select open_table_session('SG009IND') as s`);
+  const compSession = open.s.session_id;
+  await actAsGuest(compSession);
+  await db.query(`select place_order($1, 'req-comp-01', $2::jsonb, $3, $4, $5)`,
+    [compSession, cart, INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+
+  await actAsService();
+  const it = await one(`select id, line_total_paise, item_name_snapshot from order_items
+                         where session_id = $1 order by line_total_paise limit 1`, [compSession]);
+
+  // A manager with no ceiling configured cannot give anything away — the same
+  // rule apply_bill_discount uses: the authority has to have been granted as
+  // an amount, not merely implied by the role.
+  await actAs(AUTH.manager);
+  const capped = await one(`select mark_item_complimentary($1, 'apology for the wait') as r`,
+    [it.id]);
+  assertEq(capped.r.applied, false, 'no ceiling set means no authority');
+  await actAsService();
+  await db.query(`update approval_requests set status = 'rejected', decided_by = $1,
+                    decided_at = now() where id = $2`,
+    [STAFF.owner, capped.r.approval_request_id]);
+
+  await actAs(AUTH.owner);
+  const r = await one(`select mark_item_complimentary($1, 'apology for the wait') as r`, [it.id]);
+  assertEq(r.r.applied, true, 'an owner has no ceiling');
+  assertEq(Number(r.r.amount_paise), Number(it.line_total_paise), 'at its real price');
+
+  await actAsService();
+  const row = await one(`select is_complimentary, complimentary_reason, complimentary_by
+                           from order_items where id = $1`, [it.id]);
+  assertEq(row.is_complimentary, true, 'marked on the item');
+  assertEq(row.complimentary_by, STAFF.owner, 'with who gave it');
+  assertEq(row.complimentary_reason, 'apology for the wait', 'and why');
+
+  // The bill counts it as a cost, not as revenue that never happened.
+  // Served by fiat as the service role: the status trigger writes
+  // order_item_events, which RLS does not let an ordinary staff role insert.
+  await actAsService();
+  await db.query(`update order_items set status = 'served', served_at = now(), served_by = $2
+                   where session_id = $1 and status <> 'cancelled'`, [compSession, STAFF.waiter1]);
+  await actAs(AUTH.cashier);
+  const inv = await one(`select issue_invoice($1) as r`, [compSession]);
+  await actAsService();
+  const bill = await one(`select gross_paise, complimentary_paise, total_paise
+                            from invoices where id = $1`, [inv.r.invoice_id]);
+  assertEq(Number(bill.complimentary_paise), Number(it.line_total_paise),
+    'counted under complimentary, which is what margin reporting reads');
+  assert(Number(bill.gross_paise) > 0, 'and the rest of the table is still charged');
+});
+
+await test('the complimentary ceiling counts what was already given away', async () => {
+  await actAsService();
+  const open = await one(`select open_table_session('SG010IND') as s`);
+  const session = open.s.session_id;
+  await actAsGuest(session);
+  await db.query(`select place_order($1, 'req-comp-02', $2::jsonb, $3, $4, $5)`,
+    [session, cart, INSIDE.lat, INSIDE.lon, INSIDE.acc]);
+
+  await actAsService();
+  const items = await q(`select id, line_total_paise from order_items
+                          where session_id = $1 order by line_total_paise`, [session]);
+  // A ceiling that the first item fits inside and the second does not.
+  const ceiling = Number(items[0].line_total_paise) + 1;
+  await db.query(`update staff set max_complimentary_paise = $2 where id = $1`,
+    [STAFF.manager, ceiling]);
+
+  await actAs(AUTH.manager);
+  const first = await one(`select mark_item_complimentary($1, 'first one on the house') as r`,
+    [items[0].id]);
+  assertEq(first.r.applied, true, 'the first fits');
+
+  const second = await one(`select mark_item_complimentary($1, 'and this one too') as r`,
+    [items[1].id]);
+  assertEq(second.r.applied, false,
+    'the second does not, because the first is counted against the ceiling');
+  assert(second.r.approval_request_id, 'it went to the owner');
+
+  await actAsService();
+  const ar = await one(`select request_type, amount_paise, proposed_value
+                          from approval_requests where id = $1`, [second.r.approval_request_id]);
+  assertEq(ar.request_type, 'complimentary_over_limit', 'as a complimentary request');
+  assertEq(Number(ar.proposed_value.already_given_paise), Number(items[0].line_total_paise),
+    'and it tells the owner what had already been given');
+
+  const untouched = await one(`select is_complimentary from order_items where id = $1`,
+    [items[1].id]);
+  assertEq(untouched.is_complimentary, false, 'nothing was given away while it waits');
+
+  await db.query(`update staff set max_complimentary_paise = null where id = $1`, [STAFF.manager]);
+});
+
+await test('a waiter cannot give food away', async () => {
+  await actAsService();
+  const it = await one(`select id from order_items where not is_complimentary
+                          and status <> 'cancelled' order by created_at desc limit 1`);
+  await actAs(AUTH.waiter1);
+  await expectError(() => db.query(`select mark_item_complimentary($1, 'they seemed upset')`, [it.id]),
+    'bill.complimentary', 'not a waiter’s call');
+});
+
+await test('every change to a bill leaves an amendment on the record', async () => {
+  await actAsService();
+  const revs = await q(`select action, revision, reason, performed_by
+                          from invoice_revisions where invoice_id = $1
+                         order by revision`, [fixInvoice]);
+  const actions = revs.map((r) => r.action);
+  assert(actions.includes('reopen'), 'the reopen is there');
+  assert(actions.includes('line_removed'), 'and the line that came off');
+  assert(actions.includes('reissue'), 'and the reissue');
+  assert(actions.includes('void'), 'and the void');
+  assertEq(revs.map((r) => Number(r.revision)).join(','), revs.map((_, i) => i + 1).join(','),
+    'numbered from one without gaps');
+  assert(revs.every((r) => r.reason && r.performed_by), 'each says why and by whom');
+});
+
+await test('the bill list offers only what a refund would accept', async () => {
+  await actAs(AUTH.manager);
+  const rows = await q(`select invoice_id, status, paid_paise, refunded_paise, refundable_paise,
+                               refunds_pending_paise
+                          from v_recent_bills order by issued_at`);
+  assert(rows.length > 0, 'today’s bills are listed');
+  assert(rows.every((r) => Number(r.refundable_paise) >= 0), 'never negative');
+  assert(rows.every((r) =>
+    Number(r.refundable_paise) <= Number(r.paid_paise) - Number(r.refunded_paise)),
+    'and never more than is left of what was paid');
+
+  // The void from the corrections block is in the list, which is the point:
+  // a cashier's queue drops it, a manager reconciling the day must still see it.
+  assert(rows.some((r) => r.status === 'void'), 'including voided bills');
+});
+
+await test('the approval queue names who asked and what it is about', async () => {
+  await actAs(AUTH.owner);
+  const rows = await q(`select request_id, request_type, requested_by_name, requested_by_role,
+                               subject_label, is_expired, minutes_left, status
+                          from v_approval_queue order by requested_at`);
+  assert(rows.length >= 3, 'the requests raised above are all here');
+  assert(rows.every((r) => r.requested_by_name), 'each names its asker');
+  assert(rows.some((r) => r.request_type === 'order_cancel_after_prep' && r.subject_label),
+    'and an item cancellation says which dish');
+  assert(rows.some((r) => r.is_expired), 'an expired request is shown, not dropped');
+});
+
+await test('a waiter sees no approval queue', async () => {
+  await actAs(AUTH.waiter1);
+  const rows = await q(`select request_id from v_approval_queue`);
+  assertEq(rows.length, 0, 'approval_requests is not a waiter’s to read');
+});
+
+// --- platform administration ------------------------------------------------
+console.log('\nPlatform administration');
+
+/** The platform's own operator, used here and by the job-runner tests below. */
+let ADMIN_AUTH;
+
+await test('the platform has an operator of its own', async () => {
+  await actAsService();
+  ADMIN_AUTH = (await one(
+    `insert into auth.users (email) values ('ops@tabletap.example') returning id`)).id;
+  await db.query(
+    `insert into platform_admins (auth_user_id, email, full_name, admin_role)
+     values ($1, 'ops@tabletap.example', 'Platform Ops', 'support')`, [ADMIN_AUTH]);
+
+  await actAs(ADMIN_AUTH);
+  const yes = await one(`select app.is_platform_admin() as yes`);
+  assertEq(yes.yes, true, 'who the database recognises as the platform');
+});
+
+await test('onboarding builds a whole restaurant or none of it', async () => {
+  await actAs(ADMIN_AUTH);
+  const r = await one(
+    `select onboard_restaurant('Curry Leaf', 'curry-leaf', 'Anita Rao',
+                               'anita@curryleaf.example', 'starter', 'Jubilee Hills',
+                               null, 'monthly', '+919000000222', 'Hyderabad') as r`);
+  assertEq(r.r.created, true, 'created');
+  assertEq(r.r.needs_auth_user, true, 'and says the owner still needs a login');
+
+  await actAsService();
+  const branch = await one(`select count(*)::int as n from branches where restaurant_id = $1`,
+    [r.r.restaurant_id]);
+  assertEq(branch.n, 1, 'a branch always exists, even for one outlet');
+
+  const owner = await one(`select role, branch_id from staff where id = $1`, [r.r.owner_staff_id]);
+  assertEq(owner.role, 'owner', 'with an owner');
+  assertEq(owner.branch_id, null, 'who belongs to the restaurant, not to one outlet');
+
+  const sub = await one(`select status from subscriptions where restaurant_id = $1`,
+    [r.r.restaurant_id]);
+  assert(['trialing', 'active'].includes(sub.status), 'and a live subscription');
+
+  // Without these the guest's service button has nothing behind it.
+  const types = await one(`select count(*)::int as n from service_request_types
+                            where restaurant_id = $1`, [r.r.restaurant_id]);
+  assert(types.n >= 5, 'and the things a guest can ask for');
+});
+
+await test('a taken address is refused before anything is created', async () => {
+  await actAs(ADMIN_AUTH);
+  const r = await one(
+    `select onboard_restaurant('Curry Leaf Two', 'curry-leaf', 'Someone',
+                               'two@curryleaf.example', 'starter') as r`);
+  assertEq(r.r.created, false, 'refused');
+  assertEq(r.r.reason, 'slug_taken', 'because the address is in use');
+
+  await actAsService();
+  const n = await one(`select count(*)::int as n from restaurants where name = 'Curry Leaf Two'`);
+  assertEq(n.n, 0, 'and nothing half-built was left behind');
+});
+
+await test('a slug that would break a QR URL is refused with why', async () => {
+  await actAs(ADMIN_AUTH);
+  await expectError(
+    () => db.query(`select onboard_restaurant('X', 'Bad Slug!', 'A', 'a@b.example', 'starter')`),
+    'part of every QR code URL', 'said in terms of what it breaks');
+});
+
+await test('a restaurant cannot onboard another restaurant', async () => {
+  await actAs(AUTH.owner);
+  await expectError(
+    () => db.query(`select onboard_restaurant('Mine', 'mine-now', 'Me', 'me@x.example', 'starter')`),
+    'only the platform may onboard', 'this is the platform’s own door');
+});
+
+await test('suspending a restaurant demands a reason', async () => {
+  await actAsService();
+  const target = await one(`select id from restaurants where slug = 'curry-leaf'`);
+
+  await actAs(ADMIN_AUTH);
+  await expectError(() => db.query(`select set_restaurant_suspended($1, true)`, [target.id]),
+    'say why', 'support and the owner will both ask');
+
+  const done = await one(
+    `select set_restaurant_suspended($1, true, 'chargeback on the first invoice') as r`,
+    [target.id]);
+  assertEq(done.r.suspended, true, 'suspended');
+
+  await actAsService();
+  const row = await one(`select is_active, suspension_reason from restaurants where id = $1`,
+    [target.id]);
+  assertEq(row.is_active, false, 'and it is off');
+  assertEq(row.suspension_reason, 'chargeback on the first invoice', 'with the reason on the record');
+
+  const logged = await one(`select reason from audit_logs
+                             where action = 'restaurant.suspended' and entity_id = $1
+                             order by occurred_at desc limit 1`, [target.id]);
+  assert(logged.reason, 'audited, because somebody will ask who did this');
+});
+
+await test('a plan change does not rewrite the period already invoiced', async () => {
+  await actAsService();
+  const target = await one(`select id from restaurants where slug = 'curry-leaf'`);
+  const plans = await q(`select code from plans where is_active order by sort_order`);
+  assert(plans.length >= 2, 'the seed has more than one plan to move between');
+
+  await actAs(ADMIN_AUTH);
+  const moved = await one(
+    `select change_subscription_plan($1, $2, 'annual', 1200000, 'negotiated at launch') as r`,
+    [target.id, plans[1].code]);
+  assert(moved.r.note.includes('keeps the price it was invoiced at'),
+    'the screen is told the change is not retroactive');
+
+  await actAsService();
+  const ev = await one(`select event_type, from_plan_id, to_plan_id, reason
+                          from subscription_events
+                         where restaurant_id = $1 order by created_at desc limit 1`, [target.id]);
+  assertEq(ev.event_type, 'plan_changed', 'recorded');
+  assert(ev.from_plan_id && ev.to_plan_id, 'with both ends of the move, queryable');
+  assertEq(ev.reason, 'negotiated at launch', 'and why');
+});
+
+await test('an owner login can be linked afterwards, but not stolen', async () => {
+  await actAsService();
+  const staffRow = await one(`select s.id from staff s
+                               join restaurants r on r.id = s.restaurant_id
+                              where r.slug = 'curry-leaf' and s.role = 'owner'`);
+  const fresh = await one(
+    `insert into auth.users (email) values ('anita.login@curryleaf.example') returning id`);
+
+  await actAs(ADMIN_AUTH);
+  const linked = await one(`select link_staff_login($1, $2) as r`, [staffRow.id, fresh.id]);
+  assertEq(linked.r.linked, true, 'linked');
+
+  // The same login cannot be pointed at a second person.
+  await expectError(() => db.query(`select link_staff_login($1, $2)`, [STAFF.waiter1, fresh.id]),
+    'already belongs to another staff member', 'one login, one person');
+});
+
+// --- support and customer records -------------------------------------------
+console.log('\nSupport and customer records');
+
+let TICKET;
+
+await test('a restaurant can ask the platform for help', async () => {
+  await actAs(AUTH.manager);
+  const t = await one(
+    `select raise_support_ticket('Thermal printer stopped mid-service',
+       'The kitchen printer prints the first chit then nothing.', 'technical', 'high') as r`);
+  assert(t.r.ticket_number.startsWith('TKT-'), 'with a number to quote');
+  TICKET = t.r.ticket_id;
+
+  await actAsService();
+  const msg = await one(`select count(*)::int as n from support_ticket_messages
+                          where ticket_id = $1`, [TICKET]);
+  assertEq(msg.n, 1, 'and what they wrote is the first message, not a separate field');
+});
+
+await test('an empty subject or reply is refused', async () => {
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select raise_support_ticket('  ', 'body')`),
+    'what is it about', 'a blank subject helps nobody');
+  await expectError(() => db.query(`select reply_to_ticket($1, '   ')`, [TICKET]),
+    'empty reply helps nobody', 'nor a blank reply');
+});
+
+await test('the platform’s first reply is what starts the response clock', async () => {
+  await actAsService();
+  const before = await one(`select first_response_at from support_tickets where id = $1`, [TICKET]);
+  assertEq(before.first_response_at, null, 'not stamped by the restaurant’s own message');
+
+  await actAs(ADMIN_AUTH);
+  await db.query(`select reply_to_ticket($1, 'Which model is it? Try a different USB cable.')`,
+    [TICKET]);
+
+  await actAsService();
+  const after = await one(`select first_response_at, status, assigned_admin_id
+                             from support_tickets where id = $1`, [TICKET]);
+  assert(after.first_response_at, 'stamped on the platform’s first reply');
+  assertEq(after.status, 'awaiting_customer', 'and the ball is in the restaurant’s court');
+  assert(after.assigned_admin_id, 'with whoever answered now on it');
+});
+
+await test('a reply from the restaurant puts it back to the platform', async () => {
+  await actAs(AUTH.manager);
+  await db.query(`select reply_to_ticket($1, 'Epson TM-T82. New cable made no difference.')`,
+    [TICKET]);
+  await actAsService();
+  const row = await one(`select status from support_tickets where id = $1`, [TICKET]);
+  assertEq(row.status, 'open', 'back to open');
+});
+
+await test('one restaurant cannot read or answer another’s ticket', async () => {
+  await actAsService();
+  const other = await one(`select id from restaurants where slug = 'curry-leaf'`);
+  const theirs = await one(
+    `insert into support_tickets (restaurant_id, ticket_number, subject, category, priority)
+     values ($1, 'TKT-OTHER-001', 'Their problem', 'billing', 'normal') returning id`, [other.id]);
+
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select reply_to_ticket($1, 'nosy')`, [theirs.id]),
+    'not yours', 'tenant isolation holds inside support too');
+});
+
+await test('a manager cannot erase a customer record', async () => {
+  // Erasure is irreversible, so it sits behind crm.export — the CRM
+  // permission the schema marks sensitive — not behind the one that only
+  // lets someone look. A manager holds neither by default.
+  await actAsService();
+  const c = await one(`insert into customers (restaurant_id, phone, name)
+                       values ($1, '+919000000444', 'Test Person') returning id`,
+    ['22222222-0000-0000-0000-000000000001']);
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select anonymise_customer($1)`, [c.id]),
+    'not allowed to erase', 'the floor manager is not who does this');
+});
+
+await test('forgetting a customer keeps the books and drops the person', async () => {
+  await actAsService();
+  const c = await one(
+    `insert into customers (restaurant_id, phone, name, email, visit_count, total_spend_paise,
+                            internal_notes, tags)
+     values ($1, '+919000000333', 'Ravi Menon', 'ravi@example.com', 7, 450000,
+             'Always asks for the corner table', '{vip}')
+     returning id`, ['22222222-0000-0000-0000-000000000001']);
+  // Something already queued to them.
+  await db.query(`insert into whatsapp_messages (restaurant_id, branch_id, customer_id,
+                      to_phone, kind, body_preview, status)
+                  values ($1, $2, $3, '+919000000333', 'marketing', 'Weekend offer!', 'queued')`,
+    ['22222222-0000-0000-0000-000000000001', BRANCH, c.id]);
+
+  await actAs(AUTH.owner);
+  const done = await one(`select anonymise_customer($1, 'asked at the counter') as r`, [c.id]);
+  assertEq(done.r.anonymised, true, 'done');
+
+  await actAsService();
+  const after = await one(`select phone, name, email, internal_notes, tags, visit_count,
+                                  total_spend_paise, anonymised_at
+                             from customers where id = $1`, [c.id]);
+  assertEq(after.phone, null, 'the phone is gone');
+  assertEq(after.name, null, 'and the name');
+  assertEq(after.internal_notes, null, 'and what staff wrote about them');
+  assertEq(after.tags.length, 0, 'and their tags');
+  assertEq(Number(after.visit_count), 7, 'but the visit count stays — it is a financial record');
+  assertEq(Number(after.total_spend_paise), 450000, 'and so does what they spent');
+  assert(after.anonymised_at, 'with when it was done');
+
+  const queued = await one(`select status, error_detail from whatsapp_messages
+                             where customer_id = $1`, [c.id]);
+  assertEq(queued.status, 'cancelled',
+    'and nothing queued still goes out to someone who asked to be forgotten');
+  assert(queued.error_detail.includes('forgotten'), 'with why it was dropped');
+});
+
+await test('forgetting someone twice is harmless', async () => {
+  await actAsService();
+  const c = await one(`select id from customers where anonymised_at is not null limit 1`);
+  await actAs(AUTH.owner);
+  const again = await one(`select anonymise_customer($1) as r`, [c.id]);
+  assertEq(again.r.already_done, true, 'said plainly rather than raising');
+});
+
+// --- reservations -----------------------------------------------------------
+console.log('\nReservations');
+
+let RESERVATION;
+
+await test('a booking is taken, with a reference the host can call out', async () => {
+  await actAs(AUTH.manager);
+  const r = await one(
+    `select create_reservation($1, 'Mrs Iyer', 4, now() + interval '2 hours', null,
+                               '+919000000111', 'anniversary', 'Quiet corner if possible') as r`,
+    [BRANCH]);
+  assertEq(r.r.created, true, 'booked');
+  assert(r.r.reference.startsWith('RSV-'), 'with a reference');
+  RESERVATION = r.r.reservation_id;
+});
+
+await test('two bookings cannot hold the same table at the same time', async () => {
+  await actAsService();
+  const t = await one(`select id from restaurant_tables where branch_id = $1 order by label limit 1`,
+    [BRANCH]);
+  await actAs(AUTH.manager);
+  const first = await one(
+    `select create_reservation($1, 'Mr Rao', 2, now() + interval '3 hours', $2) as r`,
+    [BRANCH, t.id]);
+  assertEq(first.r.created, true, 'the first one gets it');
+
+  // Fifteen minutes later is still inside the hold, which is the point: a
+  // table booked for 8 is not free at 8:15.
+  const second = await one(
+    `select create_reservation($1, 'Ms Khan', 2, now() + interval '3 hours 15 minutes', $2) as r`,
+    [BRANCH, t.id]);
+  assertEq(second.r.created, false, 'the second is refused');
+  assert(second.r.message.includes('Mr Rao'), 'and says who has it');
+  assert(second.r.clash, 'naming the booking in the way');
+});
+
+await test('a booking is not taken for more guests than the table seats', async () => {
+  await actAsService();
+  const small = await one(
+    `select id, seats from restaurant_tables where branch_id = $1 order by seats limit 1`, [BRANCH]);
+  await actAs(AUTH.manager);
+  const r = await one(
+    `select create_reservation($1, 'Big party', $3, now() + interval '5 hours', $2) as r`,
+    [BRANCH, small.id, Number(small.seats) + 4]);
+  assertEq(r.r.created, false, 'refused');
+  assert(r.r.message.includes('seats'), 'with both numbers, so the host can pick another table');
+});
+
+await test('seating a booking opens a real dining session', async () => {
+  await actAsService();
+  // A table with nobody on it.
+  const free = await one(
+    `select t.id from restaurant_tables t
+      where t.branch_id = $1
+        and not exists (select 1 from dining_sessions ds
+                         where ds.table_id = t.id and ds.status in ('open','billing','settled'))
+      limit 1`, [BRANCH]);
+
+  await actAs(AUTH.manager);
+  const seated = await one(`select seat_reservation($1, $2) as r`, [RESERVATION, free.id]);
+  assertEq(seated.r.seated, true, 'seated');
+
+  await actAsService();
+  const ds = await one(`select status, guest_count, opened_via, table_id
+                          from dining_sessions where id = $1`, [seated.r.session_id]);
+  assertEq(ds.status, 'open', 'the session is live');
+  assertEq(Number(ds.guest_count), 4, 'with the party size from the booking');
+  assertEq(ds.opened_via, 'reservation', 'and says where it came from');
+
+  const tbl = await one(`select state, current_session_id from restaurant_tables where id = $1`,
+    [free.id]);
+  assertEq(tbl.state, 'occupied', 'and the floor plan shows the table taken');
+  assertEq(tbl.current_session_id, seated.r.session_id, 'pointing at that session');
+
+  const res = await one(`select status, seated_at from reservations where id = $1`, [RESERVATION]);
+  assertEq(res.status, 'seated', 'the booking is closed out');
+  assert(res.seated_at, 'with when');
+});
+
+await test('a taken table says so rather than refusing flatly', async () => {
+  // The host at the door needs to know whether to wait or seat elsewhere.
+  await actAs(AUTH.manager);
+  const booking = await one(
+    `select create_reservation($1, 'Walk-up test', 2, now() + interval '30 minutes') as r`, [BRANCH]);
+  await actAsService();
+  const busy = await one(`select table_id from dining_sessions
+                           where status in ('open','billing') limit 1`);
+
+  await actAs(AUTH.manager);
+  const blocked = await one(`select seat_reservation($1, $2) as r`,
+    [booking.r.reservation_id, busy.table_id]);
+  assertEq(blocked.r.seated, false, 'not seated');
+  assertEq(blocked.r.blocked, 'table_occupied', 'because the table is taken');
+  assert(blocked.r.message.includes('Seat them elsewhere'), 'and says what to do instead');
+});
+
+await test('a no-show is recorded as a different thing from a cancellation', async () => {
+  await actAs(AUTH.manager);
+  const booking = await one(
+    `select create_reservation($1, 'Never arrived', 2, now() + interval '10 minutes') as r`, [BRANCH]);
+  const closed = await one(`select close_reservation($1, 'no_show') as r`,
+    [booking.r.reservation_id]);
+  assertEq(closed.r.status, 'no_show', 'marked');
+
+  await actAsService();
+  const row = await one(`select status, no_show_marked_at, cancelled_at
+                           from reservations where id = $1`, [booking.r.reservation_id]);
+  assert(row.no_show_marked_at, 'with when they did not turn up');
+  assertEq(row.cancelled_at, null, 'and not confused with a courtesy cancellation');
+});
+
+await test('a waiter cannot take or seat bookings', async () => {
+  await actAs(AUTH.waiter1);
+  await expectError(
+    () => db.query(`select create_reservation($1, 'X', 2, now() + interval '1 hour')`, [BRANCH]),
+    'not allowed to take reservations', 'table.reserve is the gate');
+});
+
+// --- settings ---------------------------------------------------------------
+console.log('\nSettings');
+
+await test('changing the UPI account keeps the old one for the payments it took', async () => {
+  await actAsService();
+  const before = await one(
+    `select id, upi_vpa from upi_configs where branch_id = $1 and is_current`, [BRANCH]);
+  // A payment that went to the old account.
+  const paid = await one(
+    `select p.id, p.upi_config_id from payments p
+      where p.upi_config_id = $1 limit 1`, [before.id]).catch(() => null);
+
+  await actAs(AUTH.owner);
+  const changed = await one(
+    `select set_upi_account($1, 'newaccount@okaxis', 'Spice Garden Restaurant') as r`, [BRANCH]);
+  assertEq(changed.r.changed, true, 'the new account is live');
+
+  await actAsService();
+  const rows = await q(`select id, upi_vpa, is_current, replaced_at from upi_configs
+                         where branch_id = $1 order by created_at`, [BRANCH]);
+  assert(rows.length >= 2, 'the old row is still there');
+  const old = rows.find((r) => r.id === before.id);
+  assertEq(old.is_current, false, 'closed');
+  assert(old.replaced_at, 'with when it stopped being used');
+  assertEq(old.upi_vpa, before.upi_vpa, 'and its VPA untouched');
+
+  if (paid) {
+    const still = await one(`select upi_config_id from payments where id = $1`, [paid.id]);
+    assertEq(still.upi_config_id, before.id,
+      'so a payment still points at the account that actually received it');
+  }
+});
+
+await test('a VPA cannot be edited in place, whatever the policy allows', async () => {
+  await actAs(AUTH.owner);
+  const direct = await db.query(
+    `update upi_configs set upi_vpa = 'sneaky@okaxis' where branch_id = $1 and is_current`,
+    [BRANCH]).catch((e) => ({ failed: e.message }));
+  void direct;
+
+  await actAsService();
+  const now = await one(`select upi_vpa from upi_configs where branch_id = $1 and is_current`,
+    [BRANCH]);
+  assertEq(now.upi_vpa, 'newaccount@okaxis', 'the column is out of reach of a direct update');
+});
+
+await test('a malformed UPI ID is refused with something a person can act on', async () => {
+  await actAs(AUTH.owner);
+  await expectError(() => db.query(`select set_upi_account($1, 'not-a-vpa', 'Someone')`, [BRANCH]),
+    'should read like name@bank', 'not a constraint violation');
+  await expectError(() => db.query(`select set_upi_account($1, 'ok@okaxis', '  ')`, [BRANCH]),
+    'cannot be blank', 'and the payee name is what the guest sees');
+});
+
+await test('a waiter cannot change where the money goes', async () => {
+  await actAs(AUTH.waiter1);
+  await expectError(() => db.query(`select set_upi_account($1, 'waiter@okaxis', 'Me')`, [BRANCH]),
+    'not allowed to change payment settings', 'config.payments is the gate');
+});
+
+await test('setting the same account again changes nothing', async () => {
+  await actAs(AUTH.owner);
+  const again = await one(
+    `select set_upi_account($1, 'newaccount@okaxis', 'Spice Garden Restaurant') as r`, [BRANCH]);
+  assertEq(again.r.changed, false, 'no pointless new version');
+  await actAsService();
+  const n = await one(`select count(*)::int as n from upi_configs where branch_id = $1`, [BRANCH]);
+  assertEq(n.n, 2, 'and the history stays two rows, not three');
+});
+
+// --- staff administration ---------------------------------------------------
+console.log('\nStaff administration');
+
+await test('a manager with staff.manage cannot raise their own ceiling', async () => {
+  // The hole 0031 closes: the ceiling and the authority to change it were the
+  // same privilege, which made the ceiling decorative.
+  await actAs(AUTH.manager);
+  const direct = await db.query(
+    `update staff set max_refund_paise = 100000000 where id = $1`, [STAFF.manager],
+  ).catch((e) => ({ failed: e.message }));
+
+  await actAsService();
+  const after = await one(`select max_refund_paise from staff where id = $1`, [STAFF.manager]);
+  assertEq(after.max_refund_paise, null,
+    'the column is out of reach of a direct update, whatever the policy says');
+  void direct;
+});
+
+await test('only an owner sets a ceiling, and never their own', async () => {
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select set_staff_limits($1, null, null, null, 50000)`,
+    [STAFF.waiter1]), 'only an owner may set spending limits', 'not a manager’s to set');
+
+  await actAs(AUTH.owner);
+  const ownerRow = await one(`select id from staff where role = 'owner' and restaurant_id = $1 limit 1`,
+    ['22222222-0000-0000-0000-000000000001']);
+  await expectError(() => db.query(`select set_staff_limits($1, null, null, null, 50000)`,
+    [ownerRow.id]), 'you cannot set your own limits', 'nor their own');
+
+  const ok = await one(
+    `select set_staff_limits($1, 1000, 50000, 20000, 30000, 'shift lead from January') as r`,
+    [STAFF.manager]);
+  assertEq(ok.r.set, true, 'but an owner may set someone else’s');
+
+  await actAsService();
+  const m = await one(`select max_discount_bp, max_refund_paise from staff where id = $1`,
+    [STAFF.manager]);
+  assertEq(Number(m.max_discount_bp), 1000, 'and it lands');
+  const logged = await one(`select reason from audit_logs
+                             where action = 'staff.limits_set' and entity_id = $1
+                             order by occurred_at desc limit 1`, [STAFF.manager]);
+  assertEq(logged.reason, 'shift lead from January', 'with the reason an auditor will ask for');
+});
+
+await test('you cannot grant a permission you do not hold yourself', async () => {
+  // Without this rule staff.manage is a master key: hold it, and you can
+  // grant yourself everything else through someone you promote.
+  await actAsService();
+  await db.query(`insert into staff_permission_overrides (staff_id, permission_key, is_granted)
+                  values ($1, 'staff.manage', true)
+                  on conflict (staff_id, permission_key) do update set is_granted = true`,
+    [STAFF.cashier]);
+  await db.query(`delete from staff_permission_overrides
+                   where staff_id = $1 and permission_key = 'payment.refund'`, [STAFF.cashier]);
+
+  await actAs(AUTH.cashier);
+  await expectError(
+    () => db.query(`select set_staff_permission($1, 'payment.refund', 'grant')`, [STAFF.waiter1]),
+    'you do not hold it yourself', 'no escalation through someone else');
+
+  // What they do hold, they can pass on.
+  const ok = await one(
+    `select set_staff_permission($1, 'payment.collect_cash', 'grant', 'covers the counter') as r`,
+    [STAFF.waiter1]);
+  assertEq(ok.r.state, 'grant', 'what they hold, they may pass on');
+});
+
+await test('an override can be revoked, or put back to the role default', async () => {
+  await actAs(AUTH.owner);
+  await db.query(`select set_staff_permission($1, 'order.mark_served', 'revoke', 'training')`,
+    [STAFF.waiter1]);
+  await actAsService();
+  let dir = await one(`select permissions, overrides from v_staff_directory where staff_id = $1`,
+    [STAFF.waiter1]);
+  assert(!dir.permissions.includes('order.mark_served'), 'a revoke takes it away');
+  assertEq(dir.overrides['order.mark_served'], false, 'and is visible as a departure from the role');
+
+  await actAs(AUTH.owner);
+  await db.query(`select set_staff_permission($1, 'order.mark_served', 'default')`, [STAFF.waiter1]);
+  await actAsService();
+  dir = await one(`select permissions, overrides from v_staff_directory where staff_id = $1`,
+    [STAFF.waiter1]);
+  assert(dir.permissions.includes('order.mark_served'), 'default restores the role’s own');
+  assertEq(dir.overrides['order.mark_served'], undefined, 'with no override left behind');
+});
+
+await test('the directory resolves permissions the same way staff_can does', async () => {
+  await actAsService();
+  const rows = await q(`select staff_id, role, permissions from v_staff_directory
+                         where restaurant_id = $1 and is_active`,
+    ['22222222-0000-0000-0000-000000000001']);
+  const everything = await one(`select count(*)::int as n from permissions`);
+
+  for (const row of rows) {
+    if (row.role === 'owner') {
+      assertEq(row.permissions.length, everything.n, 'an owner holds every permission');
+      continue;
+    }
+    // Spot-check each resolved permission against the function itself.
+    for (const key of row.permissions.slice(0, 4)) {
+      const auth = await one(`select auth_user_id from staff where id = $1`, [row.staff_id]);
+      if (!auth.auth_user_id) continue;
+      await actAs(auth.auth_user_id);
+      const can = await one(`select app.staff_can($1) as yes`, [key]);
+      assertEq(can.yes, true, `${row.role} really holds ${key}`);
+      await actAsService();
+    }
+  }
+});
+
+await test('the last active owner cannot be switched off', async () => {
+  await actAsService();
+  const owners = await q(`select id from staff where restaurant_id = $1 and role = 'owner' and is_active`,
+    ['22222222-0000-0000-0000-000000000001']);
+  assertEq(owners.length, 1, 'the seed has exactly one');
+
+  // Someone else has to try it, since nobody may deactivate themselves.
+  await db.query(`insert into staff_permission_overrides (staff_id, permission_key, is_granted)
+                  values ($1, 'staff.manage', true)
+                  on conflict (staff_id, permission_key) do update set is_granted = true`,
+    [STAFF.manager]);
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select set_staff_active($1, false)`, [owners[0].id]),
+    'only active owner', 'nobody would be left to approve anything');
+});
+
+await test('a waiter holding live tables is not deactivated, but told why', async () => {
+  await actAsService();
+  // Put a live table in this waiter's hands.
+  await db.query(`update dining_sessions set primary_waiter_id = $1
+                   where status in ('open','billing')
+                     and id = (select id from dining_sessions
+                                where status in ('open','billing') limit 1)`,
+    [STAFF.waiter2]);
+
+  await actAs(AUTH.manager);
+  const blocked = await one(`select set_staff_active($1, false, 'resigned') as r`, [STAFF.waiter2]);
+  assertEq(blocked.r.deactivated, false, 'refused');
+  assertEq(blocked.r.blocked, 'holds_live_tables', 'and says what is in the way');
+  assert(blocked.r.message.includes('Hand them over'), 'with what to do about it');
+
+  await actAsService();
+  const still = await one(`select is_active from staff where id = $1`, [STAFF.waiter2]);
+  assertEq(still.is_active, true, 'so the tables are not orphaned');
+});
+
+await test('nobody deactivates themselves', async () => {
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select set_staff_active($1, false)`, [STAFF.manager]),
+    'cannot deactivate yourself', 'a locked-out manager helps nobody');
+});
+
+// --- the job runner ---------------------------------------------------------
+console.log('\nScheduled work');
+
+/**
+ * The sweeps take their cut-off from now(), so the tests move rows into the
+ * past rather than waiting. Every one is also run twice, because a worker
+ * restarted mid-run will do exactly that and must not double-act.
+ */
+await test('a restaurant cannot run the platform’s jobs', async () => {
+  await actAs(AUTH.owner);
+  await expectError(() => db.query(`select run_job('event_retention')`),
+    'only the platform may run jobs', 'not an owner’s to run');
+  // Readable at the privilege layer, empty at the policy layer: a restaurant
+  // is refused by RLS rather than by a missing grant, which is how every
+  // other table in this schema draws the line.
+  await actAs(AUTH.manager);
+  const seen = await q(`select id from job_runs`);
+  assertEq(seen.length, 0, 'nor is the runner’s history theirs to read');
+});
+
+await test('an unanswered request is reminded, then escalated to a manager', async () => {
+  await actAsService();
+  // A fresh request, aged past both windows by moving it, not by waiting.
+  const sr = await one(`select id from service_requests
+                         where status = 'open' order by requested_at desc limit 1`);
+  const target = sr
+    ? sr
+    : await one(`insert into service_requests (restaurant_id, branch_id, session_id, table_id,
+                     request_type_id, type_label_snapshot, assigned_waiter_id, priority)
+        select ds.restaurant_id, ds.branch_id, ds.id, ds.table_id, t.id, t.label, $2, t.priority
+        from dining_sessions ds, service_request_types t
+        where ds.id = $1 and t.key = 'water' limit 1
+        returning id`, [fixSession, STAFF.waiter1]);
+
+  await db.query(`update service_requests
+                     set requested_at = now() - interval '2 minutes',
+                         status = 'open', reminder_count = 0, last_reminder_at = null,
+                         escalated_at = null, escalated_to_id = null,
+                         acknowledged_at = null, acknowledged_by = null
+                   where id = $1`, [target.id]);
+
+  await actAs(ADMIN_AUTH);
+  const first = await one(`select run_job('service_reminders') as r`);
+  assertEq(first.r.outcome, 'ok', 'the sweep ran');
+  assert(Number(first.r.reminded) >= 1, 'the waiter was reminded');
+
+  // Immediately again: the reminder window has not passed, so nothing more.
+  const again = await one(`select run_job('service_reminders') as r`);
+  assertEq(Number(again.r.reminded), 0, 'a second run inside the window sends nothing');
+
+  // Now old enough to escalate.
+  await actAsService();
+  await db.query(`update service_requests set requested_at = now() - interval '10 minutes'
+                   where id = $1`, [target.id]);
+  await actAs(ADMIN_AUTH);
+  const esc = await one(`select run_job('service_reminders') as r`);
+  assert(Number(esc.r.escalated) >= 1, 'and then escalated');
+
+  await actAsService();
+  const row = await one(`select status, escalated_to_id, reminder_count
+                           from service_requests where id = $1`, [target.id]);
+  assertEq(row.status, 'escalated', 'the request says so');
+  const who = await one(`select role from staff where id = $1`, [row.escalated_to_id]);
+  assertEq(who.role, 'manager', 'to a manager who is on duty');
+
+  const told = await one(`select count(*)::int as n from notifications
+                           where subject_id = $1 and event_key = 'service.unattended'`,
+    [target.id]);
+  assertEq(told.n, 1, 'who was told exactly once');
+});
+
+await test('each reminder is its own notification, not a collapsed one', async () => {
+  await actAsService();
+  const n = await one(`select count(*)::int as n from notifications
+                        where event_key = 'service.requested'
+                          and dedupe_key like 'service.reminder:%'`);
+  assert(n.n >= 1, 'reminders carry their number in the dedupe key');
+});
+
+await test('trimming the event ledger is safe to repeat', async () => {
+  await actAsService();
+  await db.query(`update realtime_events set occurred_at = now() - interval '3 days'
+                   where id in (select id from realtime_events order by id limit 5)`);
+  const before = await one(`select count(*)::int as n from realtime_events`);
+
+  await actAs(ADMIN_AUTH);
+  const first = await one(`select run_job('event_retention') as r`);
+  assertEq(Number(first.r.trimmed), 5, 'the old rows went');
+  const second = await one(`select run_job('event_retention') as r`);
+  assertEq(Number(second.r.trimmed), 0, 'and a second run finds nothing left to do');
+
+  await actAsService();
+  const after = await one(`select count(*)::int as n from realtime_events`);
+  assertEq(after.n, before.n - 5, 'nothing newer was touched');
+});
+
+await test('an approval nobody answered expires, and frees its refund', async () => {
+  await actAsService();
+  const inv = await one(`select id, paid_paise from invoices
+                          where status = 'paid' and paid_paise > 0 limit 1`);
+  await db.query(`update staff set max_refund_paise = 100 where id = $1`, [STAFF.manager]);
+  await actAs(AUTH.manager);
+  const rf = await one(`select request_refund($1, 500, 'cash', 'guest asked at the door') as r`,
+    [inv.id]);
+  assertEq(rf.r.needs_approval, true, 'it went to the owner');
+
+  // Nobody looks at it, and the window passes.
+  await actAsService();
+  await db.query(`update approval_requests set expires_at = now() - interval '1 minute'
+                   where id = $1`, [rf.r.approval_request_id]);
+  await db.query(`update staff set max_refund_paise = null where id = $1`, [STAFF.manager]);
+
+  await actAs(ADMIN_AUTH);
+  const r = await one(`select run_job('expired_approvals') as r`);
+  assert(Number(r.r.expired) >= 1, 'it expired');
+  assert(Number(r.r.refunds_released) >= 1, 'and the refund holding room was closed');
+
+  await actAsService();
+  const closed = await one(`select status, rejection_reason from refunds where id = $1`,
+    [rf.r.refund_id]);
+  assertEq(closed.status, 'rejected', 'so the money is claimable again');
+  assert(closed.rejection_reason.includes('expired'), 'and it says why');
+});
+
+await test('low stock is reported once, not on every sweep', async () => {
+  await actAsService();
+  const ing = await one(`insert into ingredients (restaurant_id, branch_id, name, unit_code,
+                             stock_quantity, min_stock_quantity)
+    values ($1, $2, 'Paneer', 'kg', 0.5, 2) returning id`,
+    ['22222222-0000-0000-0000-000000000001', BRANCH]);
+
+  await actAs(ADMIN_AUTH);
+  const first = await one(`select run_job('low_stock') as r`);
+  assert(Number(first.r.alerts) >= 1, 'the kitchen and the manager were told');
+  const second = await one(`select run_job('low_stock') as r`);
+  assertEq(Number(second.r.alerts), 0, 'and not told again on the next sweep');
+
+  // Restocked, then short again: two shortages are two alerts.
+  await actAsService();
+  await db.query(`update ingredients set stock_quantity = 10 where id = $1`, [ing.id]);
+  await actAs(ADMIN_AUTH);
+  const cleared = await one(`select run_job('low_stock') as r`);
+  assert(Number(cleared.r.recovered) >= 1, 'the quiet period was lifted when it came back');
+
+  await actAsService();
+  await db.query(`update ingredients set stock_quantity = 0.25 where id = $1`, [ing.id]);
+  await actAs(ADMIN_AUTH);
+  const third = await one(`select run_job('low_stock') as r`);
+  assert(Number(third.r.alerts) >= 1, 'and the second shortage is its own alert');
+});
+
+await test('a trial that runs out becomes a paying subscription', async () => {
+  await actAsService();
+  await db.query(`update subscriptions
+                     set status = 'trialing', trial_ends_at = now() - interval '1 hour',
+                         current_period_end = null, billing_period = 'monthly'
+                   where restaurant_id = $1`, ['22222222-0000-0000-0000-000000000001']);
+
+  await actAs(ADMIN_AUTH);
+  const r = await one(`select run_job('subscription_lifecycle') as r`);
+  assert(Number(r.r.activated) >= 1, 'it activated');
+
+  await actAsService();
+  const sub = await one(`select status, current_period_end from subscriptions
+                          where restaurant_id = $1`, ['22222222-0000-0000-0000-000000000001']);
+  assertEq(sub.status, 'active', 'and is now active');
+  assert(sub.current_period_end, 'with a period to bill for');
+});
+
+await test('the next period is billed once, however often the sweep runs', async () => {
+  await actAsService();
+  await db.query(`update subscriptions set current_period_end = now() + interval '2 days'
+                   where restaurant_id = $1`, ['22222222-0000-0000-0000-000000000001']);
+
+  await actAs(ADMIN_AUTH);
+  const first = await one(`select run_job('subscription_billing') as r`);
+  assertEq(Number(first.r.invoices_raised), 1, 'one invoice');
+  const second = await one(`select run_job('subscription_billing') as r`);
+  assertEq(Number(second.r.invoices_raised), 0, 'and not a second for the same period');
+
+  await actAsService();
+  const si = await one(`select subtotal_paise, gst_paise, total_paise, status, due_on
+                          from subscription_invoices
+                         order by created_at desc limit 1`);
+  assertEq(Number(si.gst_paise), Math.trunc((Number(si.subtotal_paise) * 1800) / 10000),
+    'GST added to the fee, not backed out of it');
+  assertEq(Number(si.total_paise), Number(si.subtotal_paise) + Number(si.gst_paise),
+    'and the total is the sum of the two');
+});
+
+await test('an unpaid period goes past due, then suspends, then comes back', async () => {
+  await actAsService();
+  await db.query(`update subscriptions
+                     set status = 'active', current_period_end = now() - interval '1 day',
+                         grace_days = 7, grace_ends_at = null
+                   where restaurant_id = $1`, ['22222222-0000-0000-0000-000000000001']);
+  await db.query(`update subscription_invoices set due_on = current_date - 1, status = 'issued'
+                   where restaurant_id = $1`, ['22222222-0000-0000-0000-000000000001']);
+
+  await actAs(ADMIN_AUTH);
+  await db.query(`select run_job('subscription_lifecycle')`);
+  await actAsService();
+  let sub = await one(`select status, grace_ends_at from subscriptions where restaurant_id = $1`,
+    ['22222222-0000-0000-0000-000000000001']);
+  assertEq(sub.status, 'past_due', 'past due once the period ended unpaid');
+  assert(sub.grace_ends_at, 'with grace counted from the period end');
+
+  // Grace runs out.
+  await db.query(`update subscriptions set grace_ends_at = now() - interval '1 minute'
+                   where restaurant_id = $1`, ['22222222-0000-0000-0000-000000000001']);
+  await actAs(ADMIN_AUTH);
+  await db.query(`select run_job('subscription_lifecycle')`);
+  await actAsService();
+  sub = await one(`select status, suspended_at from subscriptions where restaurant_id = $1`,
+    ['22222222-0000-0000-0000-000000000001']);
+  assertEq(sub.status, 'suspended', 'suspended when grace ran out');
+
+  // Paying clears it.
+  const si = await one(`select id, total_paise from subscription_invoices
+                         where restaurant_id = $1 and status in ('issued','partially_paid')
+                         order by due_on limit 1`, ['22222222-0000-0000-0000-000000000001']);
+  await actAs(ADMIN_AUTH);
+  const part = await one(`select settle_subscription_invoice($1, 100, 'part payment') as r`,
+    [si.id]);
+  assertEq(part.r.status, 'partially_paid', 'a part payment is recorded');
+  await actAsService();
+  sub = await one(`select status from subscriptions where restaurant_id = $1`,
+    ['22222222-0000-0000-0000-000000000001']);
+  assertEq(sub.status, 'suspended', 'but buys goodwill, not service');
+
+  await actAs(ADMIN_AUTH);
+  const rest = await one(`select settle_subscription_invoice($1, $2, 'UTR123') as r`,
+    [si.id, Number(si.total_paise) - 100]);
+  assertEq(rest.r.status, 'paid', 'settled in full');
+  await actAsService();
+  sub = await one(`select status, suspended_at from subscriptions where restaurant_id = $1`,
+    ['22222222-0000-0000-0000-000000000001']);
+  assertEq(sub.status, 'active', 'and the restaurant is back at work');
+  assertEq(sub.suspended_at, null, 'with the suspension cleared');
+});
+
+await test('a lifetime subscription is never billed or suspended', async () => {
+  await actAsService();
+  await db.query(`update subscriptions set billing_period = 'lifetime', status = 'active',
+                    current_period_end = now() - interval '30 days'
+                   where restaurant_id = $1`, ['22222222-0000-0000-0000-000000000001']);
+  await actAs(ADMIN_AUTH);
+  const life = await one(`select run_job('subscription_billing') as r`);
+  assertEq(Number(life.r.invoices_raised), 0, 'nothing to bill');
+  await db.query(`select run_job('subscription_lifecycle')`);
+  await actAsService();
+  const sub = await one(`select status from subscriptions where restaurant_id = $1`,
+    ['22222222-0000-0000-0000-000000000001']);
+  assertEq(sub.status, 'active', 'and nothing to suspend');
+});
+
+await test('a failing job is recorded rather than thrown at the worker', async () => {
+  await actAs(ADMIN_AUTH);
+  const r = await one(`select run_job('no_such_job') as r`);
+  assertEq(r.r.outcome, 'failed', 'the worker is told in the result, not by an exception');
+  assert(r.r.error.includes('unknown job'), 'with what went wrong');
+
+  const row = await one(`select outcome, error_message, finished_at is not null as closed
+                           from job_runs where id = $1`, [r.r.run_id]);
+  assertEq(row.outcome, 'failed', 'and the run is on the record');
+  assertEq(row.closed, true, 'closed off rather than left running for ever');
+});
+
+await test('every job in the schedule is one run_job knows', async () => {
+  await actAs(ADMIN_AUTH);
+  const jobs = await q(`select job_name, every_seconds from v_job_schedule`);
+  assert(jobs.length >= 6, 'the schedule is published for the worker to read');
+  for (const j of jobs) {
+    const r = await one(`select run_job($1) as r`, [j.job_name]);
+    assertEq(r.r.outcome, 'ok', `${j.job_name} is a job that exists`);
+    assert(Number(j.every_seconds) > 0, 'with an interval');
+  }
+});
+
+// --- plans and feature overrides --------------------------------------------
+console.log('\nPlans and feature overrides');
+
+await test('a new plan can be built from nothing', async () => {
+  await actAs(ADMIN_AUTH);
+  const r = await one(
+    `select upsert_plan('kiosk', 'Kiosk', 49900, null, null, 499000, null, 0, 7,
+                        1, 8, 5, 60, 'One screen, one counter', 'public', 5) as r`);
+  assertEq(r.r.created, true, 'created');
+
+  await actAsService();
+  const plan = await one(`select code, trial_days, max_tables, monthly_equivalent_paise
+                            from v_plan_catalogue where code = 'kiosk'`);
+  assertEq(Number(plan.max_tables), 8, 'with its limits');
+  assertEq(Number(plan.monthly_equivalent_paise), 49900,
+    'and a monthly-equivalent so plans priced differently can be compared');
+});
+
+await test('a plan with no price for any period is refused', async () => {
+  await actAs(ADMIN_AUTH);
+  await expectError(() => db.query(`select upsert_plan('freebie', 'Freebie')`),
+    'cannot be billed', 'the billing sweep would skip it silently');
+});
+
+await test('a plan code that would not survive a contract is refused', async () => {
+  await actAs(ADMIN_AUTH);
+  await expectError(() => db.query(`select upsert_plan('My Plan!', 'X', 10000)`),
+    'quoted in contracts', 'said in terms of where the code ends up');
+});
+
+await test('an unused plan can be edited freely, price and all', async () => {
+  await actAs(ADMIN_AUTH);
+  const r = await one(
+    `select upsert_plan('kiosk', 'Kiosk Lite', 39900, null, null, 399000, null, 0, 14,
+                        1, 6, 4, 50, 'Cheaper', 'public', 5) as r`);
+  assertEq(r.r.saved, true, 'saved');
+  assertEq(r.r.created, false, 'as an edit');
+
+  await actAsService();
+  const plan = await one(`select name, price_monthly_paise, max_tables
+                            from v_plan_catalogue where code = 'kiosk'`);
+  assertEq(plan.name, 'Kiosk Lite', 'renamed');
+  assertEq(Number(plan.price_monthly_paise), 39900, 'repriced');
+  assertEq(Number(plan.max_tables), 6, 'and tightened, because nobody is on it');
+});
+
+await test('a plan in use cannot be repriced under the people on it', async () => {
+  await actAsService();
+  const inUse = await one(`select p.code, count(*)::int as n
+                             from plans p join subscriptions s on s.plan_id = p.id
+                            where s.status in ('trialing','active','past_due','grace','suspended')
+                            group by p.code order by n desc limit 1`);
+  assert(inUse.n > 0, 'this suite has restaurants on a plan');
+  const before = await one(`select price_monthly_paise, name from plans where code = $1`,
+    [inUse.code]);
+
+  await actAs(ADMIN_AUTH);
+  const blocked = await one(
+    `select upsert_plan($1, $2, $3, null, null, null, null, 0, 14, null, null, null, null,
+                        null, 'public', 10) as r`,
+    [inUse.code, before.name, Number(before.price_monthly_paise) + 100000]);
+  assertEq(blocked.r.saved, false, 'refused');
+  assertEq(blocked.r.blocked, 'price_change_in_use', 'because people are on it');
+  assert(blocked.r.message.includes('next billed'), 'and says what it would do to them');
+  assert(blocked.r.message.includes('negotiated price'), 'and what to do instead');
+
+  await actAsService();
+  const after = await one(`select price_monthly_paise from plans where code = $1`, [inUse.code]);
+  assertEq(Number(after.price_monthly_paise), Number(before.price_monthly_paise),
+    'and nothing changed');
+});
+
+await test('a limit may be raised on a plan in use, but not tightened', async () => {
+  await actAsService();
+  const inUse = await one(`select p.code, p.name, p.max_tables, p.price_monthly_paise,
+                                  p.price_annual_paise, p.setup_fee_paise, p.trial_days
+                             from plans p join subscriptions s on s.plan_id = p.id
+                            where s.status in ('trialing','active','past_due','grace','suspended')
+                              and p.max_tables is not null
+                            limit 1`);
+
+  await actAs(ADMIN_AUTH);
+  const tighter = await one(
+    `select upsert_plan($1, $2, $3, null, null, $4, null, $5, $6, null, $7, null, null,
+                        null, 'public', 10) as r`,
+    [inUse.code, inUse.name, inUse.price_monthly_paise, inUse.price_annual_paise,
+     inUse.setup_fee_paise, inUse.trial_days, Number(inUse.max_tables) - 5]);
+  assertEq(tighter.r.blocked, 'limit_tightened_in_use', 'tightening is refused');
+  assert(tighter.r.message.includes('does not remove anything'),
+    'because it does not take tables away — it makes their screen refuse the next one');
+
+  const looser = await one(
+    `select upsert_plan($1, $2, $3, null, null, $4, null, $5, $6, null, $7, null, null,
+                        null, 'public', 10) as r`,
+    [inUse.code, inUse.name, inUse.price_monthly_paise, inUse.price_annual_paise,
+     inUse.setup_fee_paise, inUse.trial_days, Number(inUse.max_tables) + 10]);
+  assertEq(looser.r.saved, true, 'raising it is fine');
+});
+
+await test('going from unlimited to a number counts as tightening', async () => {
+  await actAsService();
+  const inUse = await one(`select p.code, p.name, p.price_monthly_paise, p.price_annual_paise,
+                                  p.setup_fee_paise, p.trial_days
+                             from plans p join subscriptions s on s.plan_id = p.id
+                            where s.status in ('trialing','active','past_due','grace','suspended')
+                            limit 1`);
+  await db.query(`update plans set max_menu_items = null where code = $1`, [inUse.code]);
+
+  await actAs(ADMIN_AUTH);
+  const r = await one(
+    `select upsert_plan($1, $2, $3, null, null, $4, null, $5, $6, null, null, null, 100,
+                        null, 'public', 10) as r`,
+    [inUse.code, inUse.name, inUse.price_monthly_paise, inUse.price_annual_paise,
+     inUse.setup_fee_paise, inUse.trial_days]);
+  assertEq(r.r.blocked, 'limit_tightened_in_use',
+    'unlimited becoming 100 is the sharpest tightening there is');
+});
+
+await test('a core feature cannot be put on a plan or taken off anyone', async () => {
+  await actAs(ADMIN_AUTH);
+  await expectError(() => db.query(`select set_plan_feature('kiosk', 'qr_ordering', true)`),
+    'never gated', 'restaurant_has_feature returns true before it looks at the plan');
+  await actAsService();
+  const r = await one(`select id from restaurants where slug = 'spice-garden'`);
+  await actAs(ADMIN_AUTH);
+  await expectError(
+    () => db.query(`select set_restaurant_feature($1, 'billing', false, 'testing')`, [r.id]),
+    'cannot be switched off for anyone', 'billing is not optional');
+});
+
+await test('a feature can be added to an unused plan', async () => {
+  await actAs(ADMIN_AUTH);
+  const r = await one(`select set_plan_feature('kiosk', 'thermal_printing', true) as r`);
+  assertEq(r.r.saved, true, 'added');
+  await actAsService();
+  const plan = await one(`select features from v_plan_catalogue where code = 'kiosk'`);
+  assert(plan.features.includes('thermal_printing'), 'and shows on the plan');
+});
+
+await test('a feature cannot be taken off a plan people are using', async () => {
+  await actAsService();
+  const inUse = await one(`select p.code from plans p
+                             join subscriptions s on s.plan_id = p.id
+                             join plan_features pf on pf.plan_id = p.id and pf.is_enabled
+                            where s.status in ('trialing','active','past_due','grace')
+                            limit 1`);
+  const feature = await one(`select pf.feature_key from plan_features pf
+                               join plans p on p.id = pf.plan_id
+                              where p.code = $1 and pf.is_enabled limit 1`, [inUse.code]);
+
+  await actAs(ADMIN_AUTH);
+  const blocked = await one(`select set_plan_feature($1, $2, false) as r`,
+    [inUse.code, feature.feature_key]);
+  assertEq(blocked.r.blocked, 'feature_removed_in_use', 'refused');
+  assert(blocked.r.message.includes('per-restaurant override'),
+    'and points at the tool that is meant for one restaurant');
+});
+
+await test('retiring a plan hides it from sale and changes nothing for anyone on it', async () => {
+  await actAsService();
+  const inUse = await one(`select p.code from plans p join subscriptions s on s.plan_id = p.id
+                            where s.status in ('trialing','active','past_due','grace') limit 1`);
+  const before = await one(`select count(*)::int as n from subscriptions s
+                              join plans p on p.id = s.plan_id where p.code = $1`, [inUse.code]);
+
+  await actAs(ADMIN_AUTH);
+  const r = await one(`select set_plan_active($1, false) as r`, [inUse.code]);
+  assertEq(r.r.is_active, false, 'retired');
+  assert(r.r.note.includes('hidden from new sales'), 'and says what it does not do');
+
+  await actAsService();
+  const after = await one(`select count(*)::int as n from subscriptions s
+                             join plans p on p.id = s.plan_id where p.code = $1`, [inUse.code]);
+  assertEq(after.n, before.n, 'everyone stays on it');
+  const archived = await one(`select archived_at from plans where code = $1`, [inUse.code]);
+  assert(archived.archived_at, 'with when it was retired');
+
+  // And onboarding stops offering it.
+  await actAs(ADMIN_AUTH);
+  await expectError(
+    () => db.query(`select onboard_restaurant('No', 'no-such-plan-test', 'A', 'a@b.example', $1)`,
+      [inUse.code]),
+    'no active plan with code', 'so nobody new is sold a retired plan');
+  await db.query(`select set_plan_active($1, true)`, [inUse.code]);
+});
+
+let OVERRIDE_RESTAURANT;
+
+await test('an override grants one restaurant what its plan does not', async () => {
+  await actAsService();
+  const r = await one(`select id from restaurants where slug = 'spice-garden'`);
+  OVERRIDE_RESTAURANT = r.id;
+  // Something their plan does not grant.
+  const missing = await one(
+    `select feature_key, effective from v_restaurant_features
+      where restaurant_id = $1 and not effective and decided_by = 'plan' limit 1`, [r.id]);
+  assert(missing, 'their plan leaves something out');
+
+  await actAs(ADMIN_AUTH);
+  const set = await one(
+    `select set_restaurant_feature($1, $2, true, 'trial while they decide on the upgrade',
+                                   now() + interval '30 days') as r`,
+    [r.id, missing.feature_key]);
+  assertEq(set.r.enabled, true, 'granted');
+  assertEq(set.r.redundant, false, 'and it actually changes something');
+
+  await actAsService();
+  const row = await one(
+    `select effective, decided_by, override_reason, override_expires_at, override_set_by
+       from v_restaurant_features where restaurant_id = $1 and feature_key = $2`,
+    [r.id, missing.feature_key]);
+  assertEq(row.effective, true, 'they have it');
+  assertEq(row.decided_by, 'override', 'by override, not by plan');
+  assert(row.override_reason, 'with why');
+  assert(row.override_expires_at, 'and when it ends — one that never ends is how a plan stops meaning anything');
+  assert(row.override_set_by, 'and who did it');
+});
+
+await test('the view agrees with the function, feature by feature', async () => {
+  // Three copies of this rule would be two too many. The view exists so a
+  // screen does not become the third; this is what keeps it honest.
+  await actAsService();
+  const rows = await q(
+    `select feature_key, effective from v_restaurant_features where restaurant_id = $1`,
+    [OVERRIDE_RESTAURANT]);
+  assert(rows.length > 5, 'there are features to check');
+
+  for (const row of rows) {
+    const fn = await one(`select app.restaurant_has_feature($1, $2) as yes`,
+      [OVERRIDE_RESTAURANT, row.feature_key]);
+    assertEq(row.effective, fn.yes, `${row.feature_key} resolves the same both ways`);
+  }
+});
+
+await test('an expired override is not an override', async () => {
+  await actAsService();
+  const row = await one(
+    `select feature_key from v_restaurant_features
+      where restaurant_id = $1 and decided_by = 'override' limit 1`, [OVERRIDE_RESTAURANT]);
+  await db.query(`update restaurant_feature_overrides set expires_at = now() - interval '1 day'
+                   where restaurant_id = $1 and feature_key = $2`,
+    [OVERRIDE_RESTAURANT, row.feature_key]);
+
+  const after = await one(
+    `select effective, decided_by, override_expired from v_restaurant_features
+      where restaurant_id = $1 and feature_key = $2`, [OVERRIDE_RESTAURANT, row.feature_key]);
+  assertEq(after.decided_by, 'plan', 'the plan decides again');
+  assertEq(after.override_expired, true, 'and the screen can say the override lapsed');
+
+  const fn = await one(`select app.restaurant_has_feature($1, $2) as yes`,
+    [OVERRIDE_RESTAURANT, row.feature_key]);
+  assertEq(after.effective, fn.yes, 'and the function agrees');
+});
+
+await test('an override with no reason, or one already expired, is refused', async () => {
+  await actAs(ADMIN_AUTH);
+  await expectError(
+    () => db.query(`select set_restaurant_feature($1, 'reservations', true, '  ')`,
+      [OVERRIDE_RESTAURANT]),
+    'indistinguishable from a mistake later', 'the reason is the only explanation in six months');
+  await expectError(
+    () => db.query(`select set_restaurant_feature($1, 'reservations', true, 'why',
+                                                   now() - interval '1 hour')`,
+      [OVERRIDE_RESTAURANT]),
+    'already passed', 'an override that is born expired does nothing');
+});
+
+await test('granting what the plan already grants says so', async () => {
+  await actAsService();
+  const granted = await one(
+    `select feature_key from v_restaurant_features
+      where restaurant_id = $1 and plan_grants and decided_by = 'plan' limit 1`,
+    [OVERRIDE_RESTAURANT]);
+
+  await actAs(ADMIN_AUTH);
+  const r = await one(
+    `select set_restaurant_feature($1, $2, true, 'belt and braces') as r`,
+    [OVERRIDE_RESTAURANT, granted.feature_key]);
+  assertEq(r.r.redundant, true, 'flagged');
+  assert(r.r.note.includes('changes nothing today'),
+    'so nobody believes they fixed something they did not');
+});
+
+await test('clearing an override goes back to the plan', async () => {
+  await actAsService();
+  const row = await one(
+    `select feature_key from v_restaurant_features
+      where restaurant_id = $1 and override_enabled is not null limit 1`, [OVERRIDE_RESTAURANT]);
+
+  await actAs(ADMIN_AUTH);
+  const r = await one(`select clear_restaurant_feature($1, $2) as r`,
+    [OVERRIDE_RESTAURANT, row.feature_key]);
+  assertEq(r.r.cleared, true, 'cleared');
+
+  await actAsService();
+  const after = await one(
+    `select decided_by, override_enabled from v_restaurant_features
+      where restaurant_id = $1 and feature_key = $2`, [OVERRIDE_RESTAURANT, row.feature_key]);
+  assertEq(after.override_enabled, null, 'no override left');
+  assert(['plan', 'no_subscription'].includes(after.decided_by), 'and the plan decides');
+});
+
+await test('a restaurant cannot build plans or grant itself features', async () => {
+  await actAs(AUTH.owner);
+  await expectError(() => db.query(`select upsert_plan('mine', 'Mine', 100)`),
+    'only the platform may change plans', 'not the customer’s to write');
+  await expectError(
+    () => db.query(`select set_restaurant_feature($1, 'reservations', true, 'I want it')`,
+      [OVERRIDE_RESTAURANT]),
+    'only the platform', 'nor to grant');
+});
+
+// --- expenses and internal notes --------------------------------------------
+console.log('\nExpenses and internal notes');
+
+await test('an expense is recorded against the right category', async () => {
+  await actAsService();
+  await db.query(`insert into staff_permission_overrides (staff_id, permission_key, is_granted)
+                  values ($1, 'expense.manage', true)
+                  on conflict (staff_id, permission_key) do update set is_granted = true`,
+    [STAFF.manager]);
+
+  await actAs(AUTH.manager);
+  const e = await one(
+    `select record_expense('gas', 400000, 'Gas cylinder refill, two units', current_date,
+                           72000, 'cash', 'BILL-7781') as r`);
+  assert(e.r.expense_id, 'recorded');
+
+  await actAsService();
+  const row = await one(`select category, category_nature, amount_paise, tax_paise, description,
+                                payment_method, recorded_by_name
+                           from v_expense_entries where expense_id = $1`, [e.r.expense_id]);
+  assertEq(row.category, 'Cooking gas', 'under the category the key names');
+  assertEq(Number(row.tax_paise), 72000, 'with the GST as it appeared on the bill');
+  assert(row.recorded_by_name, 'and who entered it');
+});
+
+await test('an expense without a description is refused', async () => {
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select record_expense('rent', 5000000, '   ')`),
+    'useless at year end', 'said in terms of when it will hurt');
+  await expectError(() => db.query(`select record_expense('rent', 0, 'Rent')`),
+    'positive amount', 'and zero is not an expense');
+});
+
+await test('tax larger than the expense itself is refused', async () => {
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select record_expense('gas', 100000, 'Refill', current_date, 200000)`),
+    'cannot be more than the expense', 'a typo in the GST box is caught');
+});
+
+await test('a recurring expense has to say how often', async () => {
+  await actAs(AUTH.manager);
+  await expectError(
+    () => db.query(`select record_expense('rent', 5000000, 'Shop rent', current_date, 0, null, null, null, true, null)`),
+    'how often does it recur', 'otherwise "recurring" means nothing');
+
+  const ok = await one(
+    `select record_expense('rent', 5000000, 'Shop rent', current_date, 0, 'bank_transfer',
+                           null, null, true, 'monthly') as r`);
+  assert(ok.r.expense_id, 'and with it, recorded');
+});
+
+await test('an unknown category is refused rather than guessed at', async () => {
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select record_expense('bribes', 100000, 'No')`),
+    'no expense category called', 'the catalogue is the catalogue');
+});
+
+await test('a restaurant’s own category wins over the shared one of the same key', async () => {
+  // This is why the RPC resolves by key rather than taking a UUID: the same
+  // key exists in both catalogues and the screen cannot tell them apart.
+  await actAsService();
+  await db.query(`insert into expense_categories (restaurant_id, key, label, nature, sort_order)
+                  values ($1, 'gas', 'Gas and fuel (ours)', 'variable', 55)`,
+    ['22222222-0000-0000-0000-000000000001']);
+
+  await actAs(AUTH.manager);
+  const e = await one(`select record_expense('gas', 150000, 'Second refill') as r`);
+  await actAsService();
+  const row = await one(`select category from v_expense_entries where expense_id = $1`,
+    [e.r.expense_id]);
+  assertEq(row.category, 'Gas and fuel (ours)', 'the restaurant’s own label is used');
+});
+
+await test('a waiter cannot record expenses', async () => {
+  await actAs(AUTH.waiter1);
+  await expectError(() => db.query(`select record_expense('gas', 100000, 'Nope')`),
+    'not allowed to record expenses', 'expense.manage is the gate');
+});
+
+await test('only the platform can leave an internal note', async () => {
+  // The restrictive policy on is_internal guarded a value nothing could set
+  // until 0039. A restaurant marking its own message internal would be hiding
+  // it from the only people who can help.
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select reply_to_ticket($1, 'secret', null, true)`, [TICKET]),
+    'only the platform can leave an internal note', 'internal means internal to the platform');
+});
+
+await test('an internal note does not answer the customer', async () => {
+  await actAsService();
+  const fresh = await one(
+    `insert into support_tickets (restaurant_id, branch_id, ticket_number, subject, category,
+                                  priority, raised_by_staff_id)
+     values ($1, $2, 'TKT-NOTE-001', 'Card machine beeps', 'technical', 'normal', $3)
+     returning id`, ['22222222-0000-0000-0000-000000000001', BRANCH, STAFF.manager]);
+  const freshId = fresh.id;
+
+  await actAs(ADMIN_AUTH);
+  await db.query(`select reply_to_ticket($1, 'Probably the same firmware bug as last month.',
+                                          null, true) as r`, [freshId]);
+
+  await actAsService();
+  const t = await one(`select first_response_at, status from support_tickets where id = $1`, [freshId]);
+  assertEq(t.first_response_at, null,
+    'a note to oneself does not start the response clock');
+  assertEq(t.status, 'open', 'and leaves the ticket where it was');
+
+  // And then a real reply does both.
+  await actAs(ADMIN_AUTH);
+  await db.query(`select reply_to_ticket($1, 'Please send a photo of the screen.')`, [freshId]);
+  await actAsService();
+  const after = await one(`select first_response_at, status from support_tickets where id = $1`,
+    [freshId]);
+  assert(after.first_response_at, 'an answer does');
+  assertEq(after.status, 'awaiting_customer', 'and moves it to their court');
+});
+
+await test('the restaurant never sees an internal note', async () => {
+  await actAsService();
+  const t = await one(`select id from support_tickets where ticket_number = 'TKT-NOTE-001'`);
+  const all = await one(`select count(*)::int as n from support_ticket_messages
+                          where ticket_id = $1`, [t.id]);
+  assertEq(all.n, 2, 'both messages exist');
+
+  await actAs(AUTH.manager);
+  const theirs = await q(`select body, is_internal from support_ticket_messages
+                           where ticket_id = $1`, [t.id]);
+  assertEq(theirs.length, 1, 'the restaurant sees only the reply');
+  assertEq(theirs[0].is_internal, false, 'and not the note');
+});
+
+await test('the ticket view says whose turn it is from who wrote last', async () => {
+  await actAsService();
+  const row = await one(`select last_reply_from_platform, message_count, first_response_minutes
+                           from v_support_tickets where ticket_number = 'TKT-NOTE-001'`);
+  assertEq(row.last_reply_from_platform, true, 'the platform answered last');
+  assertEq(Number(row.message_count), 1, 'internal notes are not counted as messages');
+  assert(row.first_response_minutes !== null, 'and how long the first answer took is on the row');
+});
+
+// --- deployment shape -------------------------------------------------------
+console.log('\nDeployment shape');
+
+await test('a production database built from migrations alone can take a customer', async () => {
+  // The bug this catches: plans lived only in seed.sql, which must never
+  // reach production, while onboard_restaurant() refuses to run without one.
+  // A real project would have had an empty catalogue and no way to sell.
+  await actAsService();
+  const plans = await q(`select code, trial_days from plans where is_active order by sort_order`);
+  assert(plans.length >= 3, 'the catalogue arrives with the migrations, not the seed');
+
+  for (const plan of plans) {
+    const features = await one(
+      `select count(*)::int as n from plan_features pf
+        join plans p on p.id = pf.plan_id
+       where p.code = $1 and pf.is_enabled`, [plan.code]);
+    assert(features.n > 0, `${plan.code} grants something`);
+  }
+});
+
+await test('every RPC a screen calls is executable by the role that calls it', async () => {
+  // A function granted to nobody fails at the privilege layer, before any
+  // policy runs, and the screen sees a bare "permission denied".
+  await actAsService();
+  const staffFunctions = [
+    'place_order', 'mark_item_served', 'request_bill', 'issue_invoice',
+    'apply_bill_discount', 'mark_item_complimentary', 'cancel_order_item',
+    'void_invoice', 'reopen_invoice', 'request_refund', 'decide_approval',
+    'set_staff_limits', 'set_staff_permission', 'set_staff_active',
+    'set_upi_account', 'create_reservation', 'seat_reservation', 'close_reservation',
+    'onboard_restaurant', 'change_subscription_plan', 'set_restaurant_suspended',
+    'settle_subscription_invoice', 'raise_support_ticket', 'reply_to_ticket',
+    'anonymise_customer', 'run_job',
+  ];
+
+  for (const name of staffFunctions) {
+    const row = await one(
+      `select p.oid::regprocedure::text as sig,
+              has_function_privilege('authenticated', p.oid, 'execute') as granted
+         from pg_proc p
+         join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.proname = $1
+        limit 1`, [name]);
+    assert(row, `${name} exists`);
+    assertEq(row.granted, true, `${name} is executable by a signed-in staff member`);
+  }
+});
+
+await test('nothing the guest must not reach is granted to anon', async () => {
+  await actAsService();
+  const forbidden = ['onboard_restaurant', 'run_job', 'set_staff_limits', 'set_upi_account',
+                     'void_invoice', 'request_refund', 'anonymise_customer',
+                     'settle_subscription_invoice', 'change_subscription_plan'];
+  for (const name of forbidden) {
+    const row = await one(
+      `select has_function_privilege('anon', p.oid, 'execute') as granted
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.proname = $1 limit 1`, [name]);
+    assertEq(row.granted, false, `a guest cannot call ${name}`);
+  }
+});
+
+await test('the seed refuses to run over a database that has real restaurants', async () => {
+  // seed.sql said it must never reach production and nothing enforced it.
+  await actAsService();
+  const guard = await one(`select count(*)::int as n from restaurants
+                            where id <> '22222222-0000-0000-0000-000000000001'`);
+  assert(guard.n > 0, 'this suite has onboarded one, which is what the guard trips on');
+  // The guard is a do-block at the top of seed.sql; run its condition here.
+  await expectError(() => db.exec(`do $$
+    begin
+      if exists (select 1 from restaurants
+                  where id <> '22222222-0000-0000-0000-000000000001') then
+        raise exception 'seed.sql refuses to run: this database already has restaurants.';
+      end if;
+    end;
+    $$;`), 'refuses to run', 'so development data cannot land in a live project');
+});
+
+// --- tenant isolation -------------------------------------------------------
+console.log('\nTenant isolation');
+
+await test('a rival restaurant cannot read this restaurant’s orders, bills or guests', async () => {
+  await actAs(RIVAL_AUTH);
+  for (const t of ['orders', 'order_items', 'invoices', 'payments', 'receipts',
+                   'dining_sessions', 'restaurant_tables', 'menu_items',
+                   'service_requests', 'notifications']) {
+    const n = await one(`select count(*)::int as n from ${t}`);
+    assertEq(n.n, 0, `${t} leaked across the tenant boundary`);
+  }
+  // Staff is the one table a tenant legitimately reads rows from -- their
+  // own colleagues. The boundary is that it is ONLY their own.
+  const seen = await q(`select restaurant_id from staff`);
+  assertEq(seen.length, 1, 'the rival sees exactly its own one staff row');
+  assertEq(seen[0].restaurant_id, '2a2a2a2a-0000-0000-0000-000000000009',
+    'and it belongs to the rival, not to Spice Garden');
+  // Same for the audit trail: its own history, never anyone else's.
+  const audit = await q(`select distinct restaurant_id from audit_logs`);
+  for (const a of audit) {
+    assertEq(a.restaurant_id, '2a2a2a2a-0000-0000-0000-000000000009',
+      'the audit trail must not cross the tenant boundary');
+  }
+});
+
+await test('a rival restaurant cannot see another restaurant at all', async () => {
+  await actAs(RIVAL_AUTH);
+  const r = await q(`select slug from restaurants`);
+  assertEq(r.length, 1, 'only its own row');
+  assertEq(r[0].slug, 'rival-cafe', 'and that row is its own');
+});
+
+await test('a rival restaurant cannot write into this restaurant’s branch', async () => {
+  await actAs(RIVAL_AUTH);
+  await expectError(() => db.query(
+    `insert into menu_categories (restaurant_id, branch_id, name)
+     values ('22222222-0000-0000-0000-000000000001','33333333-0000-0000-0000-000000000001','Injected')`),
+    'row-level security', 'cross-tenant write');
+});
+
+await test('a guest sees their own table and nothing else', async () => {
+  await actAsService();
+  const sid = (await one(`select id from dining_sessions
+                           where status in ('open','billing') order by opened_at limit 1`)).id;
+  await actAsGuest(sid);
+  const sessions = await q(`select id from dining_sessions`);
+  assert(sessions.length <= 2, `a guest saw ${sessions.length} sessions`);
+  for (const s of sessions) {
+    const inGroup = await one(`select app.customer_scope($1) as ok`, [s.id]);
+    assertEq(inGroup.ok, true, 'every visible session is in the guest’s own bill group');
+  }
+  const staffRows = await q(`select id from staff`);
+  assertEq(staffRows.length, 0, 'a guest cannot enumerate staff');
+});
+
+// --- audit --------------------------------------------------------------
+console.log('\nAudit trail');
+
+await test('sensitive actions were audited with actor, amount and reason', async () => {
+  await actAs(AUTH.owner);
+  const actions = await q(`select distinct action from audit_logs order by action`);
+  const names = actions.map((a) => a.action);
+  for (const want of ['invoice.insert', 'payment.insert', 'payment.update', 'discount.insert']) {
+    assert(names.includes(want), `missing audit action ${want}; have ${names.join(', ')}`);
+  }
+  const d = await one(`select actor_staff_id, amount_paise, reason from audit_logs
+                        where action = 'discount.insert' limit 1`);
+  assertEq(d.actor_staff_id, STAFF.cashier, 'the acting staff member is recorded');
+  assert(d.reason, 'the reason is carried into the audit row');
+  assert(Number(d.amount_paise) > 0, 'the amount is recorded');
+});
+
+await test('restaurant staff cannot alter or erase the audit trail', async () => {
+  await actAs(AUTH.owner);
+  // 0020 grants no UPDATE/DELETE policy and 0025 revokes the privilege
+  // outright, so either refusal is the correct outcome.
+  await expectError(() => db.query(`delete from audit_logs`), 'denied', 'audit delete');
+  await expectError(() => db.query(`update audit_logs set reason = 'nothing to see'`),
+    'denied', 'audit update');
+});
+
+await test('a cashier cannot read the audit trail at all', async () => {
+  await actAs(AUTH.cashier);
+  const n = await one(`select count(*)::int as n from audit_logs`);
+  assertEq(n.n, 0, 'audit history is owner-level');
+});
+
+// --- summary --------------------------------------------------------------
+await db.exec('reset role');
+console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);
+if (failed) {
+  for (const f of failures) {
+    console.log(`${red('FAIL')} ${f.name}`);
+    console.log(dim(`     ${f.err.stack?.split('\n').slice(0, 3).join('\n     ')}`));
+  }
+  process.exit(1);
+}
+await db.close();

@@ -1,0 +1,45 @@
+name: Apply migrations
+
+# Deliberately manual. A migration that drops a column or rewrites a policy
+# should be applied by a person who is watching, not by a push to main: this
+# schema is the restaurant's money, and an automatic apply has no good answer
+# to "it half-worked".
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which project to apply to
+        required: true
+        type: choice
+        options: [staging, production]
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # Verify against PGlite before touching anything real. If the migrations
+      # do not apply cleanly to an empty database they will not apply cleanly
+      # to this one either, and finding out here costs nothing.
+      - name: Dry run
+        run: npm run db:check
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Apply
+        env:
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: supabase db push --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"

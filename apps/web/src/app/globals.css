@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink-50:  #f8fafc;
+  --color-ink-100: #f1f5f9;
+  --color-ink-200: #e2e8f0;
+  --color-ink-300: #cbd5e1;
+  --color-ink-400: #94a3b8;
+  --color-ink-500: #64748b;
+  --color-ink-600: #475569;
+  --color-ink-700: #334155;
+  --color-ink-800: #1e293b;
+  --color-ink-900: #0f172a;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+:root {
+  /* Overridden per restaurant from `restaurants.brand_primary` / `brand_accent`
+     on the customer routes, so one stylesheet serves every tenant's branding. */
+  --brand-primary: #0f172a;
+  --brand-accent: #f97316;
+}
+
+html, body { height: 100%; }
+
+body {
+  @apply bg-ink-50 text-ink-900 antialiased;
+  font-family: var(--font-sans);
+}
+
+/* Kitchen and waiter dashboards run on wall-mounted tablets for a whole
+   service. Disable text selection on their action surfaces so a mis-swipe
+   does not leave a highlighted blob on screen all evening. */
+.no-select { -webkit-user-select: none; user-select: none; }
+
+/* Tabular numerals keep money columns from shifting as totals change. */
+.tabular { font-variant-numeric: tabular-nums; }

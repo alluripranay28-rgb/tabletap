@@ -1,0 +1,117 @@
+import { notFound } from 'next/navigation';
+import { createServiceClient } from '@/lib/supabase/service';
+import { GuestApp } from './guest-app';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * The guest's whole world: /t/<public_code>.
+ *
+ * This is what the printed QR encodes, and the code never changes — menu
+ * edits, price changes and rebranding all resolve through table_qr_codes at
+ * scan time, so a sticker printed today still works years from now
+ * (module 3).
+ *
+ * The menu and branding are fetched here, on the server, so the guest sees
+ * the restaurant immediately rather than a spinner. That read uses the
+ * service role because no principal exists yet — the guest has not been
+ * issued a session token at this point — so it is scoped explicitly to the
+ * restaurant the scanned code belongs to, and reads nothing else. Opening the
+ * session and everything that follows runs under the guest's own scoped JWT.
+ */
+type RequestTypeRow = {
+  id: string;
+  key: string;
+  label: string;
+  label_translations: Record<string, string>;
+  icon: string | null;
+  branch_id: string | null;
+  sort_order: number;
+};
+
+/**
+ * A restaurant may define "Drinking water" once for the whole business and
+ * again for one branch that words it differently. The branch's row is the
+ * more specific answer, so it wins; order is otherwise preserved.
+ */
+function dedupeByKey(rows: RequestTypeRow[]): RequestTypeRow[] {
+  const byKey = new Map<string, RequestTypeRow>();
+  for (const row of rows) {
+    const held = byKey.get(row.key);
+    if (!held || (held.branch_id === null && row.branch_id !== null)) byKey.set(row.key, row);
+  }
+  return [...byKey.values()].sort((a, b) => a.sort_order - b.sort_order);
+}
+
+export default async function TablePage({ params }: { params: Promise<{ code: string }> }) {
+  const { code } = await params;
+  const service = createServiceClient();
+
+  const { data: qr } = await service
+    .from('table_qr_codes')
+    .select('id, restaurant_id, branch_id, table_id, is_active, custom_caption')
+    .eq('public_code', code)
+    .eq('is_active', true)
+    .maybeSingle();
+
+  if (!qr) notFound();
+
+  const [
+    { data: restaurant },
+    { data: branch },
+    { data: table },
+    { data: requestTypes },
+    { data: categories },
+    { data: items },
+  ] = await Promise.all([
+      service
+        .from('restaurants')
+        .select('id, name, logo_url, banner_url, brand_primary, brand_accent, menu_theme_key, welcome_message, is_active')
+        .eq('id', qr.restaurant_id)
+        .single(),
+      service
+        .from('branches')
+        .select('id, name, latitude, longitude, geofence_enabled, geofence_radius_m, geofence_max_accuracy_m, ordering_paused, ordering_paused_reason, customer_announcement, prices_include_tax')
+        .eq('id', qr.branch_id)
+        .single(),
+      service.from('restaurant_tables').select('id, label, ordering_disabled').eq('id', qr.table_id).single(),
+      // The buttons on the "call waiter" sheet. Branch-specific rows win over
+      // restaurant-wide ones, which is why both are fetched and the branch's
+      // key takes precedence below.
+      service
+        .from('service_request_types')
+        .select('id, key, label, label_translations, icon, branch_id, sort_order')
+        .eq('restaurant_id', qr.restaurant_id)
+        .eq('is_active', true)
+        .or(`branch_id.eq.${qr.branch_id},branch_id.is.null`)
+        .order('sort_order'),
+      service
+        .from('menu_categories')
+        .select('id, name, description, sort_order, is_paused')
+        .eq('restaurant_id', qr.restaurant_id)
+        .eq('is_active', true)
+        .order('sort_order'),
+      service
+        .from('menu_items')
+        .select(
+          'id, category_id, name, short_description, image_url, base_price_paise, compare_at_paise, diet, spice_level, prep_minutes, is_available, is_recommended, is_bestseller, sort_order, menu_item_variants(id, name, price_paise, is_default, is_available)',
+        )
+        .eq('restaurant_id', qr.restaurant_id)
+        .eq('is_active', true)
+        .order('sort_order'),
+    ]);
+
+  if (!restaurant?.is_active) notFound();
+
+  return (
+    <GuestApp
+      publicCode={code}
+      restaurant={restaurant}
+      branch={branch!}
+      table={table!}
+      categories={categories ?? []}
+      items={items ?? []}
+      requestTypes={dedupeByKey(requestTypes ?? [])}
+    />
+  );
+}

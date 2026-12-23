@@ -1,0 +1,57 @@
+import { redirect } from 'next/navigation';
+import { createClient } from '@/lib/supabase/server';
+import { can, getStaffIdentity } from '@/lib/auth';
+import { SettingsScreen } from './screen';
+import type { BrandingRow, BranchRow, UpiRow, WhatsAppRow } from './types';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * Settings (requirements 23, 31, 32, 67, and the geofence of 4).
+ *
+ * One screen with sections rather than several routes, because these are all
+ * "set up once, touch rarely" and splitting them would mean five places to
+ * look for the thing you half-remember.
+ *
+ * Each section is gated on its own `config.*` permission — a manager who may
+ * change printers but not where the money goes sees one and not the other.
+ * The database enforces that too; this only decides what is drawn.
+ */
+export default async function SettingsPage() {
+  const identity = await getStaffIdentity();
+  if (!identity) redirect('/login');
+
+  const allowed = {
+    payments: can(identity, 'config.payments'),
+    whatsapp: can(identity, 'config.whatsapp'),
+    branding: can(identity, 'config.branding'),
+    geofence: can(identity, 'config.geofence'),
+  };
+  if (!Object.values(allowed).some(Boolean)) redirect('/');
+
+  const supabase = await createClient();
+  const [restaurant, branches, upi, whatsapp] = await Promise.all([
+    supabase
+      .from('restaurants')
+      .select('id, name, legal_name, contact_phone, contact_email, gstin, fssai_licence_no, logo_url, brand_primary, brand_accent, welcome_message, default_locale')
+      .eq('id', identity.restaurantId)
+      .maybeSingle(),
+    supabase
+      .from('branches')
+      .select('id, name, address_line1, city, latitude, longitude, geofence_radius_m, geofence_enabled, geofence_max_accuracy_m')
+      .order('name'),
+    supabase.from('upi_configs').select('*').eq('is_current', true),
+    supabase.from('whatsapp_settings').select('*').eq('restaurant_id', identity.restaurantId).maybeSingle(),
+  ]);
+
+  return (
+    <SettingsScreen
+      allowed={allowed}
+      restaurant={(restaurant.data ?? null) as BrandingRow | null}
+      branches={(branches.data ?? []) as BranchRow[]}
+      upi={(upi.data ?? []) as UpiRow[]}
+      whatsapp={(whatsapp.data ?? null) as WhatsAppRow | null}
+      restaurantId={identity.restaurantId}
+    />
+  );
+}

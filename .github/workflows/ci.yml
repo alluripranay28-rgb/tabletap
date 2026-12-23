@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A second push to the same branch makes the first run pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # The database checks come first and need no services: the whole schema
+      # is applied to Postgres-in-WebAssembly, so there is no container to
+      # wait for and no connection string to configure.
+      - name: Schema
+        run: npm run db:verify
+
+      - name: Behaviour
+        run: npm run db:test
+
+      - run: npm run lint
+      - run: npm run typecheck
+
+      # The two public keys are inlined at build time. They are not secrets —
+      # the anon key is designed to reach browsers — but the build needs them
+      # present, so CI uses obvious placeholders rather than real ones.
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://ci.invalid
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+          NEXT_PUBLIC_APP_URL: http://localhost:3000
+
+      - name: Dependency audit
+        run: npm audit --audit-level=high

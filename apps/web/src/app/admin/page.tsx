@@ -1,0 +1,143 @@
+import { createClient } from '@/lib/supabase/server';
+import { Card, EmptyState, Money, NotBuiltYet, Pill, Stat } from '@/components/ui';
+import { AdminConsole, type InvoiceRow, type JobRunRow, type OverviewRow, type PlanRow } from './console';
+import type { FeatureFlagRow, PlanCatalogueRow } from './plan-builder';
+import { SupportScreen } from '../(staff)/support/support';
+import type { TicketRow } from '../(staff)/support/types';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * Super Admin (module 54).
+ *
+ * v_platform_overview is readable only by a platform_admins row, so a
+ * restaurant owner who navigates here sees an empty table rather than a
+ * permission error — the boundary is in the database, not in this file.
+ */
+export default async function AdminPage() {
+  const supabase = await createClient();
+
+  const [{ data: restaurants }, plans, invoices, jobRuns, catalogue, features, tickets] =
+    await Promise.all([
+    supabase.from('v_platform_overview').select('*').order('onboarded_at', { ascending: false }),
+    supabase
+      .from('plans')
+      .select('id, code, name, price_monthly_paise, price_annual_paise, trial_days, max_branches, max_tables, max_staff, visibility, is_active, sort_order')
+      .order('sort_order'),
+    supabase
+      .from('subscription_invoices')
+      .select('id, restaurant_id, invoice_number, due_on, period_start, period_end, total_paise, amount_paid_paise, status')
+      .in('status', ['issued', 'partially_paid'])
+      .order('due_on'),
+    // The runner's history, which is the only place a sweep that stopped
+    // running looks different from a sweep with nothing to do.
+    supabase
+      .from('job_runs')
+      .select('id, job_name, started_at, outcome, affected, error_message')
+      .order('started_at', { ascending: false })
+      .limit(50),
+    // Across every restaurant: the admin policy on support_tickets is what
+    // makes this one query rather than one per tenant.
+    supabase
+      .from('v_plan_catalogue')
+      .select('*')
+      .order('sort_order'),
+    supabase
+      .from('feature_flags')
+      .select('key, label, category, is_core')
+      .order('sort_order'),
+    supabase
+      .from('v_support_tickets')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(100),
+  ]);
+
+  const rows = restaurants ?? [];
+  const active = rows.filter((r) => r.subscription_status === 'active').length;
+  const trialing = rows.filter((r) => r.subscription_status === 'trialing').length;
+  const mrr = rows
+    .filter((r) => r.subscription_status === 'active' && r.billing_period === 'monthly')
+    .reduce((s, r) => s + Number(r.period_price_paise ?? 0), 0);
+  const outstanding = rows.reduce((s, r) => s + Number(r.outstanding_saas_paise ?? 0), 0);
+
+  return (
+    <main className="mx-auto max-w-7xl px-4 py-6">
+      <h1 className="text-lg font-semibold text-ink-900">Platform</h1>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-4">
+        <Stat label="Restaurants" value={rows.length} hint={`${active} active · ${trialing} on trial`} />
+        <Stat label="Monthly recurring" value={<Money paise={mrr} />} hint="Monthly plans only" />
+        <Stat label="Outstanding" value={<Money paise={outstanding} />} hint="Unpaid subscription invoices" />
+        <Stat label="Orders (30d)" value={rows.reduce((s, r) => s + Number(r.orders_last_30d ?? 0), 0)} />
+      </div>
+
+      <Card className="mt-6" title="Restaurants">
+        {!rows.length ? (
+          <EmptyState title="No restaurants visible" body="This view is restricted to platform administrators." />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-ink-200 text-left text-xs uppercase tracking-wide text-ink-500">
+                  <th className="py-2 pr-4 font-medium">Restaurant</th>
+                  <th className="py-2 pr-4 font-medium">Plan</th>
+                  <th className="py-2 pr-4 font-medium">Status</th>
+                  <th className="py-2 pr-4 text-right font-medium">Branches</th>
+                  <th className="py-2 pr-4 text-right font-medium">Tables</th>
+                  <th className="py-2 pr-4 text-right font-medium">Orders 30d</th>
+                  <th className="py-2 text-right font-medium">Renews</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ink-100">
+                {rows.map((r) => (
+                  <tr key={r.restaurant_id}>
+                    <td className="py-2 pr-4 font-medium text-ink-900">{r.name}</td>
+                    <td className="py-2 pr-4 text-ink-600">{r.plan_name ?? '—'}</td>
+                    <td className="py-2 pr-4">
+                      <Pill tone={r.subscription_status === 'active' ? 'success' : 'warn'}>
+                        {r.subscription_status ?? 'none'}
+                      </Pill>
+                    </td>
+                    <td className="py-2 pr-4 text-right tabular text-ink-600">{r.branch_count}</td>
+                    <td className="py-2 pr-4 text-right tabular text-ink-600">{r.table_count}</td>
+                    <td className="py-2 pr-4 text-right tabular text-ink-600">{r.orders_last_30d}</td>
+                    <td className="py-2 text-right tabular text-ink-500">
+                      {r.current_period_end ? new Date(r.current_period_end).toLocaleDateString() : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <div className="mt-6">
+        <AdminConsole
+          overview={rows as OverviewRow[]}
+          plans={(plans.data ?? []) as PlanRow[]}
+          planCatalogue={(catalogue.data ?? []) as PlanCatalogueRow[]}
+          features={(features.data ?? []) as FeatureFlagRow[]}
+          invoices={(invoices.data ?? []) as InvoiceRow[]}
+          jobRuns={(jobRuns.data ?? []) as JobRunRow[]}
+        />
+      </div>
+
+      <div className="mt-6">
+        <SupportScreen
+          initialTickets={(tickets.data ?? []) as TicketRow[]}
+          canRaise={false}
+          asPlatform
+        />
+      </div>
+
+      <div className="mt-6">
+        <NotBuiltYet
+          what="Integration monitoring — WhatsApp and printer connection health across every restaurant"
+          modules="61"
+        />
+      </div>
+    </main>
+  );
+}

@@ -1,0 +1,583 @@
+'use client';
+
+import { useCallback, useMemo, useState } from 'react';
+import { createClient } from '@/lib/supabase/client';
+import { Card, Pill } from '@/components/ui';
+import { LOCALES, WHATSAPP_EVENTS, type BranchRow, type BrandingRow, type UpiRow, type WhatsAppRow } from './types';
+
+type Props = {
+  allowed: { payments: boolean; whatsapp: boolean; branding: boolean; geofence: boolean };
+  restaurant: BrandingRow | null;
+  branches: BranchRow[];
+  upi: UpiRow[];
+  whatsapp: WhatsAppRow | null;
+  restaurantId: string;
+};
+
+export function SettingsScreen({ allowed, restaurant, branches, upi, whatsapp, restaurantId }: Props) {
+  const supabase = useMemo(() => createClient(), []);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const run = useCallback(
+    async (success: string, work: () => PromiseLike<{ error: { message: string } | null }>) => {
+      setBusy(true);
+      setError(null);
+      setSaved(null);
+      const { error: failure } = await work();
+      if (failure) setError(failure.message);
+      else setSaved(success);
+      setBusy(false);
+    },
+    [],
+  );
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold">Settings</h1>
+
+      {saved ? (
+        <p role="status" className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">
+          {saved}
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          {error}
+        </p>
+      ) : null}
+
+      {allowed.payments ? (
+        <PaymentSection
+          branches={branches}
+          upi={upi}
+          busy={busy}
+          onRotate={(branchId, vpa, payee) =>
+            run('Payment account updated.', async () => {
+              const { data, error: failure } = await supabase.rpc('set_upi_account', {
+                p_branch_id: branchId,
+                p_upi_vpa: vpa,
+                p_payee_name: payee,
+              });
+              if (!failure && data && (data as { changed?: boolean }).changed === false) {
+                return { error: { message: String((data as { message?: string }).message) } };
+              }
+              return { error: failure };
+            })
+          }
+          onToggle={(id, patch) =>
+            run('Saved.', () => supabase.from('upi_configs').update(patch).eq('id', id))
+          }
+        />
+      ) : null}
+
+      {allowed.whatsapp ? (
+        <WhatsAppSection
+          settings={whatsapp}
+          busy={busy}
+          onPatch={(patch) =>
+            run('WhatsApp settings saved.', () =>
+              supabase
+                .from('whatsapp_settings')
+                .upsert({ restaurant_id: restaurantId, ...patch }, { onConflict: 'restaurant_id' }),
+            )
+          }
+        />
+      ) : null}
+
+      {allowed.branding && restaurant ? (
+        <BrandingSection
+          restaurant={restaurant}
+          busy={busy}
+          onPatch={(patch) =>
+            run('Branding saved.', () =>
+              supabase.from('restaurants').update(patch).eq('id', restaurantId),
+            )
+          }
+        />
+      ) : null}
+
+      {allowed.geofence ? (
+        <GeofenceSection
+          branches={branches}
+          busy={busy}
+          onPatch={(id, patch) =>
+            run('Location check saved.', () => supabase.from('branches').update(patch).eq('id', id))
+          }
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Changing the UPI account is not an edit — it opens a new version and closes
+ * the old one, so a payment taken last week still points at the account that
+ * actually received it. The screen says so, because otherwise "change" reads
+ * as "correct a typo" and someone will use it that way.
+ */
+function PaymentSection({
+  branches,
+  upi,
+  busy,
+  onRotate,
+  onToggle,
+}: {
+  branches: BranchRow[];
+  upi: UpiRow[];
+  busy: boolean;
+  onRotate: (branchId: string, vpa: string, payee: string) => void;
+  onToggle: (id: string, patch: Partial<UpiRow>) => void;
+}) {
+  return (
+    <Card title="Payments">
+      <div className="space-y-4">
+        {branches.map((branch) => {
+          const current = upi.find((u) => u.branch_id === branch.id) ?? null;
+          return <PaymentBranch key={branch.id} branch={branch} current={current} busy={busy} onRotate={onRotate} onToggle={onToggle} />;
+        })}
+      </div>
+    </Card>
+  );
+}
+
+function PaymentBranch({
+  branch,
+  current,
+  busy,
+  onRotate,
+  onToggle,
+}: {
+  branch: BranchRow;
+  current: UpiRow | null;
+  busy: boolean;
+  onRotate: (branchId: string, vpa: string, payee: string) => void;
+  onToggle: (id: string, patch: Partial<UpiRow>) => void;
+}) {
+  const [vpa, setVpa] = useState(current?.upi_vpa ?? '');
+  const [payee, setPayee] = useState(current?.payee_name ?? '');
+  const [changing, setChanging] = useState(false);
+
+  return (
+    <div className="rounded-md border border-neutral-200 p-3">
+      <p className="mb-2 font-medium">{branch.name}</p>
+
+      {current ? (
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-mono">{current.upi_vpa}</span>
+          <span className="text-neutral-500">{current.payee_name}</span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onToggle(current.id, { upi_enabled: !current.upi_enabled })}
+            className={`rounded-md px-2 py-1 text-xs ${
+              current.upi_enabled ? 'bg-neutral-900 text-white' : 'border border-neutral-300'
+            }`}
+          >
+            UPI {current.upi_enabled ? 'on' : 'off'}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onToggle(current.id, { cash_enabled: !current.cash_enabled })}
+            className={`rounded-md px-2 py-1 text-xs ${
+              current.cash_enabled ? 'bg-neutral-900 text-white' : 'border border-neutral-300'
+            }`}
+          >
+            Cash {current.cash_enabled ? 'on' : 'off'}
+          </button>
+        </div>
+      ) : (
+        <p className="mb-2 text-sm text-amber-700">
+          No UPI account set — guests at this branch can only pay cash.
+        </p>
+      )}
+
+      {changing || !current ? (
+        <form
+          className="space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onRotate(branch.id, vpa.trim(), payee.trim());
+            setChanging(false);
+          }}
+        >
+          <div className="flex flex-wrap gap-2">
+            <input
+              value={vpa}
+              onChange={(e) => setVpa(e.target.value)}
+              placeholder="restaurant@okaxis"
+              className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 font-mono text-sm"
+            />
+            <input
+              value={payee}
+              onChange={(e) => setPayee(e.target.value)}
+              placeholder="Name the guest will see"
+              className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+            />
+          </div>
+          <p className="text-xs text-neutral-500">
+            This does not edit the current account — it keeps it, closed, so every payment it
+            took still points at it. New collections go to the new one.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+            >
+              {current ? 'Switch to this account' : 'Set the account'}
+            </button>
+            {current ? (
+              <button
+                type="button"
+                onClick={() => setChanging(false)}
+                className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm"
+              >
+                Cancel
+              </button>
+            ) : null}
+          </div>
+        </form>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setChanging(true)}
+          className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm"
+        >
+          Change account
+        </button>
+      )}
+    </div>
+  );
+}
+
+function WhatsAppSection({
+  settings,
+  busy,
+  onPatch,
+}: {
+  settings: WhatsAppRow | null;
+  busy: boolean;
+  onPatch: (patch: Partial<WhatsAppRow>) => void;
+}) {
+  const s = settings;
+
+  return (
+    <Card title="WhatsApp">
+      {s?.paused_by_admin ? (
+        <p className="mb-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          Paused by the platform{s.paused_reason ? `: ${s.paused_reason}` : ''}. Nothing will be
+          sent until that is lifted, whatever is switched on below.
+        </p>
+      ) : null}
+
+      <div className="mb-3 flex items-center gap-3">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onPatch({ automation_enabled: !(s?.automation_enabled ?? false) })}
+          className={`rounded-md px-3 py-1.5 text-sm ${
+            s?.automation_enabled ? 'bg-neutral-900 text-white' : 'border border-neutral-300'
+          }`}
+        >
+          {s?.automation_enabled ? 'Messages are on' : 'Messages are off'}
+        </button>
+        {!s?.automation_enabled ? (
+          <span className="text-xs text-neutral-500">
+            The switches below do nothing until this is on.
+          </span>
+        ) : null}
+      </div>
+
+      <ul className="grid gap-1 sm:grid-cols-2">
+        {WHATSAPP_EVENTS.map((event) => {
+          const on = Boolean(s?.[event.key]);
+          return (
+            <li key={String(event.key)}>
+              <button
+                type="button"
+                disabled={busy || !s?.automation_enabled}
+                onClick={() => onPatch({ [event.key]: !on } as Partial<WhatsAppRow>)}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-neutral-50 disabled:opacity-40"
+              >
+                <span
+                  className={`h-4 w-4 shrink-0 rounded border ${
+                    on ? 'border-neutral-900 bg-neutral-900' : 'border-neutral-300'
+                  }`}
+                />
+                {event.label}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="mt-3 border-t border-neutral-200 pt-3">
+        <p className="mb-1 text-xs font-medium uppercase tracking-wide text-neutral-400">
+          Promotions
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onPatch({ send_promotions: !(s?.send_promotions ?? false) })}
+            className={`rounded-md px-3 py-1.5 text-sm ${
+              s?.send_promotions ? 'bg-neutral-900 text-white' : 'border border-neutral-300'
+            }`}
+          >
+            {s?.send_promotions ? 'Promotions on' : 'Promotions off'}
+          </button>
+          <label className="text-sm">
+            <span className="mr-2 text-neutral-500">Most per customer per week</span>
+            <input
+              type="number"
+              min={0}
+              max={14}
+              defaultValue={s?.max_promos_per_customer_per_week ?? 2}
+              onBlur={(e) => {
+                const next = Number(e.target.value);
+                if (Number.isFinite(next) && next !== s?.max_promos_per_customer_per_week) {
+                  onPatch({ max_promos_per_customer_per_week: next });
+                }
+              }}
+              className="w-16 rounded-md border border-neutral-300 px-2 py-1 text-sm"
+            />
+          </label>
+          <Pill tone="info">
+            Quiet {s?.promo_quiet_hours_from ?? '21:00'}–{s?.promo_quiet_hours_to ?? '09:00'}
+          </Pill>
+        </div>
+        <p className="mt-1 text-xs text-neutral-500">
+          Marketing goes only to customers who opted in, whatever is set here — consent is
+          checked again when each message is queued.
+        </p>
+      </div>
+    </Card>
+  );
+}
+
+function BrandingSection({
+  restaurant,
+  busy,
+  onPatch,
+}: {
+  restaurant: BrandingRow;
+  busy: boolean;
+  onPatch: (patch: Partial<BrandingRow>) => void;
+}) {
+  const [draft, setDraft] = useState(restaurant);
+
+  return (
+    <Card title="Restaurant and branding">
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onPatch({
+            name: draft.name,
+            legal_name: draft.legal_name || null,
+            contact_phone: draft.contact_phone || null,
+            contact_email: draft.contact_email || null,
+            gstin: draft.gstin ? draft.gstin.toUpperCase() : null,
+            fssai_licence_no: draft.fssai_licence_no || null,
+            logo_url: draft.logo_url || null,
+            brand_primary: draft.brand_primary,
+            brand_accent: draft.brand_accent,
+            welcome_message: draft.welcome_message || null,
+            default_locale: draft.default_locale,
+          });
+        }}
+      >
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Text label="Name guests see" value={draft.name} onChange={(v) => setDraft({ ...draft, name: v })} />
+          <Text label="Legal name" value={draft.legal_name ?? ''} onChange={(v) => setDraft({ ...draft, legal_name: v })} />
+          <Text label="Phone" value={draft.contact_phone ?? ''} onChange={(v) => setDraft({ ...draft, contact_phone: v })} />
+          <Text label="Email" value={draft.contact_email ?? ''} onChange={(v) => setDraft({ ...draft, contact_email: v })} />
+          <Text
+            label="GSTIN"
+            value={draft.gstin ?? ''}
+            onChange={(v) => setDraft({ ...draft, gstin: v })}
+            hint="15 characters, printed on every invoice"
+          />
+          <Text label="FSSAI licence" value={draft.fssai_licence_no ?? ''} onChange={(v) => setDraft({ ...draft, fssai_licence_no: v })} />
+          <Text label="Logo URL" value={draft.logo_url ?? ''} onChange={(v) => setDraft({ ...draft, logo_url: v })} />
+          <label className="block">
+            <span className="mb-1 block text-xs text-neutral-500">Default language</span>
+            <select
+              value={draft.default_locale}
+              onChange={(e) => setDraft({ ...draft, default_locale: e.target.value })}
+              className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+            >
+              {LOCALES.map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="flex flex-wrap gap-4">
+          {(['brand_primary', 'brand_accent'] as const).map((key) => (
+            <label key={key} className="flex items-center gap-2 text-sm">
+              <input
+                type="color"
+                value={draft[key] ?? '#111827'}
+                onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+                className="h-8 w-12 rounded border border-neutral-300"
+              />
+              {key === 'brand_primary' ? 'Primary' : 'Accent'}
+            </label>
+          ))}
+        </div>
+
+        <label className="block">
+          <span className="mb-1 block text-xs text-neutral-500">Welcome message on the menu</span>
+          <textarea
+            value={draft.welcome_message ?? ''}
+            onChange={(e) => setDraft({ ...draft, welcome_message: e.target.value })}
+            rows={2}
+            className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+          />
+        </label>
+
+        <button
+          type="submit"
+          disabled={busy}
+          className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+        >
+          Save
+        </button>
+      </form>
+    </Card>
+  );
+}
+
+/**
+ * The geofence (requirement 4). The screen states the limit rather than
+ * implying the check is airtight: a determined phone can report any position
+ * it likes, so this stops the accidental order from the car park, not fraud.
+ */
+function GeofenceSection({
+  branches,
+  busy,
+  onPatch,
+}: {
+  branches: BranchRow[];
+  busy: boolean;
+  onPatch: (id: string, patch: Partial<BranchRow>) => void;
+}) {
+  return (
+    <Card title="Ordering from inside the restaurant">
+      <p className="mb-3 text-sm text-neutral-500">
+        Stops a guest ordering from the car park or from home after sharing a QR photo. It is not
+        proof of presence — a phone can be told to report any position — so treat it as a nudge,
+        not a lock.
+      </p>
+      <div className="space-y-3">
+        {branches.map((branch) => (
+          <div key={branch.id} className="rounded-md border border-neutral-200 p-3">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="flex-1 font-medium">{branch.name}</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onPatch(branch.id, { geofence_enabled: !branch.geofence_enabled })}
+                className={`rounded-md px-3 py-1.5 text-sm ${
+                  branch.geofence_enabled ? 'bg-neutral-900 text-white' : 'border border-neutral-300'
+                }`}
+              >
+                {branch.geofence_enabled ? 'Checking location' : 'Not checking'}
+              </button>
+            </div>
+
+            {branch.latitude === null || branch.longitude === null ? (
+              <p className="text-sm text-amber-700">
+                No coordinates set, so the check cannot run whatever the switch says.
+              </p>
+            ) : (
+              <p className="text-xs text-neutral-500">
+                {branch.latitude.toFixed(5)}, {branch.longitude.toFixed(5)}
+              </p>
+            )}
+
+            <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              <label className="block">
+                <span className="mb-1 block text-xs text-neutral-500">Latitude</span>
+                <input
+                  defaultValue={branch.latitude ?? ''}
+                  onBlur={(e) => {
+                    const v = e.target.value.trim();
+                    const next = v === '' ? null : Number(v);
+                    if (next === null || Number.isFinite(next)) {
+                      if (next !== branch.latitude) onPatch(branch.id, { latitude: next });
+                    }
+                  }}
+                  inputMode="decimal"
+                  className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs text-neutral-500">Longitude</span>
+                <input
+                  defaultValue={branch.longitude ?? ''}
+                  onBlur={(e) => {
+                    const v = e.target.value.trim();
+                    const next = v === '' ? null : Number(v);
+                    if (next === null || Number.isFinite(next)) {
+                      if (next !== branch.longitude) onPatch(branch.id, { longitude: next });
+                    }
+                  }}
+                  inputMode="decimal"
+                  className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs text-neutral-500">Radius (m)</span>
+                <input
+                  type="number"
+                  min={20}
+                  max={5000}
+                  defaultValue={branch.geofence_radius_m}
+                  onBlur={(e) => {
+                    const next = Number(e.target.value);
+                    if (Number.isFinite(next) && next !== branch.geofence_radius_m) {
+                      onPatch(branch.id, { geofence_radius_m: next });
+                    }
+                  }}
+                  className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                />
+              </label>
+            </div>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function Text({
+  label,
+  value,
+  onChange,
+  hint,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  hint?: string;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs text-neutral-500">{label}</span>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+      />
+      {hint ? <span className="mt-0.5 block text-xs text-neutral-400">{hint}</span> : null}
+    </label>
+  );
+}

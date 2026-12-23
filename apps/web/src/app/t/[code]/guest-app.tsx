@@ -1,0 +1,943 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatPaise } from '@tabletap/shared';
+import { Pill } from '@/components/ui';
+import { createGuestClient } from '@/lib/supabase/guest';
+import {
+  placeOrder,
+  createServiceRequest,
+  requestBill,
+  createUpiPaymentRequest,
+  claimUpiPayment,
+  requestCashPayment,
+  RpcError,
+  type PlaceOrderResult,
+} from '@/lib/rpc';
+import { useRealtimeFeed } from '@/lib/realtime';
+import { ReviewSheet, type ReviewLine } from './review-sheet';
+import { OrderTracker, type TrackedOrder } from './order-tracker';
+import { ServiceSheet, type RequestType, type OpenRequest } from './service-sheet';
+import { BillPanel, type BillPreview } from './bill-panel';
+import { PaymentPanel, type GuestPayment } from './payment-panel';
+
+type Variant = { id: string; name: string; price_paise: number; is_default: boolean; is_available: boolean };
+type Item = {
+  id: string;
+  category_id: string;
+  name: string;
+  short_description: string | null;
+  image_url: string | null;
+  base_price_paise: number;
+  compare_at_paise: number | null;
+  diet: string;
+  spice_level: number | null;
+  prep_minutes: number;
+  is_available: boolean;
+  is_recommended: boolean;
+  is_bestseller: boolean;
+  menu_item_variants: Variant[];
+};
+type Category = { id: string; name: string; description: string | null; is_paused: boolean };
+
+type GeoState =
+  | { status: 'idle' }
+  | { status: 'locating' }
+  | { status: 'inside'; coords: GeolocationCoordinates }
+  | { status: 'outside'; metres: number }
+  | { status: 'imprecise'; accuracy: number }
+  | { status: 'denied' }
+  | { status: 'unavailable' };
+
+/**
+ * An idempotency key.
+ *
+ * `crypto.randomUUID` is only defined in a secure context, and a restaurant's
+ * staff testing over a plain-http LAN address is not one. Falling back keeps
+ * duplicate protection working there instead of throwing during render;
+ * place_order only requires eight characters and uniqueness per session.
+ */
+function newRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * place_order raises with a `hint` naming the rule that stopped it. Branch on
+ * the hint, never on the message: the hints are a contract, the messages are
+ * for a developer reading logs.
+ */
+function messageForHint(error: RpcError): string {
+  const hint = error.hint ?? '';
+  if (hint.startsWith('geofence:')) {
+    switch (hint.slice('geofence:'.length)) {
+      case 'outside_geofence':
+        return 'You are outside the restaurant, so this order was not placed. Please order from your table.';
+      case 'location_accuracy_too_low':
+        return 'Your location is not precise enough to confirm you are here. Move away from a window or try again in a moment.';
+      case 'location_unavailable':
+        return 'Your location could not be read, so this order was not placed. Enable location for this site and try again.';
+      default:
+        return 'This order could not be placed from your current location.';
+    }
+  }
+  switch (hint) {
+    case 'ordering_paused':
+    case 'table_ordering_disabled':
+      return error.message;
+    case 'item_unavailable':
+    case 'variant_unavailable':
+      return `${error.message}. Remove it from your order and try again.`;
+    case 'session_not_open':
+      return 'This table has already been closed. Please ask your server.';
+    case 'restaurant_suspended':
+      return 'Ordering is unavailable at this restaurant right now.';
+    default:
+      return 'The order could not be placed. Nothing has been sent to the kitchen — please try again.';
+  }
+}
+
+/** Matches app.distance_metres so the client's verdict agrees with the server's. */
+function distanceMetres(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const h =
+    Math.sin(toRad(lat2 - lat1) / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(toRad(lon2 - lon1) / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
+}
+
+export function GuestApp({
+  publicCode,
+  restaurant,
+  branch,
+  table,
+  categories,
+  items,
+  requestTypes,
+}: {
+  publicCode: string;
+  restaurant: {
+    name: string;
+    logo_url: string | null;
+    brand_primary: string;
+    brand_accent: string;
+    welcome_message: string | null;
+  };
+  branch: {
+    id: string;
+    latitude: number | null;
+    longitude: number | null;
+    geofence_enabled: boolean;
+    geofence_radius_m: number;
+    geofence_max_accuracy_m: number;
+    ordering_paused: boolean;
+    ordering_paused_reason: string | null;
+    customer_announcement: string | null;
+    prices_include_tax: boolean;
+  };
+  table: { id: string; label: string; ordering_disabled: boolean };
+  categories: Category[];
+  items: Item[];
+  requestTypes: RequestType[];
+}) {
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const [geo, setGeo] = useState<GeoState>({ status: 'idle' });
+  const [vegOnly, setVegOnly] = useState(false);
+  const [search, setSearch] = useState('');
+
+  const [reviewing, setReviewing] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState<PlaceOrderResult | null>(null);
+  const [orders, setOrders] = useState<TrackedOrder[]>([]);
+
+  const [servicing, setServicing] = useState(false);
+  const [busyTypeId, setBusyTypeId] = useState<string | null>(null);
+  const [serviceError, setServiceError] = useState<string | null>(null);
+  const [openRequests, setOpenRequests] = useState<OpenRequest[]>([]);
+
+  const [preview, setPreview] = useState<BillPreview | null>(null);
+  const [requestingBill, setRequestingBill] = useState(false);
+  const [billError, setBillError] = useState<string | null>(null);
+
+  const [payments, setPayments] = useState<GuestPayment[]>([]);
+  const [payBusy, setPayBusy] = useState<string | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
+
+  /**
+   * One id per cart, held across retries and regenerated only after an order
+   * is actually created. This is the whole of the duplicate protection: a
+   * double tap, a refresh mid-request or a dropped response all resend the
+   * same id, and place_order returns the original order rather than making a
+   * second one.
+   */
+  const requestId = useRef<string>(newRequestId());
+
+  /** PostgREST and Realtime both authorised by the session's own JWT. */
+  const client = useMemo(() => (accessToken ? createGuestClient(accessToken) : null), [accessToken]);
+
+  // Exchange the scanned code for a scoped session JWT. Everything the guest
+  // does afterwards is authorised by the dining_session_id claim it carries.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/session', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ public_code: publicCode }),
+        });
+        const body = await res.json();
+        if (cancelled) return;
+        if (!res.ok) {
+          setSessionError(body.message ?? 'This table is not available for ordering right now.');
+          return;
+        }
+        setSessionId(body.session_id);
+        setAccessToken(body.access_token);
+      } catch {
+        if (!cancelled) setSessionError('Could not reach the restaurant. Check your connection.');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [publicCode]);
+
+  /**
+   * Location is requested only when the guest is about to order, not on load.
+   *
+   * Module 4 asks that verification happen "without displaying unnecessary
+   * location messages" when the guest is where they should be — so a
+   * successful check says nothing at all. The server checks again regardless;
+   * this is only to fail fast and explain itself before a round trip.
+   */
+  const checkLocation = useCallback(async (): Promise<GeolocationCoordinates | null> => {
+    if (!branch.geofence_enabled || branch.latitude == null || branch.longitude == null) {
+      return null;
+    }
+    if (!('geolocation' in navigator)) {
+      setGeo({ status: 'unavailable' });
+      return null;
+    }
+
+    setGeo({ status: 'locating' });
+    return new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          // app.branch_allows_ordering_from rejects a reading worse than the
+          // branch's threshold before it measures anything, because a phone
+          // reporting ±500 m inside a 120 m fence tells you nothing. Apply the
+          // same rule here, in the same order, so the client never promises
+          // something the server will refuse.
+          if (pos.coords.accuracy > branch.geofence_max_accuracy_m) {
+            setGeo({ status: 'imprecise', accuracy: Math.round(pos.coords.accuracy) });
+            resolve(null);
+            return;
+          }
+          const metres = distanceMetres(branch.latitude!, branch.longitude!, pos.coords.latitude, pos.coords.longitude);
+          if (metres <= branch.geofence_radius_m) {
+            setGeo({ status: 'inside', coords: pos.coords });
+            resolve(pos.coords);
+          } else {
+            setGeo({ status: 'outside', metres: Math.round(metres) });
+            resolve(null);
+          }
+        },
+        (err) => {
+          setGeo({ status: err.code === err.PERMISSION_DENIED ? 'denied' : 'unavailable' });
+          resolve(null);
+        },
+        { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
+      );
+    });
+  }, [branch]);
+
+  /**
+   * The guest's own orders.
+   *
+   * No session filter: the guest policies in 0020 already confine this to the
+   * caller's bill group, and at a merged table that group is several sessions
+   * — which is exactly what the guest should see on one screen (module 19).
+   */
+  const fetchOrders = useCallback(async (): Promise<TrackedOrder[] | null> => {
+    if (!client) return null;
+    const { data } = await client
+      .from('orders')
+      .select(
+        'id, order_number, sequence_in_session, status, placed_at, promised_minutes, order_items(id, item_name_snapshot, variant_name_snapshot, quantity, status, line_total_paise)',
+      )
+      .order('sequence_in_session', { ascending: true });
+    return (data as TrackedOrder[] | null) ?? null;
+  }, [client]);
+
+  /**
+   * The bill gate, read straight from the view so the button's enabled state
+   * and the server's own verdict come from one expression. The view is
+   * security_invoker, so this returns the caller's session and no other —
+   * and at a merged table, every session in the bill group.
+   */
+  const fetchPreview = useCallback(async (): Promise<BillPreview | null> => {
+    if (!client) return null;
+    const { data } = await client
+      .from('v_session_bill_preview')
+      .select(
+        'session_id, table_label, session_status, bill_requested_at, total_items, served_items, outstanding_items, billing_eligible, gross_paise, estimated_tax_paise, estimated_total_paise, invoice_id, invoice_number, invoice_status, invoice_total_paise, invoice_balance_paise',
+      )
+      .eq('session_id', sessionId ?? '')
+      .maybeSingle();
+    return (data as BillPreview | null) ?? null;
+  }, [client, sessionId]);
+
+  const fetchOpenRequests = useCallback(async (): Promise<OpenRequest[] | null> => {
+    if (!client) return null;
+    const { data } = await client
+      .from('service_requests')
+      .select('id, type_label_snapshot, status, requested_at')
+      .in('status', ['open', 'acknowledged', 'escalated'])
+      .order('requested_at', { ascending: true });
+    if (!data) return null;
+    return (data as Array<{ id: string; type_label_snapshot: string; status: string; requested_at: string }>).map(
+      (row) => ({
+        id: row.id,
+        type_label: row.type_label_snapshot,
+        status: row.status,
+        requested_at: row.requested_at,
+      }),
+    );
+  }, [client]);
+
+  const fetchPayments = useCallback(async (): Promise<GuestPayment[] | null> => {
+    if (!client) return null;
+    const { data } = await client
+      .from('payments')
+      .select(
+        'id, method, status, amount_paise, payment_reference, upi_intent_url, upi_payee_snapshot, claimed_at, claimed_utr, rejection_reason',
+      )
+      .order('created_at', { ascending: false });
+    return (data as GuestPayment[] | null) ?? null;
+  }, [client]);
+
+  /**
+   * A burst of status changes can put several reads in flight at once, and
+   * they do not necessarily come back in order. Only the newest read is
+   * allowed to commit, so a slow earlier response cannot roll the screen
+   * back to a staler picture of the kitchen.
+   *
+   * Orders, the bill gate and the open requests are read together because
+   * they move together: serving the last item changes all three at once, and
+   * refreshing them separately would briefly show a bill the gate still says
+   * is not available.
+   */
+  const refreshSeq = useRef(0);
+  const refreshAll = useCallback(async () => {
+    const seq = ++refreshSeq.current;
+    const [rows, bill, requests, pays] = await Promise.all([
+      fetchOrders(),
+      fetchPreview(),
+      fetchOpenRequests(),
+      fetchPayments(),
+    ]);
+    if (seq !== refreshSeq.current) return;
+    if (rows) setOrders(rows);
+    if (bill) setPreview(bill);
+    if (requests) setOpenRequests(requests);
+    if (pays) setPayments(pays);
+  }, [fetchOrders, fetchPreview, fetchOpenRequests, fetchPayments]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const seq = ++refreshSeq.current;
+      const [rows, bill, requests, pays] = await Promise.all([
+        fetchOrders(),
+        fetchPreview(),
+        fetchOpenRequests(),
+        fetchPayments(),
+      ]);
+      if (cancelled || seq !== refreshSeq.current) return;
+      if (rows) setOrders(rows);
+      if (bill) setPreview(bill);
+      if (requests) setOpenRequests(requests);
+      if (pays) setPayments(pays);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchOrders, fetchPreview, fetchOpenRequests, fetchPayments]);
+
+  // The kitchen moves items while the guest watches. Every status change is
+  // already on the session channel, so re-read on anything that touches an
+  // order rather than trying to patch rows in place.
+  useRealtimeFeed({
+    scope: 'session',
+    scopeId: sessionId ?? '',
+    enabled: Boolean(sessionId && client),
+    client,
+    onEvent: (event) => {
+      const key = event.event_key;
+      if (
+        key.startsWith('order.') ||
+        key.startsWith('item.') ||
+        key.startsWith('service.') ||
+        key.startsWith('bill.') ||
+        key.startsWith('invoice.') ||
+        key.startsWith('payment.')
+      ) {
+        void refreshAll();
+      }
+    },
+  });
+
+  const visibleItems = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return items.filter(
+      (i) =>
+        (!vegOnly || i.diet === 'veg' || i.diet === 'vegan' || i.diet === 'jain') &&
+        (!needle || i.name.toLowerCase().includes(needle) || (i.short_description ?? '').toLowerCase().includes(needle)),
+    );
+  }, [items, vegOnly, search]);
+
+  function priceOf(item: Item): number {
+    const def = item.menu_item_variants.find((v) => v.is_default);
+    return def ? def.price_paise : item.base_price_paise;
+  }
+
+  const cartTotal = useMemo(
+    () =>
+      Object.entries(cart).reduce((sum, [id, qty]) => {
+        const item = items.find((i) => i.id === id);
+        return item ? sum + priceOf(item) * qty : sum;
+      }, 0),
+    [cart, items],
+  );
+  const cartCount = Object.values(cart).reduce((a, b) => a + b, 0);
+
+  const orderingBlocked = branch.ordering_paused || table.ordering_disabled;
+
+  const reviewLines = useMemo<ReviewLine[]>(
+    () =>
+      Object.entries(cart).flatMap(([id, quantity]) => {
+        const item = items.find((i) => i.id === id);
+        if (!item) return [];
+        const unitPaise = priceOf(item);
+        const variant = item.menu_item_variants.find((v) => v.is_default);
+        return [
+          {
+            itemId: item.id,
+            name: item.name,
+            // No variant is sent to the server: place_order resolves the
+            // default itself, from the live menu. Naming it here would be a
+            // second source of truth for the same decision.
+            variantName: variant ? variant.name : null,
+            quantity,
+            unitPaise,
+            totalPaise: unitPaise * quantity,
+          },
+        ];
+      }),
+    [cart, items],
+  );
+
+  /** What the sheet says about location, if anything. Silence means fine. */
+  const locationNotice =
+    geo.status === 'denied'
+      ? 'Location access is needed to order. Enable it for this site in your browser settings, then try again.'
+      : geo.status === 'outside'
+        ? `You appear to be about ${geo.metres >= 1000 ? `${(geo.metres / 1000).toFixed(1)} km` : `${geo.metres} m`} from the restaurant. Orders can only be placed from your table.`
+        : geo.status === 'imprecise'
+          ? `Your location is only accurate to about ${geo.accuracy} m, which is not precise enough to confirm you are here. Try again in a moment.`
+          : geo.status === 'unavailable'
+            ? 'This device cannot report its location, so ordering is unavailable. Please ask your server.'
+            : null;
+
+  /**
+   * Asking for something.
+   *
+   * create_service_request decides who is responsible and tells only them.
+   * A repeat tap inside the type's reminder window comes back as a duplicate
+   * rather than an error, and the guest is told the same thing either way —
+   * their request is with someone — because from their side it is.
+   */
+  const submitServiceRequest = useCallback(
+    async (type: RequestType, note: string) => {
+      if (!client || !sessionId || busyTypeId) return;
+      setServiceError(null);
+      setBusyTypeId(type.id);
+      try {
+        await createServiceRequest(client, sessionId, type.id, note.trim() || undefined);
+        await refreshAll();
+      } catch (error) {
+        setServiceError(
+          error instanceof RpcError
+            ? error.message
+            : 'Could not reach the restaurant. Please catch your server’s eye.',
+        );
+      } finally {
+        setBusyTypeId(null);
+      }
+    },
+    [client, sessionId, busyTypeId, refreshAll],
+  );
+
+  /**
+   * Requesting the bill.
+   *
+   * The button is disabled off the same gate the function asserts, so this
+   * should not normally fail — but the kitchen can serve an item between the
+   * read and the tap, and a manager can cancel one, so the refusal is still
+   * handled rather than assumed away.
+   */
+  const submitBillRequest = useCallback(async () => {
+    if (!client || !sessionId || requestingBill) return;
+    setBillError(null);
+    setRequestingBill(true);
+    try {
+      await requestBill(client, sessionId);
+      await refreshAll();
+    } catch (error) {
+      setBillError(
+        error instanceof RpcError && error.hint === 'items_not_served'
+          ? error.message
+          : error instanceof RpcError
+            ? error.message
+            : 'Could not reach the restaurant. Please ask your server for the bill.',
+      );
+      void refreshAll();
+    } finally {
+      setRequestingBill(false);
+    }
+  }, [client, sessionId, requestingBill, refreshAll]);
+
+  /**
+   * Paying.
+   *
+   * Three one-line handlers around the same guard, because every one of them
+   * is a request rather than a settlement: creating a UPI payment produces a
+   * payable intent, claiming it says the guest believes they have paid, and
+   * asking to pay cash tells the counter to come over. None of them can move
+   * money or mark the bill paid — only a cashier who has seen the credit can
+   * do that, through verify_payment.
+   */
+  const payAction = useCallback(
+    async (label: string, work: () => Promise<unknown>, fallback: string) => {
+      if (!client || payBusy) return;
+      setPayError(null);
+      setPayBusy(label);
+      try {
+        await work();
+        await refreshAll();
+      } catch (error) {
+        setPayError(error instanceof RpcError ? error.message : fallback);
+      } finally {
+        setPayBusy(null);
+      }
+    },
+    [client, payBusy, refreshAll],
+  );
+
+  const payByUpi = useCallback(() => {
+    const invoiceId = preview?.invoice_id;
+    if (!client || !invoiceId) return;
+    void payAction(
+      'upi',
+      () => createUpiPaymentRequest(client, invoiceId),
+      'Could not start the payment. Please ask your server.',
+    );
+  }, [client, preview?.invoice_id, payAction]);
+
+  const payByCash = useCallback(() => {
+    const invoiceId = preview?.invoice_id;
+    if (!client || !invoiceId) return;
+    void payAction(
+      'cash',
+      () => requestCashPayment(client, invoiceId),
+      'Could not tell the counter. Please ask your server.',
+    );
+  }, [client, preview?.invoice_id, payAction]);
+
+  const claimPayment = useCallback(
+    (paymentId: string, utr: string) => {
+      if (!client) return;
+      void payAction(
+        'claim',
+        () => claimUpiPayment(client, paymentId, utr.trim() || undefined),
+        'Could not send your reference. Show your UPI app to your server instead.',
+      );
+    },
+    [client, payAction],
+  );
+
+  /**
+   * The order transaction.
+   *
+   * Everything that matters happens inside place_order: the geofence verdict,
+   * live prices, availability, the order number, the kitchen tickets and the
+   * one-waiter notification, in a single transaction. This function's whole
+   * job is to get a location fix, hand over the cart, and be honest about
+   * whichever rule stopped it.
+   */
+  const submitOrder = useCallback(
+    async (instructions: string) => {
+      if (!client || !sessionId || submitting) return;
+      setOrderError(null);
+      setSubmitting(true);
+      try {
+        const coords = await checkLocation();
+        if (branch.geofence_enabled && !coords) {
+          // checkLocation has already set the state the notice reads from;
+          // the sheet stays open so the guest sees why.
+          return;
+        }
+
+        const result = await placeOrder(client, {
+          sessionId,
+          clientRequestId: requestId.current,
+          items: reviewLines.map((line) => ({ item_id: line.itemId, quantity: line.quantity })),
+          latitude: coords?.latitude ?? null,
+          longitude: coords?.longitude ?? null,
+          accuracy: coords?.accuracy ?? null,
+          instructions: instructions.trim() || null,
+        });
+
+        // Only now is the id spent. A failure above deliberately keeps it, so
+        // a retry collapses into the same order instead of a second one.
+        requestId.current = newRequestId();
+        setCart({});
+        setReviewing(false);
+        setConfirmation(result);
+        void refreshAll();
+      } catch (error) {
+        // A network failure is the one case where we genuinely do not know
+        // whether the order exists — the request may have committed and the
+        // response been lost. Say so, and point at the safe action: the key
+        // is still unspent, so retrying either places the order or returns
+        // the one already placed.
+        setOrderError(
+          error instanceof RpcError
+            ? messageForHint(error)
+            : 'Could not reach the restaurant. Tap Place order again — if the first one did get through, it will not be ordered twice.',
+        );
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [client, sessionId, submitting, checkLocation, branch.geofence_enabled, reviewLines, refreshAll],
+  );
+
+  return (
+    <div
+      className="min-h-dvh pb-28"
+      style={
+        {
+          '--brand-primary': restaurant.brand_primary,
+          '--brand-accent': restaurant.brand_accent,
+        } as React.CSSProperties
+      }
+    >
+      <header className="px-5 pt-6" style={{ color: 'var(--brand-primary)' }}>
+        <div className="flex items-center gap-3">
+          {restaurant.logo_url && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={restaurant.logo_url} alt="" className="size-10 rounded-lg object-cover" />
+          )}
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight">{restaurant.name}</h1>
+            <p className="text-xs text-ink-500">Table {table.label}</p>
+          </div>
+        </div>
+        {restaurant.welcome_message && <p className="mt-3 text-sm text-ink-600">{restaurant.welcome_message}</p>}
+      </header>
+
+      {branch.customer_announcement && (
+        <p className="mx-5 mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+          {branch.customer_announcement}
+        </p>
+      )}
+
+      {orderingBlocked && (
+        <p className="mx-5 mt-4 rounded-lg bg-ink-100 px-3 py-2 text-sm text-ink-700">
+          {branch.ordering_paused
+            ? branch.ordering_paused_reason ?? 'Ordering is paused — please ask your server.'
+            : 'Ordering is not available at this table — please ask your server.'}
+        </p>
+      )}
+
+      {sessionError && (
+        <p className="mx-5 mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">
+          {sessionError}
+        </p>
+      )}
+
+      {/* Only the failure cases say anything about location (module 4). */}
+      {geo.status === 'denied' && (
+        <div className="mx-5 mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+          <p className="font-medium">Location access is needed to order</p>
+          <p className="mt-1">
+            Orders can only be placed from inside the restaurant. Enable location for this site in your browser
+            settings, then tap Place order again.
+          </p>
+        </div>
+      )}
+      {geo.status === 'outside' && (
+        <p className="mx-5 mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">
+          You appear to be about {geo.metres >= 1000 ? `${(geo.metres / 1000).toFixed(1)} km` : `${geo.metres} m`} away.
+          Browse the menu freely — ordering opens when you are at the restaurant.
+        </p>
+      )}
+
+      {confirmation && (
+        <div
+          role="status"
+          className="mx-5 mt-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <p className="font-medium">
+              {confirmation.duplicate
+                ? `Order #${confirmation.order_number} was already placed — nothing was ordered twice.`
+                : `Order #${confirmation.order_number} is with the kitchen.`}
+            </p>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setConfirmation(null)}
+              className="-mr-1 shrink-0 px-1 text-emerald-700"
+            >
+              ×
+            </button>
+          </div>
+          {!confirmation.duplicate && confirmation.promised_minutes != null && (
+            <p className="mt-0.5 text-emerald-800">
+              About {confirmation.promised_minutes} minutes. You can keep adding to your table.
+            </p>
+          )}
+        </div>
+      )}
+
+      <OrderTracker orders={orders} />
+
+      {preview && preview.total_items > 0 && (
+        <BillPanel
+          preview={preview}
+          requesting={requestingBill}
+          error={billError}
+          onRequestBill={() => void submitBillRequest()}
+        >
+          <PaymentPanel
+            payments={payments}
+            balancePaise={preview.invoice_balance_paise ?? 0}
+            busy={payBusy}
+            error={payError}
+            onPayUpi={payByUpi}
+            onClaim={claimPayment}
+            onPayCash={payByCash}
+          />
+        </BillPanel>
+      )}
+
+      <div className="sticky top-0 z-10 mt-5 border-b border-ink-200 bg-ink-50/95 px-5 py-3 backdrop-blur">
+        <div className="flex gap-2">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search the menu"
+            className="min-w-0 flex-1 rounded-lg border border-ink-300 bg-white px-3 py-2 text-sm outline-none focus:border-ink-500"
+          />
+          <button
+            type="button"
+            onClick={() => setVegOnly((v) => !v)}
+            aria-pressed={vegOnly}
+            className={`shrink-0 rounded-lg px-3 py-2 text-sm font-medium ring-1 transition ${
+              vegOnly ? 'bg-emerald-600 text-white ring-emerald-600' : 'bg-white text-ink-700 ring-ink-300'
+            }`}
+          >
+            Veg only
+          </button>
+        </div>
+      </div>
+
+      <div className="px-5">
+        {categories.map((category) => {
+          const rows = visibleItems.filter((i) => i.category_id === category.id);
+          if (!rows.length) return null;
+          return (
+            <section key={category.id} className="mt-6">
+              <div className="flex items-baseline gap-2">
+                <h2 className="text-base font-semibold text-ink-900">{category.name}</h2>
+                {category.is_paused && <Pill tone="neutral">Unavailable</Pill>}
+              </div>
+              {category.description && <p className="text-xs text-ink-500">{category.description}</p>}
+
+              <ul className="mt-3 space-y-3">
+                {rows.map((item) => {
+                  const qty = cart[item.id] ?? 0;
+                  const available = item.is_available && !category.is_paused && !orderingBlocked;
+                  return (
+                    <li
+                      key={item.id}
+                      className={`flex gap-3 rounded-xl border bg-white p-3 ${
+                        available ? 'border-ink-200' : 'border-ink-200 opacity-60'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            aria-label={item.diet === 'non_veg' ? 'Non-vegetarian' : 'Vegetarian'}
+                            className={`size-3 shrink-0 rounded-sm ring-1 ${
+                              item.diet === 'non_veg' ? 'ring-rose-600' : 'ring-emerald-600'
+                            }`}
+                          >
+                            <span
+                              className={`block size-full scale-50 rounded-full ${
+                                item.diet === 'non_veg' ? 'bg-rose-600' : 'bg-emerald-600'
+                              }`}
+                            />
+                          </span>
+                          <h3 className="truncate text-sm font-medium text-ink-900">{item.name}</h3>
+                          {item.is_bestseller && <Pill tone="warn">Bestseller</Pill>}
+                        </div>
+                        {item.short_description && (
+                          <p className="mt-0.5 line-clamp-2 text-xs text-ink-500">{item.short_description}</p>
+                        )}
+                        <p className="mt-1.5 text-sm font-semibold tabular text-ink-900">
+                          {formatPaise(priceOf(item))}
+                          {item.compare_at_paise && (
+                            <span className="ml-2 text-xs font-normal text-ink-400 line-through">
+                              {formatPaise(item.compare_at_paise)}
+                            </span>
+                          )}
+                        </p>
+                        {!item.is_available && <p className="mt-1 text-xs text-ink-500">Sold out</p>}
+                      </div>
+
+                      {available &&
+                        (qty === 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setCart((c) => ({ ...c, [item.id]: 1 }))}
+                            className="h-fit shrink-0 self-center rounded-lg px-3 py-1.5 text-sm font-semibold text-white"
+                            style={{ background: 'var(--brand-accent)' }}
+                          >
+                            Add
+                          </button>
+                        ) : (
+                          <div className="flex h-fit shrink-0 items-center gap-2 self-center rounded-lg ring-1 ring-ink-300">
+                            <button
+                              type="button"
+                              aria-label={`One fewer ${item.name}`}
+                              onClick={() =>
+                                setCart((c) => {
+                                  const next = { ...c };
+                                  if ((next[item.id] ?? 0) <= 1) delete next[item.id];
+                                  else next[item.id] = next[item.id]! - 1;
+                                  return next;
+                                })
+                              }
+                              className="px-2.5 py-1.5 text-sm font-semibold text-ink-700"
+                            >
+                              −
+                            </button>
+                            <span className="min-w-4 text-center text-sm font-semibold tabular">{qty}</span>
+                            <button
+                              type="button"
+                              aria-label={`One more ${item.name}`}
+                              onClick={() => setCart((c) => ({ ...c, [item.id]: (c[item.id] ?? 0) + 1 }))}
+                              className="px-2.5 py-1.5 text-sm font-semibold text-ink-700"
+                            >
+                              +
+                            </button>
+                          </div>
+                        ))}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })}
+
+        {!visibleItems.length && (
+          <p className="mt-10 text-center text-sm text-ink-500">Nothing matches that search.</p>
+        )}
+      </div>
+
+      {cartCount > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-ink-200 bg-white px-5 py-3 shadow-lg">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs text-ink-500">
+                {cartCount} item{cartCount === 1 ? '' : 's'}
+                {branch.prices_include_tax ? ' · taxes included' : ' · taxes extra'}
+              </p>
+              <p className="text-base font-semibold tabular text-ink-900">{formatPaise(cartTotal)}</p>
+            </div>
+            <button
+              type="button"
+              disabled={!client || orderingBlocked}
+              onClick={() => {
+                setOrderError(null);
+                setReviewing(true);
+              }}
+              className="shrink-0 rounded-lg px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              style={{ background: 'var(--brand-primary)' }}
+            >
+              {client ? 'Review order' : 'Connecting…'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/*
+        * The call-waiter button sits above the cart bar and stays reachable
+        * whatever else is on screen: asking for water is not a step in the
+        * ordering flow, and a guest should never have to empty their cart to
+        * get to it.
+        */}
+      {client && requestTypes.length > 0 && !reviewing && !servicing && (
+        <button
+          type="button"
+          onClick={() => {
+            setServiceError(null);
+            setServicing(true);
+          }}
+          className={`fixed right-4 z-20 rounded-full border border-ink-300 bg-white px-4 py-3 text-sm font-semibold text-ink-900 shadow-lg ${
+            cartCount > 0 ? 'bottom-24' : 'bottom-6'
+          }`}
+        >
+          {openRequests.length > 0 ? `Asked for ${openRequests.length}` : 'Call waiter'}
+        </button>
+      )}
+
+      {servicing && (
+        <ServiceSheet
+          types={requestTypes}
+          open={openRequests}
+          busyTypeId={busyTypeId}
+          error={serviceError}
+          onClose={() => setServicing(false)}
+          onRequest={(type, note) => void submitServiceRequest(type, note)}
+        />
+      )}
+
+      {reviewing && (
+        <ReviewSheet
+          lines={reviewLines}
+          totalPaise={cartTotal}
+          pricesIncludeTax={branch.prices_include_tax}
+          tableLabel={table.label}
+          notice={locationNotice}
+          error={orderError}
+          submitting={submitting || geo.status === 'locating'}
+          onClose={() => setReviewing(false)}
+          onPlace={(instructions) => void submitOrder(instructions)}
+        />
+      )}
+    </div>
+  );
+}

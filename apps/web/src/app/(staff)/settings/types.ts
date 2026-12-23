@@ -1,0 +1,79 @@
+export type BrandingRow = {
+  id: string;
+  name: string;
+  legal_name: string | null;
+  contact_phone: string | null;
+  contact_email: string | null;
+  gstin: string | null;
+  fssai_licence_no: string | null;
+  logo_url: string | null;
+  brand_primary: string | null;
+  brand_accent: string | null;
+  welcome_message: string | null;
+  default_locale: string;
+};
+
+export type BranchRow = {
+  id: string;
+  name: string;
+  address_line1: string | null;
+  city: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  geofence_radius_m: number;
+  geofence_enabled: boolean;
+  geofence_max_accuracy_m: number;
+};
+
+export type UpiRow = {
+  id: string;
+  branch_id: string;
+  upi_vpa: string;
+  payee_name: string;
+  merchant_code: string | null;
+  upi_enabled: boolean;
+  cash_enabled: boolean;
+};
+
+export type WhatsAppRow = {
+  restaurant_id: string;
+  automation_enabled: boolean;
+  send_order_confirmation: boolean;
+  send_prep_updates: boolean;
+  send_bill_notification: boolean;
+  send_payment_receipt: boolean;
+  send_cancellation: boolean;
+  send_refund_confirmation: boolean;
+  send_thank_you: boolean;
+  send_review_request: boolean;
+  send_promotions: boolean;
+  max_promos_per_customer_per_week: number;
+  promo_quiet_hours_from: string;
+  promo_quiet_hours_to: string;
+  paused_by_admin: boolean;
+  paused_reason: string | null;
+};
+
+export const LOCALES = [
+  ['en', 'English'],
+  ['hi', 'हिन्दी'],
+  ['te', 'తెలుగు'],
+  ['ta', 'தமிழ்'],
+  ['kn', 'ಕನ್ನಡ'],
+  ['ml', 'മലയാളം'],
+  ['mr', 'मराठी'],
+  ['bn', 'বাংলা'],
+  ['gu', 'ગુજરાતી'],
+] as const;
+
+/** The transactional switches, which consent rules treat differently from promotions. */
+export const WHATSAPP_EVENTS: { key: keyof WhatsAppRow; label: string }[] = [
+  { key: 'send_order_confirmation', label: 'Order confirmed' },
+  { key: 'send_prep_updates', label: 'Being prepared' },
+  { key: 'send_bill_notification', label: 'Bill ready' },
+  { key: 'send_payment_receipt', label: 'Payment received' },
+  { key: 'send_cancellation', label: 'Something was cancelled' },
+  { key: 'send_refund_confirmation', label: 'Refund sent' },
+  { key: 'send_thank_you', label: 'Thank you, after the meal' },
+  { key: 'send_review_request', label: 'Review request' },
+];

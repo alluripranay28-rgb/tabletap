@@ -1,0 +1,26 @@
+import { LoginForm } from './form';
+
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string; reason?: string }>;
+}) {
+  const { next, reason } = await searchParams;
+
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-6">
+      <h1 className="text-xl font-semibold tracking-tight text-ink-900">Staff sign in</h1>
+      <p className="mt-1 text-sm text-ink-500">
+        Use the phone number or email your restaurant registered for you.
+      </p>
+
+      {reason === 'no_staff_record' && (
+        <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+          This account is not linked to any restaurant yet. Ask your owner or manager to finish setting it up.
+        </p>
+      )}
+
+      <LoginForm next={next ?? '/'} />
+    </main>
+  );
+}

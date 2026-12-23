@@ -1,0 +1,75 @@
+import 'server-only';
+import { cache } from 'react';
+import { createClient } from '@/lib/supabase/server';
+import type { Permission, StaffRole } from '@tabletap/shared';
+
+export type StaffIdentity = {
+  staffId: string;
+  restaurantId: string;
+  branchId: string | null;
+  role: StaffRole;
+  fullName: string;
+  isOnDuty: boolean;
+  permissions: Set<Permission>;
+  restaurantName: string;
+  branchName: string | null;
+};
+
+/**
+ * The signed-in staff member, or null.
+ *
+ * Cached per request so a layout and its pages do not each re-query. The
+ * permission set here is for rendering only — the database checks every one
+ * of them again with app.staff_can().
+ */
+export const getStaffIdentity = cache(async (): Promise<StaffIdentity | null> => {
+  const supabase = await createClient();
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) return null;
+
+  const { data: staff } = await supabase
+    .from('staff')
+    .select('id, restaurant_id, branch_id, role, full_name, is_on_duty, restaurants(name), branches(name)')
+    .eq('auth_user_id', auth.user.id)
+    .eq('is_active', true)
+    .maybeSingle();
+
+  if (!staff) return null;
+
+  // Role defaults plus this person's overrides, resolved the same way
+  // app.staff_can() resolves them.
+  const [{ data: defaults }, { data: overrides }] = await Promise.all([
+    supabase.from('role_default_permissions').select('permission_key').eq('role', staff.role),
+    supabase.from('staff_permission_overrides').select('permission_key, is_granted').eq('staff_id', staff.id),
+  ]);
+
+  const permissions = new Set<Permission>(
+    staff.role === 'owner' ? [] : (defaults ?? []).map((d) => d.permission_key as Permission),
+  );
+  for (const o of overrides ?? []) {
+    if (o.is_granted) permissions.add(o.permission_key as Permission);
+    else permissions.delete(o.permission_key as Permission);
+  }
+
+  const restaurant = staff.restaurants as unknown as { name: string } | null;
+  const branch = staff.branches as unknown as { name: string } | null;
+
+  return {
+    staffId: staff.id,
+    restaurantId: staff.restaurant_id,
+    branchId: staff.branch_id,
+    role: staff.role as StaffRole,
+    fullName: staff.full_name,
+    isOnDuty: staff.is_on_duty,
+    permissions,
+    restaurantName: restaurant?.name ?? '',
+    branchName: branch?.name ?? null,
+  };
+});
+
+/** Owners hold everything, exactly as app.staff_can() decides it. */
+export function can(identity: StaffIdentity | null, permission: Permission): boolean {
+  if (!identity) return false;
+  if (identity.role === 'owner') return true;
+  return identity.permissions.has(permission);
+}
