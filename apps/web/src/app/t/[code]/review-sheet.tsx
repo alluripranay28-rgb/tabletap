@@ -155,7 +155,7 @@ export function ReviewSheet({
             onClick={() => onPlace(instructions)}
             disabled={submitting || lines.length === 0}
             className="mt-3 w-full rounded-lg px-5 py-3 text-sm font-semibold text-white disabled:opacity-60"
-            style={{ background: 'var(--brand-primary)' }}
+            style={{ background: 'var(--action)' }}
           >
             {submitting ? t('sendingToKitchen') : `${t('placeOrder')} · ${formatPaise(totalPaise)}`}
           </button>

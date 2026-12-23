@@ -37,7 +37,7 @@ export function StaffNav({ items }: { items: { href: string; label: string }[] }
               <span
                 aria-hidden
                 className="absolute inset-x-2 bottom-0.5 h-0.5 rounded-full"
-                style={{ background: 'var(--brand-accent)' }}
+                style={{ background: 'var(--accent)' }}
               />
             )}
           </Link>

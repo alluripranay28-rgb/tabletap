@@ -314,7 +314,7 @@ function TicketCard({
                 <button
                   type="submit"
                   disabled={busy || !body.trim()}
-                  className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+                  className="pressable rounded-md bg-[var(--action)] px-3 py-1.5 text-sm text-[var(--on-action)] disabled:opacity-40"
                 >
                   {internal ? 'Save note' : 'Send reply'}
                 </button>
@@ -421,7 +421,7 @@ function NewTicket({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white"
+        className="pressable rounded-md bg-[var(--action)] px-3 py-1.5 text-sm text-[var(--on-action)]"
       >
         Ask for help
       </button>
@@ -509,7 +509,7 @@ function NewTicket({
           <button
             type="submit"
             disabled={busy}
-            className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+            className="pressable rounded-md bg-[var(--action)] px-3 py-1.5 text-sm text-[var(--on-action)] disabled:opacity-40"
           >
             Send it
           </button>

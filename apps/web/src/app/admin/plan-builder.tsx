@@ -156,7 +156,7 @@ export function PlanBuilder({
         <button
           type="button"
           onClick={() => setCreating(true)}
-          className="pressable mt-3 rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white"
+          className="pressable mt-3 rounded-md bg-[var(--action)] px-3 py-1.5 text-sm text-[var(--on-action)]"
         >
           New plan
         </button>
@@ -284,7 +284,7 @@ function PlanForm({
       <button
         type="submit"
         disabled={busy || !code.trim() || !name.trim()}
-        className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+        className="pressable rounded-md bg-[var(--action)] px-3 py-1.5 text-sm text-[var(--on-action)] disabled:opacity-40"
       >
         {plan ? 'Save plan' : 'Create plan'}
       </button>

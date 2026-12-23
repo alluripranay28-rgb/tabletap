@@ -70,7 +70,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
           <Link href={ROLE_HOME[identity.role]} className="flex items-baseline gap-2">
             <span
               className="text-sm font-semibold tracking-tight"
-              style={{ color: 'var(--brand-primary)' }}
+              style={{ color: 'var(--action)' }}
             >
               {identity.restaurantName || 'TableTap'}
             </span>

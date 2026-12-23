@@ -277,7 +277,7 @@ export function Worklist({
                             onClick={() =>
                               void run(key, () => resolveServiceRequest(supabase, task.task_id, 'complete'))
                             }
-                            className="pressable rounded-lg bg-ink-900 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+                            className="pressable rounded-lg bg-[var(--action)] px-4 py-1.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40"
                           >
                             {busyId === key ? 'Closing…' : 'Done'}
                           </button>
@@ -287,7 +287,7 @@ export function Worklist({
                           type="button"
                           disabled={busyId !== null}
                           onClick={() => void run(key, () => completeTableCleaning(supabase, task.task_id))}
-                          className="pressable rounded-lg bg-ink-900 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+                          className="pressable rounded-lg bg-[var(--action)] px-4 py-1.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40"
                         >
                           {busyId === key ? 'Clearing…' : 'Cleaned'}
                         </button>

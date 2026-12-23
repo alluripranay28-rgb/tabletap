@@ -207,7 +207,7 @@ export function Approvals({
                     type="button"
                     disabled={busyId === r.request_id}
                     onClick={() => void decide(r, true)}
-                    className="pressable rounded-lg bg-ink-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                    className="pressable rounded-lg bg-[var(--action)] px-4 py-2 text-sm font-semibold text-[var(--on-action)] disabled:opacity-50"
                   >
                     {busyId === r.request_id ? 'Working…' : 'Approve'}
                   </button>

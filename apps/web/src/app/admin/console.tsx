@@ -359,7 +359,7 @@ function RestaurantRow({
                   reason.trim(),
                 )
               }
-              className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+              className="pressable rounded-md bg-[var(--action)] px-3 py-1.5 text-sm text-[var(--on-action)] disabled:opacity-40"
             >
               Change plan
             </button>
@@ -446,7 +446,7 @@ function InvoiceLine({
           const paise = parseRupeesToPaise(amount);
           if (paise !== null) onSettle(paise, reference.trim());
         }}
-        className="pressable rounded-md bg-ink-900 px-3 py-1 text-sm text-white disabled:opacity-40"
+        className="pressable rounded-md bg-[var(--action)] px-3 py-1 text-sm text-[var(--on-action)] disabled:opacity-40"
       >
         Record
       </button>
@@ -479,7 +479,7 @@ function Onboard({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white"
+        className="pressable rounded-md bg-[var(--action)] px-3 py-1.5 text-sm text-[var(--on-action)]"
       >
         Onboard a restaurant
       </button>
@@ -577,7 +577,7 @@ function Onboard({
           <button
             type="submit"
             disabled={busy || !name.trim() || !slug.trim() || !email.trim() || !planCode}
-            className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+            className="pressable rounded-md bg-[var(--action)] px-3 py-1.5 text-sm text-[var(--on-action)] disabled:opacity-40"
           >
             Create
           </button>

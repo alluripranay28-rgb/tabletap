@@ -196,7 +196,7 @@ export function KitchenBoard({
                         <button
                           type="button"
                           onClick={() => advance(row)}
-                          className="pressable shrink-0 rounded-lg bg-ink-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-ink-700 active:scale-95"
+                          className="pressable shrink-0 rounded-lg bg-[var(--action)] px-3 py-1.5 text-xs font-semibold text-[var(--on-action)] transition hover:bg-ink-700 active:scale-95"
                         >
                           {ACTION_LABEL[row.status]}
                         </button>

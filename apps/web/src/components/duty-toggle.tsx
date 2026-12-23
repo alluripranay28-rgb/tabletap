@@ -155,7 +155,7 @@ export function DutyToggle({
                   type="button"
                   disabled={pending || !chosen}
                   onClick={() => toggle(chosen, note.trim() || undefined)}
-                  className="mt-4 w-full rounded-lg bg-ink-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                  className="mt-4 w-full rounded-lg bg-[var(--action)] px-4 py-2.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-50"
                 >
                   {pending ? 'Handing over…' : 'Hand over and go off duty'}
                 </button>

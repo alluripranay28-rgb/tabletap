@@ -97,7 +97,7 @@ export function PaymentPanel({
           <a
             href={live.upi_intent_url}
             className="mt-2 block w-full rounded-lg px-5 py-3 text-center text-sm font-semibold text-white"
-            style={{ background: 'var(--brand-primary)' }}
+            style={{ background: 'var(--action)' }}
           >{t('openUpiApp')}</a>
           <p className="mt-1 text-center text-xs text-ink-500">{t('amountFixed')}</p>
 
@@ -133,7 +133,7 @@ export function PaymentPanel({
             disabled={busy !== null}
             onClick={onPayUpi}
             className="rounded-lg px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
-            style={{ background: 'var(--brand-primary)' }}
+            style={{ background: 'var(--action)' }}
           >
             {busy === 'upi' ? t('preparing') : t('payByUpi')}
           </button>

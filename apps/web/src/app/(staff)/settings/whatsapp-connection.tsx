@@ -177,7 +177,7 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="pressable rounded-lg bg-ink-900 px-4 py-2 text-sm font-medium text-white
+          className="pressable rounded-lg bg-[var(--action)] px-4 py-2 text-sm font-medium text-[var(--on-action)]
                      transition-colors hover:bg-ink-800"
         >
           {open ? 'Cancel' : 'Connect WhatsApp'}
@@ -250,7 +250,7 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
           <button
             type="submit"
             disabled={busy}
-            className="pressable w-full rounded-lg bg-ink-900 px-4 py-2 text-sm font-medium text-white
+            className="pressable w-full rounded-lg bg-[var(--action)] px-4 py-2 text-sm font-medium text-[var(--on-action)]
                        transition-colors hover:bg-ink-800 disabled:opacity-50 sm:w-auto"
           >
             {busy ? 'Checking with Meta…' : 'Check and connect'}

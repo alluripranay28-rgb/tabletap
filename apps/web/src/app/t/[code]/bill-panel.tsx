@@ -108,7 +108,7 @@ export function BillPanel({
               disabled={!preview.billing_eligible || requesting}
               onClick={onRequestBill}
               className="mt-3 w-full rounded-lg px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
-              style={{ background: 'var(--brand-primary)' }}
+              style={{ background: 'var(--action)' }}
             >
               {requesting ? t('requestingBill') : t('requestBill')}
             </button>

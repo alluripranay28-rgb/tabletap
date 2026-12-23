@@ -782,7 +782,7 @@ function GuestAppBody({
         } as React.CSSProperties
       }
     >
-      <header className="px-5 pt-6" style={{ color: 'var(--brand-primary)' }}>
+      <header className="px-5 pt-6" style={{ color: 'var(--action)' }}>
         <div className="flex items-center gap-3">
           {restaurant.logo_url && (
             // The size the class already gives it, stated so the browser
@@ -994,7 +994,7 @@ function GuestAppBody({
                             type="button"
                             onClick={() => setCart((c) => ({ ...c, [item.id]: 1 }))}
                             className="h-fit shrink-0 self-center rounded-lg px-3 py-1.5 text-sm font-semibold text-white"
-                            style={{ background: 'var(--brand-accent)' }}
+                            style={{ background: 'var(--accent)' }}
                           >
                             {t('add')}
                           </button>
@@ -1057,7 +1057,7 @@ function GuestAppBody({
                 setReviewing(true);
               }}
               className="shrink-0 rounded-lg px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-              style={{ background: 'var(--brand-primary)' }}
+              style={{ background: 'var(--action)' }}
             >
               {client ? t('reviewOrder') : t('connecting')}
             </button>

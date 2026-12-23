@@ -110,7 +110,7 @@ export function UpsellStrip({
                   className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium text-white
                              transition-transform duration-150 active:scale-95
                              motion-reduce:transform-none"
-                  style={{ background: 'var(--brand-accent)' }}
+                  style={{ background: 'var(--accent)' }}
                 >
                   {t('add')}
                 </button>

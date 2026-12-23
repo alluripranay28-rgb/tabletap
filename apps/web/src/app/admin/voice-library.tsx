@@ -197,7 +197,7 @@ export function VoiceLibrary({ clips, adminId }: { clips: ClipRow[]; adminId: st
           disabled={!adminId || busy}
           onChange={(event) => take(event.target.files)}
           className="pressable block w-full text-sm text-ink-600 file:mr-3 file:rounded-lg file:border-0
-                     file:bg-ink-900 file:px-3 file:py-2 file:text-sm file:text-white
+                     file:bg-[var(--action)] file:px-3 file:py-2 file:text-sm file:text-[var(--on-action)]
                      disabled:opacity-50"
         />
       </div>
@@ -227,7 +227,7 @@ export function VoiceLibrary({ clips, adminId }: { clips: ClipRow[]; adminId: st
             type="button"
             onClick={upload}
             disabled={busy || !usable.length}
-            className="pressable mt-3 rounded-lg bg-ink-900 px-3 py-2 text-sm font-medium text-white
+            className="pressable mt-3 rounded-lg bg-[var(--action)] px-3 py-2 text-sm font-medium text-[var(--on-action)]
                        transition-opacity disabled:opacity-50"
           >
             {busy ? 'Uploading…' : `Upload ${usable.length}`}

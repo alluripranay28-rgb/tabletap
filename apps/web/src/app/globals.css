@@ -22,6 +22,13 @@
 
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* A theme's corner radius is one of the three things that actually tells
+     it apart from another (12 classic, 16 quick, 18 cafe). rounded-full is
+     left alone: a pill is a pill in every theme. */
+  --radius-lg:  var(--tt-radius-lg,  0.5rem);
+  --radius-xl:  var(--tt-radius-xl,  0.75rem);
+  --radius-2xl: var(--tt-radius-2xl, 1rem);
 }
 
 :root {
@@ -29,6 +36,12 @@
      on the customer routes, so one stylesheet serves every tenant's branding. */
   --brand-primary: #0f172a;
   --brand-accent: #f97316;
+
+  /* The action tokens exist unthemed as well, so a button on the login
+     page still has a colour. */
+  --action: #0f172a;
+  --on-action: #ffffff;
+  --accent: #f97316;
 }
 
 /* Put `.themed` on a wrapper that also sets the theme tokens (--bg,
@@ -53,6 +66,21 @@
 
   background-color: var(--bg);
   color: var(--text);
+
+  /* Fonts and radius were the other two thirds of a theme, and they reached
+     nothing outside the Settings preview. Classic is serif and tight, quick
+     is sans and large-cornered for reading at a counter, cafe is rounded.
+     Without these, picking a theme changed a background by one or two
+     values and nothing else — which is exactly what it looked like. */
+  font-family: var(--body-font, var(--font-sans));
+
+  --tt-radius-lg:  calc(var(--radius, 12px) * 0.7);
+  --tt-radius-xl:  var(--radius, 12px);
+  --tt-radius-2xl: calc(var(--radius, 12px) * 1.35);
+}
+
+.themed h1, .themed h2, .themed h3 {
+  font-family: var(--heading-font, var(--font-sans));
 }
 
 /* `bg-white` is a literal and cannot follow a theme. Cards and sheets use

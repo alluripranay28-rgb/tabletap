@@ -257,7 +257,7 @@ function CategoryList({
         <button
           type="submit"
           disabled={busy === 'add-category' || !name.trim()}
-          className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+          className="pressable rounded-md bg-[var(--action)] px-3 py-1.5 text-sm text-[var(--on-action)] disabled:opacity-40"
         >
           Add
         </button>
@@ -308,7 +308,7 @@ function CategoryHeader({
               type="button"
               disabled={working}
               onClick={() => onPatch({ is_paused: false, paused_reason: null })}
-              className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+              className="pressable rounded-md bg-[var(--action)] px-3 py-1.5 text-sm text-[var(--on-action)] disabled:opacity-40"
             >
               Resume
             </button>
@@ -404,7 +404,7 @@ function NewItem({ busy, onAdd }: { busy: boolean; onAdd: (draft: Record<string,
       <button
         type="submit"
         disabled={busy}
-        className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+        className="pressable rounded-md bg-[var(--action)] px-3 py-1.5 text-sm text-[var(--on-action)] disabled:opacity-40"
       >
         Add item
       </button>
@@ -477,7 +477,7 @@ function ItemRow({
               type="button"
               disabled={working}
               onClick={() => onPatch({ is_available: true, unavailable_reason: null, unavailable_until: null })}
-              className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+              className="pressable rounded-md bg-[var(--action)] px-3 py-1.5 text-sm text-[var(--on-action)] disabled:opacity-40"
             >
               Back on
             </button>
@@ -509,7 +509,7 @@ function ItemRow({
                 setProblem(null);
                 onPatch({ base_price_paise: paise });
               }}
-              className="pressable rounded-md bg-ink-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+              className="pressable rounded-md bg-[var(--action)] px-3 py-1.5 text-sm text-[var(--on-action)] disabled:opacity-40"
             >
               Save price
             </button>

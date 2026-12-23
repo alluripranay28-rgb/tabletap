@@ -190,7 +190,7 @@ export function BillPanel({
                 type="button"
                 disabled={busy}
                 onClick={onReissue}
-                className="pressable w-full rounded-lg bg-ink-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                className="pressable w-full rounded-lg bg-[var(--action)] px-4 py-2.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-50"
               >
                 {busy ? 'Reissuing…' : 'Reissue the corrected bill'}
               </button>
@@ -311,7 +311,7 @@ export function BillPanel({
                   ? onDiscount('percent', percentBp, reason.trim())
                   : discountPaise && onDiscount('flat', discountPaise, reason.trim())
               }
-              className="pressable mt-3 w-full rounded-lg bg-ink-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
+              className="pressable mt-3 w-full rounded-lg bg-[var(--action)] px-4 py-2.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40"
             >
               {busy ? 'Applying…' : 'Take it off'}
             </button>
@@ -421,7 +421,7 @@ export function BillPanel({
               type="button"
               disabled={busy || reason.trim().length < 5}
               onClick={() => (mode === 'void' ? onVoid(reason.trim()) : onReopen(reason.trim()))}
-              className="pressable mt-3 w-full rounded-lg bg-ink-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
+              className="pressable mt-3 w-full rounded-lg bg-[var(--action)] px-4 py-2.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40"
             >
               {busy ? 'Working…' : mode === 'void' ? 'Cancel the bill' : 'Reopen it'}
             </button>
@@ -485,7 +485,7 @@ export function BillPanel({
               type="button"
               disabled={busy || !amountPaise || !!amountProblem || reason.trim().length < 5}
               onClick={() => amountPaise && onRefund(amountPaise, method, reason.trim())}
-              className="pressable mt-3 w-full rounded-lg bg-ink-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
+              className="pressable mt-3 w-full rounded-lg bg-[var(--action)] px-4 py-2.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40"
             >
               {busy ? 'Recording…' : 'Record the refund'}
             </button>

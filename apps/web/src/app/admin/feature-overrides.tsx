@@ -276,7 +276,7 @@ function OverrideForm({
         <button
           type="submit"
           disabled={busy}
-          className="pressable rounded-md bg-ink-900 px-3 py-1 text-xs text-white disabled:opacity-40"
+          className="pressable rounded-md bg-[var(--action)] px-3 py-1 text-xs text-[var(--on-action)] disabled:opacity-40"
         >
           Save override
         </button>
