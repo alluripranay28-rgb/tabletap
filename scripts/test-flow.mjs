@@ -72,6 +72,13 @@ async function actAsGuest(sessionId) {
   await db.query(`select set_config('request.jwt.claims', $1, false)`, [claims]);
   await db.exec('set role anon');
 }
+/** A visitor off the street: no login, no dining session, no QR scanned. */
+async function actAsAnon() {
+  await db.exec('reset role');
+  await db.query(`select set_config('request.jwt.claims', $1, false)`,
+    [JSON.stringify({ role: 'anon' })]);
+  await db.exec('set role anon');
+}
 async function actAsService() {
   await db.exec('reset role');
   await db.query(`select set_config('request.jwt.claims', '{}', false)`);
@@ -6758,6 +6765,144 @@ await test('the tagline is one line, not a second welcome message', async () => 
   const none = await one(`select tagline from restaurants where id = $1`, [REST]);
   assertEq(none.tagline, null, 'having no tagline is allowed');
 });
+
+
+// --- the public website -----------------------------------------------------
+console.log('\nThe public website and its content');
+
+/** A super admin: the brief says only they may change website content. */
+let SUPER_AUTH;
+
+await test('website content is a super admin’s to write, not every admin’s', async () => {
+  await actAsService();
+  SUPER_AUTH = (await one(
+    `insert into auth.users (email) values ('boss@tabletap.example') returning id`)).id;
+  await db.query(
+    `insert into platform_admins (auth_user_id, email, full_name, admin_role)
+     values ($1, 'boss@tabletap.example', 'Platform Boss', 'super_admin')`, [SUPER_AUTH]);
+
+  // The support admin created earlier may look at the site but not edit it.
+  await actAs(ADMIN_AUTH);
+  const seen = await q(`select key from website_documents order by key`);
+  assert(seen.length > 0, 'a support admin can read what the site says');
+  // Row level security filters rather than refuses: an update a policy
+  // does not let through changes no rows and raises nothing. Silence is
+  // not the same as a refusal, so this checks the words on the page.
+  await db.query(
+    `update website_documents set content = '{"site_name":"Nope"}'::jsonb where key = 'general'`);
+  await actAsService();
+  const untouched = await one(`select content->>'site_name' as n from website_documents where key = 'general'`);
+  assertEq(untouched.n, 'TableTap', 'but changes nothing when they try');
+
+  await actAs(SUPER_AUTH);
+  await db.query(
+    `update website_documents
+        set content = content || '{"tagline":"Orders from the table, straight to the kitchen."}'::jsonb
+      where key = 'general'`);
+  const after = await one(`select content->>'tagline' as t from website_documents where key = 'general'`);
+  assertEq(after.t, 'Orders from the table, straight to the kitchen.', 'the super admin can');
+});
+
+await test('every switch that lets the world in starts off', async () => {
+  await actAs(SUPER_AUTH);
+  const c = await one(`select content from website_documents where key = 'controls'`);
+  assertEq(c.content.public_registration, false, 'public registration');
+  assertEq(c.content.live_payments, false, 'live payments');
+  assertEq(c.content.show_whatsapp, false, 'WhatsApp');
+  const seo = await one(`select content from website_documents where key = 'seo'`);
+  assertEq(seo.content.index, false, 'and an unfinished site is not offered to search engines');
+});
+
+await test('a script tag cannot be stored, whatever the editor allows', async () => {
+  await actAs(SUPER_AUTH);
+  await expectError(() => db.query(
+    `insert into website_faqs (question, answer)
+     values ('Safe?', '<script>fetch("//evil.example")</script>')`),
+    'is_safe', 'a script tag is refused');
+  await expectError(() => db.query(
+    `insert into website_faqs (question, answer)
+     values ('Safe?', '<a href="javascript:alert(1)">tap</a>')`),
+    'is_safe', 'and so is a javascript: URL');
+  await expectError(() => db.query(
+    `insert into website_faqs (question, answer) values ('Safe?', '<img onerror="x()">')`),
+    'is_safe', 'and an inline handler');
+});
+
+await test('a testimonial cannot exist without a record of permission', async () => {
+  await actAs(SUPER_AUTH);
+  await expectError(() => db.query(
+    `insert into website_testimonials (quote, author_name, consent_note, consent_on)
+     values ('Best thing we ever bought.', 'Ramesh', '   ', current_date)`),
+    'consent', 'a blank consent note is no consent');
+});
+
+await test('publishing shows the live pieces and leaves the drafts behind', async () => {
+  await actAs(SUPER_AUTH);
+  await db.query(
+    `insert into website_faqs (question, answer, is_live)
+     values ('What does it cost?', 'It depends on the plan you choose.', true),
+            ('Is this ready?', 'Not yet — still being written.', false)`);
+
+  const pub = await one(`select publish_website('first cut') as r`);
+  assertEq(pub.r.version_no, 1, 'the first publication is version 1');
+
+  const live = await one(`select snapshot from website_publications where is_current`);
+  assertEq(live.snapshot.faqs.length, 1, 'only the live question was published');
+  assertEq(live.snapshot.faqs[0].question, 'What does it cost?', 'and it is the right one');
+  assertEq(live.snapshot.documents.general.tagline,
+    'Orders from the table, straight to the kitchen.', 'the sections came along');
+});
+
+await test('a signed-out visitor reads the published site and nothing else', async () => {
+  await actAsAnon();
+  const live = await q(`select version_no from website_publications`);
+  assertEq(live.length, 1, 'exactly one version is visible: the live one');
+
+  await expectError(() => db.query(`select count(*) from website_documents`),
+    '', 'the drafts are not readable');
+  await expectError(() => db.query(`select count(*) from website_faqs`),
+    '', 'nor the questions being written');
+  await expectError(() => db.query(`select publish_website('mine now')`),
+    '', 'and a visitor cannot publish');
+});
+
+await test('rolling back is a new publication, not a deletion', async () => {
+  await actAs(SUPER_AUTH);
+  await db.query(`update website_faqs set answer = 'Changed my mind.' where is_live`);
+  const second = await one(`select publish_website('second cut') as r`);
+  assertEq(second.r.version_no, 2, 'version 2');
+
+  const back = await one(`select rollback_website(1, 'that was worse') as r`);
+  assertEq(back.r.version_no, 3, 'the rollback is version 3, not a return to 1');
+  assertEq(back.r.rolled_back_from, 1, 'and says where it came from');
+
+  const now = await one(`select snapshot, rolled_back_from from website_publications where is_current`);
+  assertEq(now.snapshot.faqs[0].answer, 'It depends on the plan you choose.',
+    'the old words are live again');
+
+  const all = await q(`select version_no from website_publications order by version_no`);
+  assertEq(all.length, 3, 'and every version is still on the record');
+
+  const current = await q(`select version_no from website_publications where is_current`);
+  assertEq(current.length, 1, 'with exactly one of them live');
+});
+
+await test('the audit log names who published and who rolled back', async () => {
+  await actAsService();
+  const rows = await q(
+    `select action from audit_logs
+      where action in ('website.published', 'website.rolled_back')
+      order by occurred_at`);
+  assertEq(rows.length, 3, 'two publishes and a rollback were recorded');
+  assertEq(rows[2].action, 'website.rolled_back', 'the last one being the rollback');
+
+  const who = await one(
+    `select actor_admin_id, actor_kind from audit_logs
+      where action = 'website.rolled_back' order by occurred_at desc limit 1`);
+  assertEq(who.actor_kind, 'platform_admin', 'by a platform admin');
+  assert(who.actor_admin_id !== null, 'and the admin is named, not just their auth id');
+});
+
 
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);
 
