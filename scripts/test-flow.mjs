@@ -652,7 +652,7 @@ await test('requesting the bill twice is a no-op, not a second request', async (
 
 await test('asking for the bill issues it and calls nobody yet', async () => {
   await actAsService();
-  // 0086: the guest gets the invoice and the two ways to pay on their own
+  // 0088: the guest gets the invoice and the two ways to pay on their own
   // screen, so there is nothing for a cashier to accept until money moves.
   const rows = await q(`select s.role from notifications n join staff s on s.id = n.recipient_staff_id
                          where n.event_key = 'bill.requested' and n.session_id = $1`, [sessionId]);

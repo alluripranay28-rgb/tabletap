@@ -1,4 +1,4 @@
--- 0087 — the rating the welcome card shows
+-- 0089 — the rating the welcome card shows
 --
 -- The reference keeps this in the owner's own settings: a number from 0 to
 -- 5 with "0 hides it", and a count beside it. Not a live Google rating —

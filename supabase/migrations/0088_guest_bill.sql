@@ -1,4 +1,4 @@
--- 0086 — the guest asks for the bill and gets it, not a queue position
+-- 0088 — the guest asks for the bill and gets it, not a queue position
 --
 -- Before this, "Request bill" put a card in front of a cashier and left
 -- the guest looking at a spinner until somebody walked over and issued
