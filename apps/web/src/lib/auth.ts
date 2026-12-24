@@ -118,6 +118,36 @@ export const getStaffIdentity = cache(async (): Promise<StaffIdentity | null> =>
 });
 
 /** Owners hold everything, exactly as app.staff_can() decides it. */
+/**
+ * Whether the signed-in person runs the platform itself.
+ *
+ * A platform administrator is not staff anywhere: they have no row in
+ * `staff`, no restaurant and no role, so getStaffIdentity returns null for
+ * them and every screen that asks only that question concludes they are a
+ * stranger. They are not — they are the one account that can see every
+ * restaurant.
+ *
+ * Cached per request, like the staff identity, so a page that asks both
+ * questions does not query twice.
+ */
+export const isPlatformAdmin = cache(async (): Promise<boolean> => {
+  const supabase = await createClient();
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) return false;
+
+  // Read under the caller's own privileges, as everything else here is:
+  // platform_admins carries a policy that lets somebody read their own row
+  // and nothing else, so a signed-in waiter asking this gets false from the
+  // database rather than from a check in front of it.
+  const { data } = await supabase
+    .from('platform_admins')
+    .select('id')
+    .eq('auth_user_id', auth.user.id)
+    .maybeSingle();
+
+  return Boolean(data);
+});
+
 export function can(identity: StaffIdentity | null, permission: Permission): boolean {
   if (!identity) return false;
   if (identity.role === 'owner') return true;

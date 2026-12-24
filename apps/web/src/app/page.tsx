@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { ROLE_HOME } from '@tabletap/shared';
-import { getStaffIdentity } from '@/lib/auth';
+import { getStaffIdentity, isPlatformAdmin } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,6 +9,13 @@ export const dynamic = 'force-dynamic';
 export default async function HomePage() {
   const identity = await getStaffIdentity();
   if (identity) redirect(ROLE_HOME[identity.role]);
+
+  // A platform administrator has no staff row, so the question above says
+  // null for them and this page used to answer a signed-in administrator
+  // with an invitation to sign in. Signing in sent them here, and here sent
+  // them nowhere, so the account that runs the platform could not reach the
+  // platform screen at all — it read as a login that silently failed.
+  if (await isPlatformAdmin()) redirect('/admin');
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center px-6 py-16">
