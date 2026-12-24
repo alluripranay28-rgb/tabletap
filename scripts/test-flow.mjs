@@ -5608,6 +5608,218 @@ await test('one way is not a split, and neither is nothing', async () => {
     'unknown way to split', 'and a strategy nobody implemented is refused by name');
 });
 
+
+// --- shifts and the end of the day (0076) ----------------------------------
+
+console.log('\nDaily closing');
+
+await test('the drawer starts at its float and follows the cash in it', async () => {
+  await actAsService();
+  // The seed opens a Full day shift with a 5,000 float.
+  const sh = await one(`select id, opening_cash_paise from shifts
+                         where branch_id = $1 and status = 'open'`, [BRANCH]);
+  assert(sh, 'a shift is open');
+
+  const pos = await one(`select * from v_shift_cash where shift_id = $1`, [sh.id]);
+  assertEq(Number(pos.expected_cash_paise),
+    Number(sh.opening_cash_paise) + Number(pos.cash_collected_paise)
+      + Number(pos.paid_in_paise) - Number(pos.paid_out_paise),
+    'expected is float plus what came in, less what went out');
+});
+
+await test('cash counted at the table, not cash due, is what lands in the drawer', async () => {
+  await actAsService();
+  const sh = await one(`select id from shifts where branch_id = $1 and status = 'open'`, [BRANCH]);
+  const before = await one(`select expected_cash_paise from v_shift_cash where shift_id = $1`, [sh.id]);
+
+  // A guest hands over 500 for a bill of 470. The drawer gains 500; the
+  // other 30 goes back across the counter and is none of ours.
+  const bill = await billedTable(
+    [{ item_id: '88888888-0000-0000-0000-000000000002', quantity: 1 }], `drawer-${Date.now()}`);
+  await actAs(AUTH.cashier);
+  const req = await one(`select request_cash_payment($1) as r`, [bill.invoiceId]);
+  const over = bill.total + 3000;
+  await db.query(`select confirm_cash_collection($1, $2)`, [req.r.cash_collection_id, over]);
+
+  await actAsService();
+  const after = await one(`select expected_cash_paise, cash_collected_paise
+                             from v_shift_cash where shift_id = $1`, [sh.id]);
+  assertEq(Number(after.expected_cash_paise) - Number(before.expected_cash_paise), over,
+    'the drawer holds what was actually handed over');
+});
+
+await test('money out of the drawer needs a reason and cannot exceed it', async () => {
+  await actAsService();
+  const sh = await one(`select id from shifts where branch_id = $1 and status = 'open'`, [BRANCH]);
+  const pos = await one(`select expected_cash_paise from v_shift_cash where shift_id = $1`, [sh.id]);
+
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select record_cash_movement($1, 'out', 'petty_cash', 5000, '  ')`,
+    [sh.id]), 'say what this movement is for',
+    'an unexplained hundred rupees out of the drawer is the thing this prevents');
+
+  await expectError(() => db.query(
+    `select record_cash_movement($1, 'out', 'bank_drop', $2, 'taking it all and more')`,
+    [sh.id, Number(pos.expected_cash_paise) + 100000]),
+    'cannot come out of it', 'you cannot bank more than the drawer holds');
+
+  const ok = await one(`select record_cash_movement($1, 'out', 'petty_cash', 20000,
+                          'vegetables from the market') as r`, [sh.id]);
+  assertEq(Number(ok.r.expected_cash_paise), Number(pos.expected_cash_paise) - 20000,
+    'and a real payout lowers what the drawer should hold');
+});
+
+await test('a float top-up raises it again', async () => {
+  await actAsService();
+  const sh = await one(`select id from shifts where branch_id = $1 and status = 'open'`, [BRANCH]);
+  const before = await one(`select expected_cash_paise from v_shift_cash where shift_id = $1`, [sh.id]);
+  await actAs(AUTH.manager);
+  const r = await one(`select record_cash_movement($1, 'in', 'float_in', 50000,
+                         'change for the evening') as r`, [sh.id]);
+  assertEq(Number(r.r.expected_cash_paise), Number(before.expected_cash_paise) + 50000,
+    'money in is money the drawer should hold');
+});
+
+await test('a drawer that is off cannot be closed without saying why', async () => {
+  await actAsService();
+  const sh = await one(`select id from shifts where branch_id = $1 and status = 'open'`, [BRANCH]);
+  const pos = await one(`select expected_cash_paise from v_shift_cash where shift_id = $1`, [sh.id]);
+
+  await actAs(AUTH.manager);
+  // Asking at the moment of counting gets a real answer. Asking tomorrow
+  // gets "not sure".
+  await expectError(() => db.query(`select close_shift($1, $2)`,
+    [sh.id, Number(pos.expected_cash_paise) - 1500]),
+    'say why before closing', 'a variance needs an explanation');
+
+  // Counting exactly right needs no explanation at all.
+  const exact = await one(`select close_shift($1, $2) as r`, [sh.id, pos.expected_cash_paise]);
+  assertEq(Number(exact.r.variance_paise), 0, 'a drawer that balances closes quietly');
+  assertEq(exact.r.approval_request_id, null, 'and summons nobody');
+
+  await actAsService();
+  const closed = await one(`select status, counted_cash_paise, expected_cash_paise, variance_paise
+                              from shifts where id = $1`, [sh.id]);
+  assertEq(closed.status, 'closed', 'the shift is closed');
+  // 0012 generates variance; this asserts what the stored numbers mean.
+  assertEq(Number(closed.counted_cash_paise), Number(pos.expected_cash_paise), 'counted is kept');
+  assertEq(Number(closed.variance_paise), 0, 'and the variance with it');
+});
+
+await test('a shift that is closed cannot have its cash moved afterwards', async () => {
+  await actAsService();
+  const sh = await one(`select id from shifts where branch_id = $1 and status = 'closed'
+                         order by closed_at desc limit 1`, [BRANCH]);
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select record_cash_movement($1, 'in', 'correction', 100, 'oops')`,
+    [sh.id]), 'this shift is closed', 'closed books stay closed');
+});
+
+await test('a big discrepancy still closes the shift, but calls the owner', async () => {
+  await actAs(AUTH.manager);
+  const opened = await one(`select open_shift($1, 'Evening', 100000) as r`, [BRANCH]);
+  assertEq(opened.r.already_open, false, 'a new shift opens once the last one closed');
+
+  // 600 rupees missing: past the 50-rupee threshold.
+  const r = await one(`select close_shift($1, $2, 'till was left unattended at the counter') as r`,
+    [opened.r.shift_id, 40000]);
+  assertEq(Number(r.r.variance_paise), -60000, 'the drawer is 600 short');
+  assert(r.r.approval_request_id, 'an approval was raised');
+
+  await actAsService();
+  const ap = await one(`select request_type, amount_paise, status, subject_table
+                          from approval_requests where id = $1`, [r.r.approval_request_id]);
+  // 0004 has had this request_type since the beginning and nothing had
+  // ever raised one.
+  assertEq(ap.request_type, 'cash_discrepancy', 'as a cash discrepancy');
+  assertEq(Number(ap.amount_paise), 60000, 'for the amount missing');
+  assertEq(ap.subject_table, 'shifts', 'pointing at the shift');
+
+  const sh = await one(`select status from shifts where id = $1`, [opened.r.shift_id]);
+  // Holding the drawer open until an owner wakes up helps nobody; the
+  // record of the discrepancy is what matters.
+  assertEq(sh.status, 'closed', 'and the shift is closed regardless');
+});
+
+await test('only one shift is open per branch at a time', async () => {
+  await actAs(AUTH.manager);
+  const a = await one(`select open_shift($1, 'Night', 0) as r`, [BRANCH]);
+  assertEq(a.r.already_open, false, 'the first opens');
+  const b = await one(`select open_shift($1, 'Night again', 0) as r`, [BRANCH]);
+  assertEq(b.r.already_open, true, 'the second says which one is already open');
+  assertEq(b.r.shift_id, a.r.shift_id, 'and names it rather than failing on an index');
+});
+
+await test('the day will not close while tables are still open', async () => {
+  await actAs(AUTH.owner);
+  const pre = await one(`select day_close_preview($1) as r`, [BRANCH]);
+  assert(pre.r.blockers.open_sessions > 0 || pre.r.blockers.open_shifts > 0,
+    `something is still open: ${JSON.stringify(pre.r.blockers)}`);
+  await expectError(() => db.query(`select close_day($1)`, [BRANCH]),
+    'the day is not finished', 'and it says what is unfinished, with counts');
+});
+
+await test('a manager may force the close, but must say why', async () => {
+  await actAs(AUTH.owner);
+  const r = await one(`select close_day($1, null, 'owner went home; counted by hand') as r`, [BRANCH]);
+  assertEq(r.r.forced, true, 'it closed, and it is marked as forced');
+
+  await actAsService();
+  const c = await one(`select * from daily_closings where id = $1`, [r.r.closing_id]);
+  assertEq(c.forced_close, true, 'the snapshot records that it was forced');
+  assert(c.force_reason, 'with the reason');
+  assert(c.open_sessions_count > 0 || c.unpaid_invoices_count > 0,
+    'and what was left open at the time');
+});
+
+await test('the day\u2019s figures are frozen, not recomputed later', async () => {
+  await actAsService();
+  const c = await one(`select business_date, net_sales_paise, cash_collected_paise
+                         from daily_closings where branch_id = $1
+                         order by closed_at desc limit 1`, [BRANCH]);
+  const net = Number(c.net_sales_paise);
+
+  // Someone reopens a bill the next morning and knocks money off it. The
+  // closed day must not move: a restaurant that closed its books on Tuesday
+  // and finds a different Tuesday on Thursday has no books.
+  await db.query(`update invoices set total_paise = total_paise + 100000
+                   where branch_id = $1 and voided_at is null
+                     and (issued_at at time zone 'Asia/Kolkata')::date = $2`,
+    [BRANCH, c.business_date]);
+
+  const again = await one(`select net_sales_paise from daily_closings where branch_id = $1
+                            order by closed_at desc limit 1`, [BRANCH]);
+  assertEq(Number(again.net_sales_paise), net, 'the closed day is unchanged');
+});
+
+await test('a day cannot be closed twice', async () => {
+  await actAs(AUTH.owner);
+  await expectError(() => db.query(`select close_day($1, null, 'again')`, [BRANCH]),
+    'already closed', 'the snapshot is the point; a second one would overwrite it');
+});
+
+await test('closing the day is not a cashier\u2019s decision', async () => {
+  await actAs(AUTH.cashier);
+  // ops.daily_closing is sensitive and in no role bundle but the owner's.
+  await expectError(() => db.query(`select close_day($1)`, [BRANCH]),
+    'not allowed to close the day', 'the end of the day belongs to whoever owns the money');
+  // But a cashier does run shifts.
+  const r = await one(`select open_shift($1, 'Cashier shift', 0) as r`, [BRANCH]);
+  assert(r.r.shift_id, 'and may open one');
+});
+
+await test('a rival restaurant can neither see nor close this one\u2019s day', async () => {
+  await actAs(RIVAL_AUTH);
+  await expectError(() => db.query(`select day_close_preview($1)`, [BRANCH]),
+    'no such branch', 'not even to look');
+  // Not 'not allowed': a rival owner holds ops.daily_closing over their
+  // OWN restaurant, so the permission check passes and the tenant boundary
+  // is what stops them. That is the better of the two gates — a permission
+  // can be granted, and this cannot.
+  await expectError(() => db.query(`select close_day($1)`, [BRANCH]),
+    'no such branch', 'and certainly not to close it');
+});
+
 // --- summary --------------------------------------------------------------
 await db.exec('reset role');
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);

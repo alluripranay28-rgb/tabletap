@@ -175,6 +175,63 @@ export const splitInvoice = (
 export const clearInvoiceSplits = (client: SupabaseClient, invoiceId: string) =>
   call<{ cleared: number }>(client, 'clear_invoice_splits', { p_invoice_id: invoiceId });
 
+// --- shifts and the end of the day (module 49) ------------------------
+
+export const openShift = (client: SupabaseClient, branchId: string, label?: string, openingPaise = 0) =>
+  call<{ shift_id: string; already_open: boolean }>(client, 'open_shift', {
+    p_branch_id: branchId, p_label: label ?? null, p_opening_cash: openingPaise,
+  });
+
+export const recordCashMovement = (
+  client: SupabaseClient, shiftId: string,
+  direction: 'in' | 'out',
+  kind: 'float_in' | 'bank_drop' | 'petty_cash' | 'refund_paid' | 'tip_out' | 'correction',
+  amountPaise: number, reason: string, reference?: string,
+) =>
+  call<{ movement_id: string; expected_cash_paise: number }>(client, 'record_cash_movement', {
+    p_shift_id: shiftId, p_direction: direction, p_kind: kind,
+    p_amount: amountPaise, p_reason: reason, p_reference: reference ?? null,
+  });
+
+export const closeShift = (client: SupabaseClient, shiftId: string, countedPaise: number, reason?: string) =>
+  call<{
+    shift_id: string; expected_cash_paise: number; counted_cash_paise: number;
+    variance_paise: number; approval_request_id: string | null; already_closed?: boolean;
+  }>(client, 'close_shift', {
+    p_shift_id: shiftId, p_counted_cash: countedPaise, p_reason: reason ?? null,
+  });
+
+export type DayClosePreview = {
+  branch_id: string;
+  business_date: string;
+  already_closed: boolean;
+  sales: {
+    gross_paise: number; discounts_paise: number; complimentary_paise: number;
+    tax_paise: number; service_charge_paise: number; net_paise: number; invoices: number;
+  };
+  collections: { upi_paise: number; cash_paise: number; other_paise: number };
+  covers: number;
+  blockers: {
+    open_sessions: number; unpaid_invoices: number; unpaid_amount_paise: number;
+    open_shifts: number; pending_verifications: number; unresolved_complaints: number;
+  };
+};
+
+export const dayClosePreview = (client: SupabaseClient, branchId: string, date?: string) =>
+  call<DayClosePreview>(client, 'day_close_preview', {
+    p_branch_id: branchId, p_date: date ?? null,
+  });
+
+export const closeDay = (client: SupabaseClient, branchId: string, date?: string,
+                         forceReason?: string, notes?: string) =>
+  call<{
+    closing_id: string; business_date: string; forced: boolean;
+    net_sales_paise: number; cash_variance_paise: number;
+  }>(client, 'close_day', {
+    p_branch_id: branchId, p_date: date ?? null,
+    p_force_reason: forceReason ?? null, p_notes: notes ?? null,
+  });
+
 // --- staff-facing -----------------------------------------------------
 
 export const updateKitchenItemStatus = (

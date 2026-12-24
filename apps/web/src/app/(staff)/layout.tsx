@@ -28,6 +28,7 @@ const NAV: NavItem[] = [
   { href: '/inventory', label: 'Stock', permission: 'inventory.manage' },
   { href: '/offers', label: 'Offers', permission: 'marketing.send' },
   { href: '/reports', label: 'Reports', permission: 'reports.view' },
+    { href: '/closing', label: 'Closing', permission: 'ops.manage_shift' },
   { href: '/owner', label: 'Business', roles: ['owner'] },
   { href: '/settings', label: 'Settings', permission: 'config.payments' },
   { href: '/support', label: 'Help', },
