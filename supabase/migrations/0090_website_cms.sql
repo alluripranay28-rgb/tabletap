@@ -511,3 +511,37 @@ begin
   end if;
 end
 $check$;
+
+-- ---------------------------------------------------------------------
+-- Where the pictures live
+-- ---------------------------------------------------------------------
+-- Guarded, because the test harness is PGlite and has no storage schema.
+do $storage$
+begin
+  if not exists (select 1 from information_schema.schemata where schema_name = 'storage') then
+    raise notice 'no storage schema here; skipping the website-media bucket';
+    return;
+  end if;
+
+  insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+  values ('website-media', 'website-media', true, 10485760,
+          array['image/png','image/jpeg','image/webp','image/svg+xml','image/avif'])
+  on conflict (id) do update
+    set public = excluded.public,
+        file_size_limit = excluded.file_size_limit,
+        allowed_mime_types = excluded.allowed_mime_types;
+
+  drop policy if exists website_media_public_read on storage.objects;
+  drop policy if exists website_media_super_write on storage.objects;
+
+  -- Anyone may look at a picture on the public site; only a super admin
+  -- may put one there or take one away.
+  create policy website_media_public_read on storage.objects
+    for select to public using (bucket_id = 'website-media');
+
+  create policy website_media_super_write on storage.objects
+    for all to public
+    using (bucket_id = 'website-media' and app.is_super_admin())
+    with check (bucket_id = 'website-media' and app.is_super_admin());
+end
+$storage$;

@@ -13,6 +13,7 @@ import {
 import { AdminTabs } from './tabs';
 import type { FeatureFlagRow, PlanCatalogueRow } from './plan-builder';
 import { SupportScreen } from '../(staff)/support/support';
+import { WebsiteAdmin } from './website';
 import { AppReleases, type ReleaseRow } from './app-releases';
 import { VoiceLibrary, type ClipRow } from './voice-library';
 import type { TicketRow } from '../(staff)/support/types';
@@ -41,7 +42,7 @@ export default async function AdminPage() {
 
   const { data: me } = await supabase.auth.getUser();
   const { data: adminRow } = me.user
-    ? await supabase.from('platform_admins').select('id').eq('auth_user_id', me.user.id).maybeSingle()
+    ? await supabase.from('platform_admins').select('id, admin_role').eq('auth_user_id', me.user.id).maybeSingle()
     : { data: null };
   if (!adminRow) redirect('/');
 
@@ -56,6 +57,15 @@ export default async function AdminPage() {
     tickets,
     releases,
     clips,
+    siteDocs,
+    sitePublications,
+    siteMedia,
+    siteFeatures,
+    siteSolutions,
+    siteTestimonials,
+    siteFaqs,
+    siteLegal,
+    siteShowcase,
   ] = await Promise.all([
     supabase.from('v_platform_overview').select('*').order('onboarded_at', { ascending: false }),
     supabase
@@ -112,6 +122,20 @@ export default async function AdminPage() {
       .order('language')
       .order('kind')
       .order('clip_key'),
+    // The website's own content, read here with everything else so the
+    // Website tab opens with the site on it rather than blank.
+    supabase.from('website_documents').select('key, label, content').order('key'),
+    supabase.from('website_publications')
+      .select('version_no, note, published_at, is_current, rolled_back_from')
+      .order('version_no', { ascending: false }).limit(50),
+    supabase.from('website_media').select('id, url, alt_text, title, created_at')
+      .eq('is_active', true).order('created_at', { ascending: false }),
+    supabase.from('website_features').select('*').order('sort_order').order('created_at'),
+    supabase.from('website_solutions').select('*').order('sort_order').order('created_at'),
+    supabase.from('website_testimonials').select('*').order('sort_order').order('created_at'),
+    supabase.from('website_faqs').select('*').order('sort_order').order('created_at'),
+    supabase.from('website_legal_pages').select('*').order('sort_order').order('created_at'),
+    supabase.from('website_showcase').select('*').order('sort_order').order('created_at'),
   ]);
 
   const rows = restaurants ?? [];
@@ -235,6 +259,31 @@ export default async function AdminPage() {
                 invoices={(invoices.data ?? []) as InvoiceRow[]}
                 jobRuns={(jobRuns.data ?? []) as JobRunRow[]}
                 health={(health.data ?? []) as HealthRow[]}
+              />
+            ),
+          },
+          {
+            key: 'website',
+            label: 'Website',
+            // Writing the public site is kept to super admins, as the brief
+            // asks. A support admin still sees the tab: being told what the
+            // website says is part of answering for it.
+            content: (
+              <WebsiteAdmin
+                canWrite={adminRow.admin_role === 'super_admin'}
+                initial={{
+                  docs: siteDocs.data ?? [],
+                  history: sitePublications.data ?? [],
+                  media: siteMedia.data ?? [],
+                  rows: {
+                    features: siteFeatures.data ?? [],
+                    solutions: siteSolutions.data ?? [],
+                    testimonials: siteTestimonials.data ?? [],
+                    faqs: siteFaqs.data ?? [],
+                    legal: siteLegal.data ?? [],
+                    showcase: siteShowcase.data ?? [],
+                  },
+                }}
               />
             ),
           },
