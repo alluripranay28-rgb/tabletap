@@ -43,7 +43,7 @@ export default async function SettingsPage() {
     await Promise.all([
     supabase
       .from('restaurants')
-      .select('id, name, tagline, legal_name, contact_phone, contact_email, gstin, fssai_licence_no, logo_url, banner_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale')
+      .select('id, name, tagline, legal_name, contact_phone, contact_email, gstin, fssai_licence_no, logo_url, banner_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale, rating, rating_count')
       .eq('id', identity.restaurantId)
       .maybeSingle(),
     supabase

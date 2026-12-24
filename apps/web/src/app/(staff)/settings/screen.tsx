@@ -481,6 +481,14 @@ function BrandingSection({
             brand_accent: draft.brand_accent,
             welcome_message: draft.welcome_message || null,
             default_locale: draft.default_locale,
+            // Empty means "we have not said", which is not the same as a
+            // rating of zero, so an empty box clears the column rather
+            // than storing 0 and hiding it behind a rule.
+            rating: draft.rating === null || String(draft.rating) === '' ? null : Number(draft.rating),
+            rating_count:
+              draft.rating_count === null || String(draft.rating_count) === ''
+                ? null
+                : Number(draft.rating_count),
           });
         }}
       >
@@ -502,6 +510,18 @@ function BrandingSection({
             hint="15 characters, printed on every invoice"
           />
           <Text label="FSSAI licence" value={draft.fssai_licence_no ?? ''} onChange={(v) => setDraft({ ...draft, fssai_licence_no: v })} />
+          <Text
+            label="Rating shown to guests"
+            value={draft.rating === null || draft.rating === undefined ? '' : String(draft.rating)}
+            onChange={(v) => setDraft({ ...draft, rating: v.trim() === '' ? null : (Number(v) as number) })}
+            hint="0 to 5, on the welcome screen under your name. Leave it empty to show nothing. This is your own figure — TableTap does not read it from Google or anywhere else, so put down what you can stand behind."
+          />
+          <Text
+            label="Number of ratings"
+            value={draft.rating_count === null || draft.rating_count === undefined ? '' : String(draft.rating_count)}
+            onChange={(v) => setDraft({ ...draft, rating_count: v.trim() === '' ? null : (Number(v) as number) })}
+            hint="Shown beside the rating, so a guest can see what it stands for."
+          />
           <Text label="Logo URL" value={draft.logo_url ?? ''} onChange={(v) => setDraft({ ...draft, logo_url: v })} />
           <Text
             label="Banner image URL"

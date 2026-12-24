@@ -15,6 +15,9 @@ export type BrandingRow = {
   menu_theme_key: string;
   welcome_message: string | null;
   default_locale: string;
+  /** The owner's own figure, 0 to 5. NULL hides the stars on the welcome card. */
+  rating: number | null;
+  rating_count: number | null;
 };
 
 /** As 0002 declares it: day 0 is Sunday, times are 'HH:MM'. */
