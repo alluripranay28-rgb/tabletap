@@ -134,7 +134,7 @@ That had happened here: 60 rows against 79 files. Nineteen migrations were
 applied directly, and three more were recorded by the MCP under a timestamp
 version (`20261223171505`) while their file is named `0058_…`, which the CLI
 does not match to the file either. Both are now recorded under the version
-their filename carries, one row per file, `0001` through `0080`.
+their filename carries, one row per file, `0001` through `0081`.
 
 Check it before every deploy, because it fails silently in the direction that
 looks fine:
@@ -202,6 +202,58 @@ The lesson worth keeping: a migration that revokes a function from `public`
 has taken on the job of granting it back to somebody. Nothing in a clean
 apply complains when it forgets, and nothing in a drifted database complains
 when it over-grants.
+
+### Why 0081 exists: the guest entry point
+
+The same clean deploy, once it was called over the real REST API rather than
+only inspected, turned up two more faults on `/api/session` — the endpoint a
+guest hits when they scan a table QR code.
+
+**`open_table_session` was not callable by `service_role`.** 0024 grants it
+`to anon, authenticated` and 0045 re-grants `to anon`, but
+`apps/web/src/app/api/session/route.ts:30` builds a service-role client and
+calls it at line 37. On a clean deploy the call is refused, so a guest cannot
+open a table at all. Production only works because `service_role` there holds
+execute on nearly every public function — the same unrequested drift that hid
+the 0063 bug.
+
+**`verify_session_token` was never reachable.** 0024 defines it as
+`app.verify_session_token`, and its own comment says "The API calls this
+before minting the short-lived JWT" — but PostgREST exposes only `public`, and
+route.ts:63 calls `.rpc('verify_session_token')` with no schema override. The
+live API answers:
+
+```
+404 PGRST202 — Could not find the function
+public.verify_session_token(p_session_id, p_token) in the schema cache
+```
+
+The route destructures `{ data: ok }` without inspecting the error, so `ok` is
+null, `ok !== true` holds, and that branch **always** returns
+`401 invalid_session_token`. A returning guest holding a valid session token
+can never resume one; the browser falls back to rescanning the QR. This is not
+drift — it has never worked, in any deployment.
+
+0081 grants the first and adds a `public.verify_session_token` wrapper for the
+second. The wrapper is service-role only on purpose: `app.verify_session_token`
+compares a presented token against a stored hash, so granting it to `anon`
+would hand an unauthenticated caller a token-guessing oracle.
+
+Verify over the API, not just in SQL — this pair is invisible to `has_function_privilege`
+alone:
+
+```bash
+# must NOT answer 404/PGRST202; 401 permission denied is the correct answer for anon
+curl -s -X POST "$SUPABASE_URL/rest/v1/rpc/verify_session_token" \
+  -H "apikey: $ANON_KEY" -H "Content-Type: application/json" \
+  -d '{"p_session_id":"00000000-0000-0000-0000-000000000000","p_token":"x"}'
+```
+
+Note for the test suite: `scripts/test-flow.mjs` `actAsService()` does
+`reset role`, so its "service" cases run as the table **owner**, not as
+`service_role`. That is why every one of these grant faults passed the tests.
+A case that is meant to stand in for the server has to `set local role
+service_role`.
 
 ## 2 · Auth
 
