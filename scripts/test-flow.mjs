@@ -88,6 +88,7 @@ console.log(`  ${green('ok')} ${files.length} migrations + seed applied`);
 // Link each seeded staff row to an auth user, which `supabase db reset`
 // cannot do but every real deployment does at invite time.
 const BRANCH = '33333333-0000-0000-0000-000000000001';
+const REST = '22222222-0000-0000-0000-000000000001';
 
 const STAFF = {
   owner:   '44444444-0000-0000-0000-000000000001',
@@ -5818,6 +5819,210 @@ await test('a rival restaurant can neither see nor close this one\u2019s day', a
   // can be granted, and this cannot.
   await expectError(() => db.query(`select close_day($1)`, [BRANCH]),
     'no such branch', 'and certainly not to close it');
+});
+
+
+// --- attendance and performance (0077) ------------------------------------
+
+console.log('\nAttendance');
+
+await test('hours are counted inside the period asked for, not since hiring', async () => {
+  await actAsService();
+  // The seed gives every on-duty staff member a session starting two hours
+  // ago, so start from a known-empty slate.
+  await db.query(`delete from staff_duty_sessions where staff_id = $1`, [STAFF.waiter1]);
+  // Three sessions: one last month, one yesterday, one today.
+  for (const [days, mins] of [[40, 300], [1, 480], [0, 120]]) {
+    await db.query(
+      `insert into staff_duty_sessions (restaurant_id, branch_id, staff_id, started_at, ended_at, end_reason)
+       values ($1, $2, $3, now() - make_interval(days => $4::int),
+               now() - make_interval(days => $4::int) + make_interval(mins => $5::int), 'self')`,
+      [REST, BRANCH, STAFF.waiter1, days, mins]);
+  }
+  await actAs(AUTH.manager);
+  const week = await one(`select minutes_worked, days_present, sessions_count
+                            from staff_attendance($1) where staff_id = $2`,
+    [BRANCH, STAFF.waiter1]);
+  // The default window is the last seven days: the 40-day-old session is
+  // out, the other two are in. This is the whole point of the module —
+  // v_staff_performance would have returned all three.
+  assertEq(Number(week.minutes_worked), 600, 'yesterday and today, not last month');
+  assertEq(Number(week.sessions_count), 2, 'two sessions in the window');
+
+  const all = await one(`select minutes_worked from staff_attendance($1, $2, $3)
+                          where staff_id = $4`,
+    [BRANCH, new Date(Date.now() - 60 * 86400e3).toISOString().slice(0, 10),
+     new Date().toISOString().slice(0, 10), STAFF.waiter1]);
+  assertEq(Number(all.minutes_worked), 900, 'and a wider window finds all three');
+});
+
+await test('a session that straddles the window edge is clipped, not counted whole', async () => {
+  await actAsService();
+  await db.query(`delete from staff_duty_sessions where staff_id = $1`, [STAFF.waiter2]);
+  // Three days long, ending an hour ago. Asking for yesterday and today
+  // means the window opens in the middle of it, at whatever hour the suite
+  // happens to run.
+  await db.query(
+    `insert into staff_duty_sessions (restaurant_id, branch_id, staff_id, started_at, ended_at, end_reason)
+     values ($1, $2, $3, now() - interval '3 days', now() - interval '1 hour', 'self')`,
+    [REST, BRANCH, STAFF.waiter2]);
+
+  // The boundary comes from the database in the branch's own timezone, not
+  // from a UTC date string in JS: the first version of this test built the
+  // window from `Date.now() - 2.5 days`, whose UTC date began hours BEFORE
+  // the session did, so there was nothing to clip and the test proved
+  // nothing.
+  const w = await one(
+    `select ((now() at time zone b.timezone)::date - 1) as from_date,
+            (now() at time zone b.timezone)::date       as to_date,
+            (extract(epoch from (now() - interval '1 hour'
+              - (((now() at time zone b.timezone)::date - 1)::timestamp
+                 at time zone b.timezone))) / 60)::integer as expected
+       from branches b where b.id = $1`, [BRANCH]);
+
+  await actAs(AUTH.manager);
+  const r = await one(`select minutes_worked from staff_attendance($1, $2, $3)
+                        where staff_id = $4`,
+    [BRANCH, w.from_date, w.to_date, STAFF.waiter2]);
+  const got = Number(r.minutes_worked);
+  assert(Math.abs(got - Number(w.expected)) <= 1,
+    `clipped to the window: expected about ${w.expected}, got ${got}`);
+  assert(got < 3 * 1440, 'which is less than the whole session');
+});
+
+await test('someone still on duty has their hours counted up to now', async () => {
+  await actAsService();
+  await db.query(`delete from staff_duty_sessions where staff_id = $1`, [STAFF.kitchen]);
+  await db.query(
+    `insert into staff_duty_sessions (restaurant_id, branch_id, staff_id, started_at)
+     values ($1, $2, $3, now() - interval '90 minutes')`, [REST, BRANCH, STAFF.kitchen]);
+  await actAs(AUTH.manager);
+  const r = await one(`select minutes_worked, still_open, last_out
+                         from staff_attendance($1) where staff_id = $2`,
+    [BRANCH, STAFF.kitchen]);
+  // Today's figure has to mean something before anybody clocks out.
+  assert(Number(r.minutes_worked) >= 89 && Number(r.minutes_worked) <= 92,
+    `about 90 minutes so far, got ${r.minutes_worked}`);
+  assertEq(Number(r.still_open), 1, 'and it says the session is still running');
+  assertEq(r.last_out, null, 'with no clock-out time');
+});
+
+await test('a forgotten clock-out is capped, and visibly capped', async () => {
+  await actAsService();
+  await db.query(`delete from staff_duty_sessions where staff_id = $1`, [STAFF.waiter1]);
+  // Went home two days ago without toggling off.
+  const ds = await one(
+    `insert into staff_duty_sessions (restaurant_id, branch_id, staff_id, started_at)
+     values ($1, $2, $3, now() - interval '2 days') returning id`,
+    [REST, BRANCH, STAFF.waiter1]);
+  await db.query(`update staff set is_on_duty = true, current_duty_session_id = $1 where id = $2`,
+    [ds.id, STAFF.waiter1]);
+
+  const swept = await one(`select app.sweep_stale_duty(16) as r`);
+  assert(swept.r.capped >= 1, 'the sweep caught it');
+
+  const after = await one(`select end_reason, duration_minutes from staff_duty_sessions
+                            where id = $1`, [ds.id]);
+  assertEq(after.end_reason, 'auto_timeout', 'marked as a cap, not as a clock-out');
+  assertEq(Number(after.duration_minutes), 16 * 60, 'capped at sixteen hours, not forty-eight');
+
+  const st = await one(`select is_on_duty, current_duty_session_id from staff where id = $1`,
+    [STAFF.waiter1]);
+  // Otherwise they stay on duty forever and keep getting assigned tables.
+  assertEq(st.is_on_duty, false, 'and they are no longer on duty');
+  assertEq(st.current_duty_session_id, null, 'with the stale pointer cleared');
+
+  await actAs(AUTH.manager);
+  const att = await one(`select minutes_worked, minutes_auto_capped
+                           from staff_attendance($1) where staff_id = $2`,
+    [BRANCH, STAFF.waiter1]);
+  // A capped figure must never pass as a measurement.
+  assertEq(Number(att.minutes_auto_capped), 16 * 60,
+    'and the report shows how much of the total the clock did not witness');
+  assert(Number(att.minutes_worked) > 0, 'while still counting it as time worked');
+});
+
+await test('a supervisor can fix the times, but not without saying why', async () => {
+  await actAsService();
+  const ds = await one(
+    `insert into staff_duty_sessions (restaurant_id, branch_id, staff_id, started_at)
+     values ($1, $2, $3, now() - interval '5 hours') returning id`,
+    [REST, BRANCH, STAFF.waiter2]);
+  await db.query(`update staff set is_on_duty = true, current_duty_session_id = $1 where id = $2`,
+    [ds.id, STAFF.waiter2]);
+
+  await actAs(AUTH.manager);
+  // Hours are pay.
+  await expectError(() => db.query(`select correct_duty_session($1, null, now(), '  ')`, [ds.id]),
+    'say why these times are being changed', 'a change to someone\u2019s pay needs a note');
+
+  await expectError(() => db.query(
+    `select correct_duty_session($1, now(), now() - interval '1 hour', 'typo')`, [ds.id]),
+    'leaving before they arrived', 'and must describe something that could happen');
+
+  const r = await one(`select correct_duty_session($1, null, now() - interval '1 hour',
+                         'went home at four; forgot the toggle') as r`, [ds.id]);
+  assert(Number(r.r.duration_minutes) >= 239 && Number(r.r.duration_minutes) <= 241,
+    `four hours, got ${r.r.duration_minutes}`);
+
+  await actAsService();
+  const st = await one(`select is_on_duty from staff where id = $1`, [STAFF.waiter2]);
+  assertEq(st.is_on_duty, false, 'and closing the session takes them off duty');
+  const sess = await one(`select end_reason, handover_notes from staff_duty_sessions where id = $1`,
+    [ds.id]);
+  assertEq(sess.end_reason, 'manager_ended', 'recorded as a supervisor\u2019s doing');
+  assert(sess.handover_notes, 'with the reason kept beside it');
+});
+
+await test('a waiter may read their own attendance but not a colleague\u2019s', async () => {
+  await actAs(AUTH.waiter1);
+  const mine = await db.query(`select * from staff_attendance_days($1)`, [STAFF.waiter1]);
+  assert(Array.isArray(mine.rows), 'their own is theirs to see');
+  await expectError(() => db.query(`select * from staff_attendance_days($1)`, [STAFF.waiter2]),
+    "someone else's attendance", 'a colleague\u2019s is not');
+  // And the branch-wide report is a supervisor's.
+  await expectError(() => db.query(`select * from staff_attendance($1)`, [BRANCH]),
+    'not allowed to see staff performance', 'nor is the whole branch');
+});
+
+await test('closing the day takes everyone off duty', async () => {
+  await actAsService();
+  await db.query(`delete from staff_duty_sessions where branch_id = $1 and ended_at is null`,
+    [BRANCH]);
+  const ds = await one(
+    `insert into staff_duty_sessions (restaurant_id, branch_id, staff_id, started_at)
+     values ($1, $2, $3, now() - interval '2 hours') returning id`,
+    [REST, BRANCH, STAFF.kitchen]);
+  await db.query(`update staff set is_on_duty = true, current_duty_session_id = $1 where id = $2`,
+    [ds.id, STAFF.kitchen]);
+  // Clear the day so close_day has one to close.
+  await db.query(`delete from daily_closings where branch_id = $1`, [BRANCH]);
+
+  await actAs(AUTH.owner);
+  await one(`select close_day($1, null, 'end of the attendance test') as r`, [BRANCH]);
+
+  await actAsService();
+  const after = await one(`select end_reason, ended_at from staff_duty_sessions where id = $1`,
+    [ds.id]);
+  // 0004 named this end_reason and nothing had ever set it.
+  assertEq(after.end_reason, 'shift_closed', 'the session ends with the day');
+  assert(after.ended_at, 'at a real time');
+  const st = await one(`select is_on_duty from staff where id = $1`, [STAFF.kitchen]);
+  assertEq(st.is_on_duty, false, 'and nobody is left on duty into tomorrow');
+});
+
+await test('a period that runs backwards is refused', async () => {
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(`select * from staff_attendance($1, '2026-12-20', '2026-12-10')`,
+    [BRANCH]), 'starts after it ends', 'rather than silently returning nothing');
+});
+
+await test('a rival restaurant cannot read this one\u2019s attendance', async () => {
+  await actAs(RIVAL_AUTH);
+  await expectError(() => db.query(`select * from staff_attendance($1)`, [BRANCH]),
+    'no such branch', 'not the branch report');
+  await expectError(() => db.query(`select * from staff_attendance_days($1)`, [STAFF.waiter1]),
+    'no such staff member', 'nor one person\u2019s days');
 });
 
 // --- summary --------------------------------------------------------------

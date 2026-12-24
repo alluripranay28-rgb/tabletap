@@ -29,6 +29,7 @@ const NAV: NavItem[] = [
   { href: '/offers', label: 'Offers', permission: 'marketing.send' },
   { href: '/reports', label: 'Reports', permission: 'reports.view' },
     { href: '/closing', label: 'Closing', permission: 'ops.manage_shift' },
+    { href: '/attendance', label: 'Attendance', permission: 'staff.view_performance' },
   { href: '/owner', label: 'Business', roles: ['owner'] },
   { href: '/settings', label: 'Settings', permission: 'config.payments' },
   { href: '/support', label: 'Help', },

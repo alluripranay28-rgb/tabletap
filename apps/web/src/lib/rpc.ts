@@ -175,6 +175,42 @@ export const splitInvoice = (
 export const clearInvoiceSplits = (client: SupabaseClient, invoiceId: string) =>
   call<{ cleared: number }>(client, 'clear_invoice_splits', { p_invoice_id: invoiceId });
 
+// --- attendance and performance (module 48) --------------------------
+
+export type AttendanceRow = {
+  staff_id: string; full_name: string; role: string; is_on_duty: boolean;
+  days_present: number; sessions_count: number;
+  minutes_worked: number; minutes_auto_capped: number;
+  first_in: string | null; last_out: string | null; still_open: number;
+  items_served: number; tables_served: number; requests_handled: number;
+  avg_response_seconds: number | null;
+  cash_collected_paise: number; payments_verified: number;
+};
+
+export type AttendanceDay = {
+  business_date: string; sessions: number; minutes: number;
+  first_in: string | null; last_out: string | null;
+  capped: boolean; corrected: boolean; open_session_id: string | null;
+};
+
+export const staffAttendance = (client: SupabaseClient, branchId: string, from?: string, to?: string) =>
+  call<AttendanceRow[]>(client, 'staff_attendance', {
+    p_branch_id: branchId, p_from: from ?? null, p_to: to ?? null,
+  });
+
+export const staffAttendanceDays = (client: SupabaseClient, staffId: string, from?: string, to?: string) =>
+  call<AttendanceDay[]>(client, 'staff_attendance_days', {
+    p_staff_id: staffId, p_from: from ?? null, p_to: to ?? null,
+  });
+
+export const correctDutySession = (
+  client: SupabaseClient, sessionId: string,
+  startedAt: string | null, endedAt: string | null, reason: string,
+) =>
+  call<{ session_id: string; duration_minutes: number | null }>(client, 'correct_duty_session', {
+    p_session_id: sessionId, p_started_at: startedAt, p_ended_at: endedAt, p_reason: reason,
+  });
+
 // --- shifts and the end of the day (module 49) ------------------------
 
 export const openShift = (client: SupabaseClient, branchId: string, label?: string, openingPaise = 0) =>
