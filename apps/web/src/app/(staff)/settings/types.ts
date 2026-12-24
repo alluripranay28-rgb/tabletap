@@ -1,6 +1,8 @@
 export type BrandingRow = {
   id: string;
   name: string;
+  /** The line under the name on the guest's welcome screen. */
+  tagline: string | null;
   legal_name: string | null;
   contact_phone: string | null;
   contact_email: string | null;
@@ -15,9 +17,14 @@ export type BrandingRow = {
   default_locale: string;
 };
 
+/** As 0002 declares it: day 0 is Sunday, times are 'HH:MM'. */
+export type OpeningHourRow = { day: number; open: string; close: string };
+
 export type BranchRow = {
   id: string;
   name: string;
+  operating_hours: OpeningHourRow[] | null;
+  timezone: string;
   address_line1: string | null;
   city: string | null;
   latitude: number | null;

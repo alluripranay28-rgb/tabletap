@@ -6519,6 +6519,58 @@ await test('clearing splits says nothing about another restaurant’s bill', asy
 
 // --- summary --------------------------------------------------------------
 await db.exec('reset role');
+await test('an owner can set the tagline and the week’s hours from settings', async () => {
+  // The settings screen writes these two columns straight through PostgREST,
+  // so what it can actually do is whatever RLS and the column grants allow.
+  // Worth checking rather than assuming: a screen that cannot save is a
+  // screen that looks finished and is not.
+  await actAs(AUTH.owner);
+
+  await db.query(`update restaurants set tagline = $1 where id = $2`,
+    ['Hyderabadi kitchen and tandoor', REST]);
+  const r = await one(`select tagline from restaurants where id = $1`, [REST]);
+  assertEq(r.tagline, 'Hyderabadi kitchen and tandoor', 'the owner saved a tagline');
+
+  const week = JSON.stringify([
+    { day: 0, open: '11:00', close: '23:30' },
+    { day: 6, open: '11:00', close: '00:30' },
+  ]);
+  await db.query(`update branches set operating_hours = $1::jsonb where id = $2`, [week, BRANCH]);
+  const b = await one(`select operating_hours from branches where id = $1`, [BRANCH]);
+  assertEq(b.operating_hours.length, 2, 'the owner saved the week');
+
+  // And the constraint still guards the owner's own path, not only the
+  // seed's: a broken write from the screen is refused at the table.
+  await expectError(() => db.query(
+    `update branches set operating_hours = $1::jsonb where id = $2`,
+    ['[{"day":1,"open":"25:00","close":"23:00"}]', BRANCH]),
+    'operating_hours', 'an impossible opening time is refused even from the owner');
+
+  await expectError(() => db.query(
+    `update restaurants set tagline = $1 where id = $2`, ['x'.repeat(200), REST]),
+    'tagline', 'a tagline pasted as a paragraph is refused');
+});
+
+await test('a waiter cannot rewrite the restaurant’s hours or tagline', async () => {
+  // Both writes sit behind config.branding. A waiter has no such permission,
+  // and the screen never draws the section for them — but the screen is not
+  // what enforces it.
+  await actAs(AUTH.waiter1);
+
+  // RLS makes a forbidden UPDATE match nothing rather than raise, so the
+  // honest check is not the statement's own answer but the value after it.
+  await db.query(`update branches set operating_hours = '[]'::jsonb where id = $1`, [BRANCH]);
+  await db.query(`update restaurants set tagline = 'mine now' where id = $1`, [REST]);
+
+  await db.query(`set role postgres`);
+  const after = await one(
+    `select r.tagline, jsonb_array_length(b.operating_hours) as days
+       from restaurants r join branches b on b.id = $1
+      where r.id = $2`, [BRANCH, REST]);
+  assertEq(after.tagline, 'Hyderabadi kitchen and tandoor', 'the tagline is untouched');
+  assertEq(after.days, 2, 'the week the owner saved is still there');
+});
+
 // ---------------------------------------------------------------------
 // 0087 — the realtime feed reaches the guest, and only their own
 // ---------------------------------------------------------------------

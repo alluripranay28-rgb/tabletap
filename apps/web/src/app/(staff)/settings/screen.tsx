@@ -6,6 +6,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { AppearanceSection } from './appearance';
 import { ReviewsSection } from './reviews';
+import { HoursSection } from './hours';
 import { Pos, type PosRow } from './pos';
 import { Printers, type AgentRow, type PrinterRow } from './printers';
 import { QrDesigner, type QrRow, type TemplateRow } from './qr-designer';
@@ -153,6 +154,10 @@ export function SettingsScreen({ allowed, restaurant, branches, upi, whatsapp, r
             )
           }
         />
+      ) : null}
+
+      {allowed.branding && branches.length > 0 ? (
+        <HoursSection branches={branches} onChanged={() => router.refresh()} />
       ) : null}
 
       {allowed.branding && branches.length > 0 ? (
@@ -464,6 +469,7 @@ function BrandingSection({
           e.preventDefault();
           onPatch({
             name: draft.name,
+            tagline: draft.tagline?.trim() || null,
             legal_name: draft.legal_name || null,
             contact_phone: draft.contact_phone || null,
             contact_email: draft.contact_email || null,
@@ -479,6 +485,12 @@ function BrandingSection({
       >
         <div className="grid gap-2 sm:grid-cols-2">
           <Text label="Name guests see" value={draft.name} onChange={(v) => setDraft({ ...draft, name: v })} />
+          <Text
+            label="One line about the place"
+            value={draft.tagline ?? ''}
+            onChange={(v) => setDraft({ ...draft, tagline: v })}
+            hint="Under the name on the welcome screen, e.g. “Hyderabadi kitchen and tandoor”. Up to 80 characters."
+          />
           <Text label="Legal name" value={draft.legal_name ?? ''} onChange={(v) => setDraft({ ...draft, legal_name: v })} />
           <Text label="Phone" value={draft.contact_phone ?? ''} onChange={(v) => setDraft({ ...draft, contact_phone: v })} />
           <Text label="Email" value={draft.contact_email ?? ''} onChange={(v) => setDraft({ ...draft, contact_email: v })} />
