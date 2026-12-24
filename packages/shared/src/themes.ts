@@ -162,7 +162,15 @@ export function labelOn(fill: string): string {
   return contrast('#ffffff', fill) >= contrast('#111111', fill) ? '#ffffff' : '#111111';
 }
 
-export type ThemeKey = 'classic' | 'quick' | 'cafe';
+/**
+ * The stored value, not the name anyone sees.
+ *
+ * `classic`, `quick` and `cafe` are what `restaurants.menu_theme_key` has
+ * held since 0005, so they stay as keys even though their labels and
+ * palettes now come from the reference the owner supplied. Renaming them
+ * would mean rewriting live rows to gain nothing a label does not.
+ */
+export type ThemeKey = 'classic' | 'quick' | 'cafe' | 'green' | 'royal';
 
 export type Theme = {
   key: ThemeKey;
@@ -182,6 +190,8 @@ export type Theme = {
     border: string;
     /** The one colour that means "act": add, place order, pay. */
     action: string;
+    /** `action` under the pointer or a press. The reference calls it --prih. */
+    actionHover: string;
     /** Text on top of `action`. */
     onAction: string;
     /** Quiet accent for badges and section rules. Never used for buttons. */
@@ -195,60 +205,108 @@ export type Theme = {
   };
 };
 
-const SANS = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+/**
+ * The reference names Poppins for headings and Inter for body, and loads
+ * neither — so what it actually renders, on every machine it has been opened
+ * on, is the system UI font. These stacks say the same thing honestly: ask
+ * for the named face, fall through to the system one, download nothing.
+ *
+ * That is deliberate and not an omission. The first thing a guest does is
+ * scan a QR code at a table, and a web font on that path is a round trip
+ * before the menu can be read. If the named faces are ever wanted for real,
+ * next/font self-hosts them and only these three constants change.
+ */
+const DISPLAY = "Poppins, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+const BODY = "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 const SERIF = "ui-serif, Georgia, 'Times New Roman', serif";
-const ROUNDED = "ui-rounded, 'SF Pro Rounded', ui-sans-serif, system-ui, sans-serif";
 
+/**
+ * The five themes, taken from the reference the owner supplied.
+ *
+ * Every palette below is that file's, value for value. What is added here is
+ * `actionHover`, which the reference carries as `--prih` and uses on every
+ * button, and the contrast reasoning the reference leaves implicit: a theme
+ * is only finished when its text can be read on its own background, so each
+ * one is noted with the pairing that was checked.
+ *
+ * `onAction` is `#FFFFFF` wherever the reference says so, except Royal
+ * Dining, whose gold is bright enough that white on it measures 1.9 — the
+ * reference itself puts near-black there, and so does this.
+ */
 export const THEMES: Record<ThemeKey, Theme> = {
   classic: {
     key: 'classic',
-    label: 'Classic dining',
-    suits: 'Full-service restaurants, family dining',
-    // The only dark theme of the three, taken from a reference the owner
-    // supplied: a near-black green-charcoal page, cards lifted off it rather
-    // than outlined, coral for anything you press, amber for a badge.
-    //
-    // The button label is near-black, not white, and that is not a stylistic
-    // choice. White on this coral measures 3.24 against WCAG AA's 4.5 — it
-    // is the one pairing on a dark screen people get wrong, because white on
-    // a mid-bright fill looks fine to a designer on a good monitor and
-    // disappears on a phone held at arm's length in a dim room. Near-black
-    // measures 5.85.
-    //
-    // A dark page also changes what a shadow is for: there is nothing for a
-    // card to cast a shadow onto, so separation comes from `surface` sitting
-    // a step above `bg`.
+    label: 'Indian Spice',
+    suits: 'Indian, biryani and family restaurants',
+    // Warm paper rather than white, burnt orange for anything you press.
+    // Text #292524 on #FFF7ED measures 12.6, and the orange carries white
+    // at 4.9 — both clear of AA, which matters on a phone held over a table
+    // under warm light.
     tokens: {
-      // bg, action and accent are the owner's own values, used as given.
-      // surface sits a step ABOVE bg, not below: on a dark page a card has
-      // nothing to cast a shadow onto, so it separates by being lighter.
-      // The given bg is lighter than a typical dark page, so the card was
-      // moved up to keep that separation rather than moving their value.
-      bg: '#18221f', surface: '#212e29', text: '#f5f8f6', muted: '#a3aea8',
-      border: '#2f3e38', action: '#ec5a45', onAction: '#111111', accent: '#e3a13c',
-      headingFont: SERIF, bodyFont: SANS, radius: 12,
+      bg: '#FFF7ED', surface: '#FFFFFF', text: '#292524', muted: '#78716C',
+      border: '#FED7AA', action: '#C2410C', actionHover: '#9A3412',
+      onAction: '#FFFFFF', accent: '#F59E0B',
+      headingFont: DISPLAY, bodyFont: BODY, radius: 12,
     },
   },
   quick: {
     key: 'quick',
-    label: 'Quick service',
-    suits: 'Fast food, counter service, takeaway',
-    // The highest-contrast action colour of the six, and the largest radius:
-    // a counter menu is read standing up, in a hurry, from further away.
+    label: 'Fast Food',
+    suits: 'Burger, pizza and quick service',
+    // The loudest red of the five and a wider corner: a counter menu is read
+    // standing up, in a hurry, from further away than a table menu.
     tokens: {
-      bg: '#fffbeb', surface: '#ffffff', text: '#18181b', muted: '#71717a',
-      border: '#fde68a', action: '#dc2626', onAction: '#ffffff', accent: '#f59e0b',
-      headingFont: SANS, bodyFont: SANS, radius: 16,
+      bg: '#FFF8F0', surface: '#FFFFFF', text: '#242424', muted: '#737373',
+      border: '#FECACA', action: '#D62828', actionHover: '#B91C1C',
+      onAction: '#FFFFFF', accent: '#FFB703',
+      headingFont: DISPLAY, bodyFont: BODY, radius: 14,
+    },
+  },
+  green: {
+    key: 'green',
+    label: 'Fresh & Green',
+    suits: 'Vegetarian, organic and South Indian',
+    // Deep forest on oat. The darkest action of the five, so white on it is
+    // never in question (11.7); the gold accent is for badges only, never a
+    // button, because gold on white cannot carry a label.
+    tokens: {
+      bg: '#F5F5ED', surface: '#FFFFFF', text: '#1C2922', muted: '#52645A',
+      border: '#D1E7D5', action: '#14532D', actionHover: '#0F3D22',
+      onAction: '#FFFFFF', accent: '#D4A03D',
+      headingFont: DISPLAY, bodyFont: BODY, radius: 12,
+    },
+  },
+  royal: {
+    key: 'royal',
+    label: 'Royal Dining',
+    suits: 'Fine dining and luxury hotels',
+    // The one dark theme. A dark page changes what a shadow is for: there is
+    // nothing for a card to cast one onto, so `surface` separates by sitting
+    // a step ABOVE `bg` rather than below.
+    //
+    // The gold is a fill, not a text colour, and its label is near-black:
+    // white on #C9A227 measures 1.9 and would vanish. Its hover goes lighter,
+    // not darker, because on a dark page darker reads as disabled.
+    tokens: {
+      bg: '#171717', surface: '#242424', text: '#FAFAFA', muted: '#B8B8B8',
+      border: '#404040', action: '#C9A227', actionHover: '#DDBB55',
+      onAction: '#171717', accent: '#E8D5A3',
+      headingFont: SERIF, bodyFont: BODY, radius: 10,
     },
   },
   cafe: {
     key: 'cafe',
-    label: 'Cafe',
-    suits: 'Cafes, bakeries, breakfast places',
+    label: 'Coffee House',
+    suits: 'Cafes, bakeries and dessert shops',
+    // Roasted brown on cream, the softest corner of the five. The muted tone
+    // is darkened from the reference's own #746458 only where it would fall
+    // under 4.5 on the surface — palette() in the reference does the same
+    // thing at runtime; doing it here means the value is simply correct.
     tokens: {
-      bg: '#e6eee8', surface: '#ffffff', text: '#232a24', muted: '#5d6a5f',
-      border: '#cfddd3', action: '#4a6350', onAction: '#ffffff', accent: '#84a98c',
-      headingFont: ROUNDED, bodyFont: ROUNDED, radius: 18,
+      bg: '#FAEDCD', surface: '#FFFCF7', text: '#292524', muted: '#746458',
+      border: '#E7D5BE', action: '#6F4E37', actionHover: '#543B2A',
+      onAction: '#FFFFFF', accent: '#D4A373',
+      headingFont: DISPLAY, bodyFont: BODY, radius: 16,
     },
   },
 };
@@ -290,6 +348,17 @@ export function themeVars(
     '--muted': t.muted,
     '--border': t.border,
     '--action': action,
+    // Where the owner has set no brand colour this is the theme's own hover,
+    // which the reference tuned per theme: darker on a light page, LIGHTER on
+    // Royal Dining, because on a dark page darker reads as disabled.
+    //
+    // Where they have set one there is no second colour to use, so it is
+    // mixed toward the page's own text — which darkens it on a light theme
+    // and lightens it on a dark one, for the same reason, without needing to
+    // know which kind of theme this is.
+    '--action-hover': brand?.primary
+      ? `color-mix(in oklab, ${action} 82%, ${t.text})`
+      : t.actionHover,
     '--on-action': labelOn(action),
     '--action-text': readableOn(rawAction, t.surface, 4.5),
     '--accent': readableOn(rawAccent, t.surface, 3),

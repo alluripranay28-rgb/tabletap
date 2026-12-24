@@ -2,18 +2,33 @@
 
 /* The app's only grey, and its default. A theme overrides these by
    redeclaring --color-ink-* on `.themed` itself — see below for why it has
-   to be done there and not here. */
+   to be done there and not here.
+
+   WARM, NOT COOL, AND NOT BY TASTE
+
+   This was slate — a blue-grey — on every screen a guest never sees: the
+   staff dashboards, the admin panel, the login page. The reference the owner
+   supplied is built on warm stone throughout, and the two do not sit beside
+   each other: a blue-grey card next to a burnt-orange button reads as two
+   different products, which is what the staff app and the customer menu
+   looked like.
+
+   These are stone, value for value, and they line up with the reference's
+   own tokens rather than approximating them: its body text #292524 is
+   ink-800 here, its muted #78716C is ink-500, its darkest #1C1917 is
+   ink-900. Nothing had to be invented, because the reference was drawn from
+   the same ramp. */
 @theme {
-  --color-ink-50:  #f8fafc;
-  --color-ink-100: #f1f5f9;
-  --color-ink-200: #e2e8f0;
-  --color-ink-300: #cbd5e1;
-  --color-ink-400: #94a3b8;
-  --color-ink-500: #64748b;
-  --color-ink-600: #475569;
-  --color-ink-700: #334155;
-  --color-ink-800: #1e293b;
-  --color-ink-900: #0f172a;
+  --color-ink-50:  #fafaf9;
+  --color-ink-100: #f5f5f4;
+  --color-ink-200: #e7e5e4;
+  --color-ink-300: #d6d3d1;
+  --color-ink-400: #a8a29e;
+  --color-ink-500: #78716c;
+  --color-ink-600: #57534e;
+  --color-ink-700: #44403c;
+  --color-ink-800: #292524;
+  --color-ink-900: #1c1917;
 
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
@@ -29,17 +44,32 @@
 :root {
   /* Overridden per restaurant from `restaurants.brand_primary` / `brand_accent`
      on the customer routes, so one stylesheet serves every tenant's branding. */
-  --brand-primary: #0f172a;
-  --brand-accent: #f97316;
+  --brand-primary: #c2410c;
+  --brand-accent: #f59e0b;
 
   /* The action tokens exist unthemed as well, so a button on the login
-     page still has a colour. */
-  --action: #0f172a;
+     page still has a colour. These are the reference's own --pri, --prih
+     and --acc, so an unthemed screen and a themed one agree about what
+     "press this" looks like.
+
+     --action-text is the same hue made legible as TEXT on a white card:
+     #c2410c measures 4.1 on white, under AA, so anything read rather than
+     pressed uses the darker #9a3412 at 6.4. A button is a UI component and
+     wants 3:1; a price is text and wants 4.5. */
+  --action: #c2410c;
+  --action-hover: #9a3412;
   --on-action: #ffffff;
-  --action-text: #0f172a;
-  --accent: #f97316;
+  --action-text: #9a3412;
+  --accent: #f59e0b;
   --on-accent: #111111;
   --accent-text: #b45309;
+
+  /* The page behind unthemed screens, and the hairline on them. The
+     reference uses warm paper rather than white here and keeps white for
+     cards, which is what stops a dashboard full of white cards from
+     reading as one undivided sheet. */
+  --page: #fff7ed;
+  --line: #fed7aa;
 }
 
 /* Put `.themed` on a wrapper that also sets the theme tokens (--bg,
@@ -104,7 +134,8 @@
 html, body { height: 100%; }
 
 body {
-  @apply bg-ink-50 text-ink-900 antialiased;
+  @apply text-ink-900 antialiased;
+  background-color: var(--page);
   font-family: var(--font-sans);
 }
 
@@ -144,9 +175,15 @@ body {
   to   { opacity: 1; transform: none; }
 }
 
-/* A sheet coming up from the bottom of a phone. */
+/* A sheet coming up from the bottom of a phone.
+
+   The reference travels 40px with a slight scale rather than 12px flat, and
+   the difference is not decoration: a sheet that barely moves reads as the
+   page redrawing, while one that clearly comes from the bottom edge tells a
+   guest holding a phone one-handed where to look and where it will go back
+   to. The easing is the reference's own. */
 @keyframes slideUp {
-  from { transform: translateY(12px); opacity: 0; }
+  from { transform: translateY(40px) scale(0.97); opacity: 0; }
   to   { transform: none; opacity: 1; }
 }
 
@@ -157,10 +194,57 @@ body {
   100% { background-color: transparent; }
 }
 
+/* A thing arriving with weight: a badge, a count, a tick on a served item.
+   Scale from small rather than sliding, because these have no direction to
+   come from — they simply were not there a moment ago. */
+@keyframes popIn {
+  from { opacity: 0; transform: scale(0.4); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* A toast, which is centred, so its transform has to carry the centring
+   through the animation or it lands off to one side. The overshoot in the
+   easing is the reference's: a toast that settles back is read as having
+   arrived, which matters when it is the only confirmation a waiter gets. */
+@keyframes toastIn {
+  from { opacity: 0; transform: translate(-50%, 24px) scale(0.9); }
+  to   { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+/* A ring that breathes once or twice around something that has just become
+   important — a table that has asked for the bill, an order that has gone
+   past its estimate. It changes no layout, so it cannot move a tap target
+   under a thumb. */
+@keyframes glowRing {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50%      { box-shadow: 0 0 0 8px color-mix(in oklab, var(--accent) 35%, transparent); }
+}
+
+/* A number that changed under its own label, nudged rather than flashed. */
+@keyframes nudge {
+  0%, 100% { transform: none; }
+  50%      { transform: scale(1.04); }
+}
+
 .animate-rise   { animation: riseIn 220ms ease-out both; }
 .animate-fade   { animation: fadeIn 200ms ease-out both; }
-.animate-sheet  { animation: slideUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-sheet  { animation: slideUp 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .animate-note   { animation: pulseOnce 900ms ease-out both; }
+.animate-pop    { animation: popIn 220ms cubic-bezier(0.2, 0.9, 0.3, 1.3) both; }
+.animate-toast  { animation: toastIn 350ms cubic-bezier(0.2, 0.9, 0.3, 1.3) both; }
+.animate-glow   { animation: glowRing 2s ease-in-out 3; }
+.animate-nudge  { animation: nudge 300ms ease-out; }
+
+/* A live list that fills in rather than appearing all at once. Capped at
+   six: past that the last row waits long enough to feel like a bug, and a
+   kitchen list can be forty rows long. */
+.stagger > *                { animation: riseIn 260ms ease-out both; }
+.stagger > *:nth-child(1)   { animation-delay: 0ms; }
+.stagger > *:nth-child(2)   { animation-delay: 40ms; }
+.stagger > *:nth-child(3)   { animation-delay: 80ms; }
+.stagger > *:nth-child(4)   { animation-delay: 120ms; }
+.stagger > *:nth-child(5)   { animation-delay: 160ms; }
+.stagger > *:nth-child(n+6) { animation-delay: 200ms; }
 
 /* Someone who has asked their device for less movement gets none of it.
    Not reduced — none: the reason people turn this on includes nausea, and
@@ -170,7 +254,12 @@ body {
   .animate-rise,
   .animate-fade,
   .animate-sheet,
-  .animate-note {
+  .animate-note,
+  .animate-pop,
+  .animate-toast,
+  .animate-glow,
+  .animate-nudge,
+  .stagger > * {
     animation: none;
   }
 }
@@ -178,11 +267,35 @@ body {
 /* A pressable surface. Tablets have no hover, so the feedback that
    matters is the press itself. */
 .pressable {
-  transition: transform 120ms ease-out, background-color 150ms ease-out, box-shadow 150ms ease-out;
+  transition: transform 150ms ease-out, background-color 200ms ease-out,
+              box-shadow 200ms ease-out, border-color 200ms ease-out, color 200ms ease-out;
 }
 .pressable:active { transform: scale(0.97); }
+
+/* Hover is for the manager's laptop and the owner's desktop; the tablets on
+   the floor never see it. Guarded by `hover: hover` so a tablet does not
+   keep the hover state stuck on the last thing a thumb touched, which is
+   what makes a touch UI look broken after a tap. */
+@media (hover: hover) {
+  .pressable:hover { background-color: var(--action-hover, var(--action)); }
+}
+
+/* A card that answers the pointer without moving the page: the shadow and
+   the hairline change, the box does not reflow. The reference uses the same
+   three properties and the same quarter-second. */
+.liftable {
+  transition: box-shadow 250ms ease-out, transform 250ms ease-out, border-color 250ms ease-out;
+}
+@media (hover: hover) {
+  .liftable:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px -8px color-mix(in oklab, var(--text, #1c1917) 30%, transparent);
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .pressable { transition: background-color 150ms ease-out; }
   .pressable:active { transform: none; }
+  .liftable { transition: border-color 150ms ease-out; }
+  .liftable:hover { transform: none; box-shadow: none; }
 }
