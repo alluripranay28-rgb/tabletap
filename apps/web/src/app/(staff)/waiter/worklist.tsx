@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { formatPaise, parseRupeesToPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeFeed } from '@/lib/realtime';
@@ -189,6 +190,18 @@ export function Worklist({
           <ConnectionBadge state={state} />
         </div>
       </div>
+
+      {/* Taking an order is the one thing on this screen that is not a
+          reaction to something already waiting, so it sits above the list
+          rather than inside it: a waiter walking to a table opens it on the
+          way, not after reading their tasks. */}
+      <Link
+        href="/waiter/order"
+        className="pressable flex items-center justify-between gap-3 rounded-xl bg-[var(--action)] px-5 py-3 text-[var(--on-action)]"
+      >
+        <span className="text-sm font-semibold">Take an order</span>
+        <span className="text-xs opacity-80">menu · one tap to add</span>
+      </Link>
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Waiting on you" value={mine.length} />

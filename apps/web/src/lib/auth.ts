@@ -16,9 +16,19 @@ export type StaffIdentity = {
   permissions: Set<Permission>;
   restaurantName: string;
   branchName: string | null;
-  /** The restaurant's own colours, so staff screens match the guest app. */
-  brandPrimary: string;
-  brandAccent: string;
+  /**
+   * The restaurant's own colours, so staff screens match the guest app, and
+   * NULL when the owner has set none.
+   *
+   * Null rather than a stand-in colour, because the only consumer resolves
+   * `brandPrimary || theme.action`: any default here, however sensible,
+   * makes the left side always truthy and puts the theme's colour out of
+   * reach. That is what happened — every staff screen rendered slate
+   * #0f172a and no theme could change it, while the guest app beside it
+   * used the theme. The absence has to survive the trip.
+   */
+  brandPrimary: string | null;
+  brandAccent: string | null;
   /** The theme the owner chose, so staff see what guests see. */
   menuThemeKey: string | null;
 };
@@ -101,8 +111,8 @@ export const getStaffIdentity = cache(async (): Promise<StaffIdentity | null> =>
     permissions,
     restaurantName: restaurant?.name ?? '',
     branchName: branch?.name ?? null,
-    brandPrimary: restaurant?.brand_primary ?? '#0f172a',
-    brandAccent: restaurant?.brand_accent ?? '#f97316',
+    brandPrimary: restaurant?.brand_primary ?? null,
+    brandAccent: restaurant?.brand_accent ?? null,
     menuThemeKey: restaurant?.menu_theme_key ?? null,
   };
 });
