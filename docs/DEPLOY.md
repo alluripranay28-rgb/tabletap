@@ -134,7 +134,7 @@ That had happened here: 60 rows against 79 files. Nineteen migrations were
 applied directly, and three more were recorded by the MCP under a timestamp
 version (`20261223171505`) while their file is named `0058_…`, which the CLI
 does not match to the file either. Both are now recorded under the version
-their filename carries, one row per file, `0001` through `0079`.
+their filename carries, one row per file, `0001` through `0080`.
 
 Check it before every deploy, because it fails silently in the direction that
 looks fine:
@@ -146,6 +146,62 @@ select count(*) from supabase_migrations.schema_migrations;
 against `ls supabase/migrations/*.sql | wc -l`. If the ledger is short, find
 which files are missing from it and insert a row per file — `version` being
 the filename's leading digits — rather than re-running the SQL.
+
+### Why 0080 exists, and what a clean deploy proved
+
+Every migration `0001`–`0079` was applied from scratch onto an empty Supabase
+project and the result compared against the live database, hash by hash:
+function signatures, a byte-for-byte hash of every function body, columns,
+policies, indexes and triggers. Policies (434), indexes (326), triggers (76)
+and function signatures (409) matched exactly. The differences were all
+grants, and they ran in both directions.
+
+**The files were missing three grants.** `0063` revokes
+`claim_print_jobs`, `print_agent_heartbeat` and `report_print_job` from
+`public` — correctly, because none of the three checks its caller; withholding
+`EXECUTE` *is* their authorisation — but then grants them to nobody, while
+`print_agent_for_key` beside them does get `to service_role`. The print agent
+reaches all four through `/api/print/jobs` and `/api/print/heartbeat` with the
+service-role client. On a clean deploy every one of those calls fails with
+`permission denied for function`, so thermal and universal printing (modules 29
+and 30) does not work at all on a new deployment. This never showed up in the
+live database, because there the same functions had picked up an
+`authenticated` grant — which is the other half of the problem.
+
+**The live database had six grants the files never ask for.**
+`claim_print_jobs`, `print_agent_heartbeat`, `report_print_job`,
+`claim_pos_sync`, `report_pos_sync` and `print_agent_for_key` were all
+executable by `authenticated`. Each takes an agent id, a job id, a sync-record
+id or an API key and acts on it without checking the caller's restaurant,
+because the `REVOKE` was meant to be the gate. All six are `SECURITY DEFINER`,
+so RLS does not contain them. With that grant in place any signed-in staff
+user of any tenant could drain another restaurant's print queue — bills and
+KOTs — settle or fail its print jobs, claim and report its POS sync rows, forge
+agent heartbeats, and test candidate print-agent API keys.
+
+`0080_fix_print_agent_grants.sql` states the intended end state for all ten
+print and POS functions outright, so it is correct whether or not a given
+database has drifted, and it is safe to re-run. It changes no function body.
+`retry_pos_sync`, `export_pos_rows`, `queue_print_job` and
+`register_print_agent` keep `authenticated` deliberately: those four do check
+their caller and the staff UI calls them directly.
+
+Verify after deploying:
+
+```sql
+-- the six that must be service-role only
+select p.proname, has_function_privilege('authenticated', p.oid, 'execute') as staff_can_call
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public'
+  and p.proname in ('claim_print_jobs','print_agent_heartbeat','report_print_job',
+                    'claim_pos_sync','report_pos_sync','print_agent_for_key');
+-- every row must read false
+```
+
+The lesson worth keeping: a migration that revokes a function from `public`
+has taken on the job of granting it back to somebody. Nothing in a clean
+apply complains when it forgets, and nothing in a drifted database complains
+when it over-grants.
 
 ## 2 · Auth
 
@@ -359,7 +415,19 @@ Policies.
   reports jobs over its own endpoints. What does not exist is the small
   program that runs on a PC in the restaurant and talks to the printer. Until
   somebody runs one, `print_jobs` fills up.
-- **No payment gateway**, still, and deliberately — see above.
+- **WhatsApp settings screen is knowingly broken.** Settings → WhatsApp fails
+  for every staff user with `permission denied for table whatsapp_connections`.
+  `0025_grants.sql` revokes SELECT on that table so the access-token ciphertext
+  can never be read from a screen, and staff are meant to read status through
+  `v_whatsapp_status` — but that view is `security_invoker = true`, so it
+  checks the caller's own privileges on the base table and therefore conveys
+  no access at all. The owner decided on 24 Dec 2026 to leave it: WhatsApp is
+  not in use. **Fix it before turning WhatsApp on**, by making
+  `v_whatsapp_status` the one deliberate `security_invoker = false` view with
+  `where app.is_platform_admin() or c.restaurant_id = app.current_restaurant_id()`
+  in its body, or by replacing it with a `SECURITY DEFINER` RPC that does its
+  own tenant check. Nothing else depends on it; ordering, billing and payments
+  are untouched.
 - **No backups configured here.** Supabase's own backups are the answer, and
   the retention your plan gives you is the retention you have. Check it before
   taking real orders.
