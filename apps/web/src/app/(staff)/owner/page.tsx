@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { can, getStaffIdentity } from '@/lib/auth';
 import { Card, EmptyState, Money, Stat } from '@/components/ui';
+import { Cols, HBars } from '@/components/charts';
 import { Approvals, type ApprovalRow } from './approvals';
 
 export const dynamic = 'force-dynamic';
@@ -10,27 +11,62 @@ export const dynamic = 'force-dynamic';
 export default async function OwnerPage() {
   const identity = await getStaffIdentity();
   const supabase = await createClient();
-  const today = new Date().toISOString().slice(0, 10);
+
+  // One clock reading for the whole render. Date.now() called inside the
+  // helper would be a fresh reading per call, which the lint rule on
+  // impure functions in render catches and which would, at a midnight
+  // boundary, let the seven columns disagree with the stats above them.
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const dayBefore = (n: number) =>
+    new Date(now.getTime() - n * 86_400_000).toISOString().slice(0, 10);
+  const weekStart = dayBefore(6);
+  const monthStart = dayBefore(29);
 
   // The approval queue is the owner's alone — 0028 scopes the read to the
   // asker and to whoever holds approval.decide — so it is fetched only for
   // someone who can act on it rather than shown empty to everyone else.
   const canDecide = identity ? can(identity, 'approval.decide') : false;
 
-  const [{ data: sales }, { data: collections }, { data: topItems }, { data: staff }, { data: approvals }] =
-    await Promise.all([
-    supabase.from('v_daily_sales').select('*').eq('business_date', today).maybeSingle(),
-    supabase.from('v_daily_collections').select('method, collected_paise').eq('business_date', today),
+  const [
+    { data: week },
+    { data: collections },
+    { data: items },
+    { data: staff },
+    { data: floor },
+    { count: pendingItems },
+    { data: bills },
+    { count: reviewTaps },
+    { data: approvals },
+  ] = await Promise.all([
+    // Seven rows, not one: the same view answers today's figures and the
+    // week's chart, so this is one round trip rather than two.
+    supabase
+      .from('v_daily_sales')
+      .select('business_date, paid_invoices, total_paise, collected_paise, average_order_paise')
+      .gte('business_date', weekStart)
+      .order('business_date'),
+    supabase
+      .from('v_daily_collections')
+      .select('method, collected_paise')
+      .gte('business_date', monthStart),
     supabase
       .from('v_item_performance')
-      .select('item_name, units_sold, revenue_paise')
+      .select('item_name, units_sold, revenue_paise, avg_prep_minutes')
       .order('revenue_paise', { ascending: false })
-      .limit(8),
+      .limit(60),
     supabase
       .from('v_staff_performance')
-      .select('full_name, role, is_on_duty, items_served, requests_handled, avg_response_seconds')
+      .select('full_name, role, is_on_duty, items_served, requests_handled')
       .order('items_served', { ascending: false })
       .limit(10),
+    supabase.from('v_floor_plan').select('state, session_id'),
+    supabase.from('v_kitchen_queue').select('order_item_id', { count: 'exact', head: true }),
+    supabase.from('v_recent_bills').select('status'),
+    supabase
+      .from('review_link_clicks')
+      .select('id', { count: 'exact', head: true })
+      .gte('clicked_at', `${monthStart}T00:00:00Z`),
     canDecide
       ? supabase
           .from('v_approval_queue')
@@ -40,20 +76,57 @@ export default async function OwnerPage() {
       : Promise.resolve({ data: [] as ApprovalRow[] }),
   ]);
 
-  const byMethod = Object.fromEntries((collections ?? []).map((c) => [c.method, Number(c.collected_paise)]));
+  const days = week ?? [];
+  const todayRow = days.find((d) => d.business_date === today);
+
+  const byMethod = new Map<string, number>();
+  for (const c of collections ?? []) {
+    byMethod.set(c.method, (byMethod.get(c.method) ?? 0) + Number(c.collected_paise));
+  }
+
+  const occupied = (floor ?? []).filter((t) => t.session_id).length;
+  const available = (floor ?? []).filter((t) => t.state === 'available' && !t.session_id).length;
+  const unpaid = (bills ?? []).filter((b) =>
+    ['issued', 'partially_paid', 'reopened'].includes(b.status),
+  ).length;
+
+  // Weighted by how often each dish was actually sold. A plain mean over
+  // dishes would let one slow dish ordered twice outweigh a fast one sold
+  // two hundred times, which is not what "average preparation" means to
+  // the person reading it.
+  let prepUnits = 0;
+  let prepMinutes = 0;
+  for (const i of items ?? []) {
+    if (i.avg_prep_minutes == null) continue;
+    prepUnits += Number(i.units_sold);
+    prepMinutes += Number(i.avg_prep_minutes) * Number(i.units_sold);
+  }
+  // The reference rounds to whole minutes. Kept — except that a kitchen
+  // whose average rounds to zero is a kitchen that is fast, not one with
+  // no data, and "0 min" reads like the latter.
+  const avgPrep = prepUnits > 0 ? Math.round(prepMinutes / prepUnits) : null;
+  const avgPrepLabel =
+    avgPrep === null ? '—' : avgPrep === 0 ? 'under a minute' : `${avgPrep} min`;
 
   return (
     <div className="space-y-6">
       <h1 className="text-[22px] font-bold text-ink-900">Today</h1>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Sales" value={<Money paise={Number(sales?.total_paise ?? 0)} />} hint={`${sales?.invoices ?? 0} bills`} />
-        <Stat label="UPI collected" value={<Money paise={byMethod.upi ?? 0} />} />
-        <Stat label="Cash collected" value={<Money paise={byMethod.cash ?? 0} />} />
+      {/* .stats — auto-fill from 150px, 10px gap, so nine of these wrap to
+          the width they are given instead of to a column count we guessed. */}
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5">
+        <Stat label="Collected today" value={<Money paise={Number(todayRow?.collected_paise ?? 0)} />} />
+        <Stat label="Paid orders today" value={todayRow?.paid_invoices ?? 0} />
+        <Stat label="Average order value" value={<Money paise={Number(todayRow?.average_order_paise ?? 0)} />} />
+        <Stat label="Occupied tables" value={occupied} />
+        <Stat label="Available tables" value={available} />
+        <Stat label="Pending orders" value={pendingItems ?? 0} />
+        <Stat label="Pending payments" value={unpaid} />
+        <Stat label="Google review taps" value={reviewTaps ?? 0} hint="last 30 days" />
         <Stat
-          label="Average bill"
-          value={<Money paise={Number(sales?.average_order_paise ?? 0)} />}
-          hint={sales?.outstanding_paise ? `${'₹'}${(Number(sales.outstanding_paise) / 100).toFixed(0)} unpaid` : undefined}
+          label="Average preparation"
+          value={avgPrepLabel}
+          hint={avgPrep === null ? 'nothing timed yet' : undefined}
         />
       </div>
 
@@ -61,46 +134,54 @@ export default async function OwnerPage() {
         <Approvals branchId={identity.branchId ?? ''} initialRows={(approvals ?? []) as ApprovalRow[]} />
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card title="Best selling">
-          {!topItems?.length ? (
-            <EmptyState title="No sales recorded yet" />
-          ) : (
-            <ul className="divide-y divide-ink-100">
-              {topItems.map((i) => (
-                <li key={i.item_name} className="flex items-center gap-3 py-2">
-                  <span className="truncate text-sm text-ink-800">{i.item_name}</span>
-                  <span className="ml-auto text-xs tabular text-ink-500">{i.units_sold} sold</span>
-                  <Money paise={Number(i.revenue_paise)} className="w-24 text-right text-sm font-medium" />
-                </li>
-              ))}
-            </ul>
-          )}
+      {/* .grid — auto-fill from min(100%,260px), 12px gap. */}
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-3">
+        <Card title="Top-selling items, 30 days">
+          <HBars
+            rows={(items ?? []).map((i) => [i.item_name, Number(i.units_sold)])}
+            format={(v) => `${v} sold`}
+            limit={6}
+            empty="No sales recorded yet."
+          />
         </Card>
 
-        <Card title="Staff">
-          {!staff?.length ? (
-            <EmptyState title="No staff yet" />
-          ) : (
-            <ul className="divide-y divide-ink-100">
-              {staff.map((s) => (
-                <li key={s.full_name} className="flex items-center gap-3 py-2">
-                  <span className={`size-2 rounded-full ${s.is_on_duty ? 'bg-ok' : 'bg-ink-300'}`} aria-hidden />
-                  <span className="truncate text-sm text-ink-800">{s.full_name}</span>
-                  <span className="text-xs capitalize text-ink-500">{s.role}</span>
-                  <span className="ml-auto text-xs tabular text-ink-500">
-                    {s.items_served} served · {s.requests_handled} requests
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+        <Card title="Payment methods, 30 days">
+          <HBars rows={[...byMethod.entries()]} empty="Nothing collected yet." />
+        </Card>
+
+        <Card title="Sales, last 7 days">
+          <Cols
+            rows={Array.from({ length: 7 }, (_, n) => {
+              const date = dayBefore(6 - n);
+              const row = days.find((d) => d.business_date === date);
+              return [date.slice(8), Number(row?.total_paise ?? 0)] as [string, number];
+            })}
+          />
         </Card>
       </div>
 
+      <Card title="Staff">
+        {!staff?.length ? (
+          <EmptyState title="No staff yet" />
+        ) : (
+          <ul className="divide-y divide-ink-100">
+            {staff.map((s) => (
+              <li key={s.full_name} className="flex items-center gap-3 py-2">
+                <span className={`size-2 rounded-full ${s.is_on_duty ? 'bg-ok' : 'bg-ink-300'}`} aria-hidden />
+                <span className="truncate text-sm text-ink-800">{s.full_name}</span>
+                <span className="text-xs capitalize text-ink-500">{s.role}</span>
+                <span className="ml-auto text-xs tabular text-ink-500">
+                  {s.items_served} served · {s.requests_handled} requests
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
       <p className="mt-4 text-sm text-ink-600">
-        These are today&apos;s figures. For any other period, and for dishes,
-        categories, peak hours, staff and tables, see{' '}
+        Today&apos;s figures come from bills issued today. For any other period, and
+        for categories, peak hours and tables, see{' '}
         <Link href="/reports" className="underline">Reports</Link>.
       </p>
     </div>
