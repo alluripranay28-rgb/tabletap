@@ -16,8 +16,21 @@ services:
         NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
         NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
         NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
+        # push-toggle.tsx reads this one. The Dockerfile has always declared
+        # the ARG; this file did not pass it, so every image built through
+        # compose shipped with the Alerts toggle permanently inert and
+        # nothing anywhere errored. That is the failure mode of a build-time
+        # variable, so it is listed beside the others rather than left to be
+        # discovered from a silent screen.
+        NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${NEXT_PUBLIC_VAPID_PUBLIC_KEY}
     ports:
-      - '3000:3000'
+      # Bound to the loopback, not to every interface: nginx in front of this
+      # is what the internet talks to, and it terminates TLS. Published on
+      # 0.0.0.0 the app would answer plain HTTP on :3000 from anywhere,
+      # straight past the certificate and past every header nginx adds —
+      # and Docker writes its own iptables rules, so a host firewall is not
+      # what stops that.
+      - '127.0.0.1:3000:3000'
     environment:
       # Server-side only. These never reach a browser.
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
@@ -25,6 +38,7 @@ services:
       NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
       NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
+      NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${NEXT_PUBLIC_VAPID_PUBLIC_KEY}
     restart: unless-stopped
 
   worker:
@@ -36,6 +50,17 @@ services:
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
       WHATSAPP_API_BASE: ${WHATSAPP_API_BASE:-https://graph.facebook.com/v21.0}
       WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_BATCH: ${WHATSAPP_BATCH:-25}
+      # The push sender. Without the pair the worker skips it every pass and
+      # says so on startup: queued notifications are not lost, they simply
+      # sit there, so the symptom is a kitchen that never chimes rather than
+      # an error anybody sees. The pair must be the SAME pair the web image
+      # above was built with, or every browser subscription is signed by a
+      # key the push service will not accept.
+      VAPID_PUBLIC_KEY: ${NEXT_PUBLIC_VAPID_PUBLIC_KEY}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:ops@tabletap.app}
+      PUSH_BATCH: ${PUSH_BATCH:-50}
     restart: unless-stopped
     # One, always. The sweeps are idempotent so a second would be harmless,
     # but it would double every WhatsApp send attempt for no benefit.
