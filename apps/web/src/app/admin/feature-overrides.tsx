@@ -276,7 +276,7 @@ function OverrideForm({
         <button
           type="submit"
           disabled={busy}
-          className="pressable rounded-md bg-[var(--action)] px-3 py-1 text-xs text-[var(--on-action)] disabled:opacity-40"
+          className="btn-s pressable rounded-md bg-[var(--action)] px-3 py-1 text-xs text-[var(--on-action)] disabled:opacity-40"
         >
           Save override
         </button>
@@ -285,7 +285,7 @@ function OverrideForm({
             type="button"
             disabled={busy}
             onClick={onClear}
-            className="rounded-md border border-ink-300 px-3 py-1 text-xs disabled:opacity-40"
+            className="btn-s rounded-md border border-ink-300 px-3 py-1 text-xs disabled:opacity-40"
           >
             Remove it, back to the plan
           </button>

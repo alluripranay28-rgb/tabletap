@@ -190,7 +190,7 @@ export function SplitPanel({
           </span>
           <button
             type="button" disabled={busy}
-            className="ml-auto rounded-lg bg-ink-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
+            className="btn-s ml-auto rounded-lg bg-ink-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
             onClick={() => void run(() => splitInvoice(supabase, invoiceId, 'equal', ways))}
           >Split</button>
         </div>
@@ -231,7 +231,7 @@ export function SplitPanel({
             )}
             <button
               type="button" disabled={busy || !everyLineAssigned}
-              className="ml-auto rounded-lg bg-ink-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
+              className="btn-s ml-auto rounded-lg bg-ink-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
               onClick={() => void run(() => splitInvoice(supabase, invoiceId, 'by_items', undefined,
                 Array.from({ length: ways }, (_, i) => ({
                   label: `Guest ${i + 1}`,
@@ -255,7 +255,7 @@ export function SplitPanel({
             </div>
           ))}
           <div className="flex items-center gap-2 pt-1">
-            <button type="button" className="text-xs text-ink-600 underline"
+            <button type="button" className="btn-s text-xs text-ink-600 underline"
               onClick={() => setCustom((c) => [...c, ''])}>Add a guest</button>
             <span className={`text-xs ${customTotal === totalPaise ? 'text-ok' : 'text-warn'}`}>
               {formatPaise(customTotal)} of {formatPaise(totalPaise)}
@@ -264,7 +264,7 @@ export function SplitPanel({
             </span>
             <button
               type="button" disabled={busy || customTotal !== totalPaise}
-              className="ml-auto rounded-lg bg-ink-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
+              className="btn-s ml-auto rounded-lg bg-ink-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
               onClick={() => void run(() => splitInvoice(supabase, invoiceId, 'custom', undefined,
                 custom.map((v, i) => ({
                   label: `Guest ${i + 1}`,

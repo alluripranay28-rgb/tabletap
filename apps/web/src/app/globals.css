@@ -12,6 +12,43 @@
   h2 { font-size: 18px; }
   h3 { font-size: 15px; }
   body { line-height: 1.45; }
+
+  /* The reference gives every button a 42px floor, a 12px corner, 8/16 of
+     padding and 600 weight, and then opts the small ones out with .s.
+     Ours set those per button and set no floor at all, so most came out
+     around 32px — under the 44px that a thumb on a tablet mounted at the
+     pass needs, and visibly shorter than the inputs beside them.
+
+     Checked before writing this: of 266 buttons in the app, not one sets
+     its own height or square size, so nothing here gets stretched out of
+     shape. Padding, radius and weight are utilities on most of them and a
+     utility still beats a base rule, so in practice this sets the floor
+     and leaves deliberate styling alone.
+
+     The reference's border and hover recolour are deliberately NOT here.
+     Its buttons are one kind with modifiers; ours are styled where they
+     are used, and a 1px --line border on every filled button plus a hover
+     that repaints the label --pri would fight that rather than match it. */
+  button {
+    min-height: 42px;
+    border-radius: 12px;
+    padding: 8px 16px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+/* button.s — the reference's small button, for a row of actions inside a
+   card where a 42px floor would push everything apart. */
+.btn-s {
+  min-height: 30px;
+  padding: 3px 9px;
+  font-size: 12px;
 }
 
 /* The app's only grey, and its default. A theme overrides these by
@@ -337,7 +374,7 @@ body {
   transition: transform 150ms ease-out, background-color 200ms ease-out,
               box-shadow 200ms ease-out, border-color 200ms ease-out, color 200ms ease-out;
 }
-.pressable:active { transform: scale(0.97); }
+.pressable:active { transform: scale(0.96); }
 
 /* Hover is for the manager's laptop and the owner's desktop; the tablets on
    the floor never see it. Guarded by `hover: hover` so a tablet does not

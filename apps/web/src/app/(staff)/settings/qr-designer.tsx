@@ -373,7 +373,7 @@ export function QrDesigner({
                           <button
                             type="button"
                             disabled={busy || !rotateReason.trim()}
-                            className="rounded-lg bg-err px-3 py-1.5 text-xs text-white disabled:opacity-50"
+                            className="btn-s rounded-lg bg-err px-3 py-1.5 text-xs text-white disabled:opacity-50"
                             onClick={async () => {
                               const reason = rotateReason;
                               setRotating(null);
@@ -403,7 +403,7 @@ export function QrDesigner({
                           </button>
                           <button
                             type="button"
-                            className="rounded-lg border border-ink-300 px-3 py-1.5 text-xs"
+                            className="btn-s rounded-lg border border-ink-300 px-3 py-1.5 text-xs"
                             onClick={() => { setRotating(null); setRotateReason(''); }}
                           >
                             Keep it
@@ -414,7 +414,7 @@ export function QrDesigner({
                       <button
                         type="button"
                         disabled={busy}
-                        className="mt-3 rounded-lg border border-err-soft px-3 py-1.5 text-xs text-err disabled:opacity-50"
+                        className="btn-s mt-3 rounded-lg border border-err-soft px-3 py-1.5 text-xs text-err disabled:opacity-50"
                         onClick={() => setRotating(current.id)}
                       >
                         Replace this code

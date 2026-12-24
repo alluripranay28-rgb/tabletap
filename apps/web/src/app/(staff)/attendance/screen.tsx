@@ -143,7 +143,7 @@ export function AttendanceScreen({
                     <td className="py-2 text-right">
                       <button
                         type="button"
-                        className="text-xs text-ink-600 underline-offset-2 hover:underline"
+                        className="btn-s text-xs text-ink-600 underline-offset-2 hover:underline"
                         onClick={() => setOpenFor(openFor === r.staff_id ? null : r.staff_id)}
                       >{openFor === r.staff_id ? 'hide' : 'days'}</button>
                     </td>
