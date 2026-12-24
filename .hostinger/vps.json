@@ -2,8 +2,8 @@
   "virtual_machine_id": 2305352,
   "ipv4": "189.31.97.92",
   "ipv6": "2a02:4780:63:a2ec::1",
-  "domain": "srv2305352.hstgr.cloud",
-  "domain_is_temporary": true,
+  "domain": "mytabletap.tech",
+  "domain_is_temporary": false,
   "data_center": "mum2 — Mumbai, India",
   "why_mumbai": "The Supabase project is ap-south-1. Measured from the server, the TCP connect to it is 3 ms; from a European data centre it would be about 120. A page here makes several database round trips.",
   "template": "Ubuntu 24.04 LTS",
@@ -13,8 +13,18 @@
   "git_remote_on_server": "/srv/tabletap.git (pushed to over SSH from the developer machine)",
   "env_file": "/opt/tabletap/.env — mode 600, root. Not in the repository and not in the image: .dockerignore excludes .env*.",
   "firewall_group_id": 434966,
-  "open_ports": [22, 80, 443],
+  "open_ports": [
+    22,
+    80,
+    443
+  ],
   "proxy": "nginx 1.24 on 80/443; the app is bound to 127.0.0.1:3000 and is not reachable from outside",
-  "tls": "Let's Encrypt, renewed by certbot.timer. Registered without an email, so there are no expiry warnings — the timer is the only protection.",
-  "backups": "Hostinger weekly schedule, enabled at setup. This backs up the server, not the Supabase database."
+  "tls": "Let's Encrypt, one certificate covering mytabletap.tech, www.mytabletap.tech and srv2305352.hstgr.cloud, renewed by certbot.timer. Registered without an email, so there are no expiry warnings — the timer is the only protection. A renewal dry run passed.",
+  "backups": "Hostinger weekly schedule, enabled at setup. This backs up the server, not the Supabase database.",
+  "also_answers_on": [
+    "www.mytabletap.tech",
+    "srv2305352.hstgr.cloud"
+  ],
+  "dns": "Hostinger DNS. The @ A record points at the server; www is a CNAME to the root and follows it. The mail records (MX, SPF, DKIM, DMARC, autodiscover, autoconfig) belong to Hostinger email and were not touched when the A record was repointed.",
+  "qr_prefix": "NEXT_PUBLIC_APP_URL=https://mytabletap.tech is a build argument, baked into the image. Printed QR posters carry it, so changing it means rebuilding AND reprinting every poster."
 }
