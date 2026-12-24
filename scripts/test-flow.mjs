@@ -6184,6 +6184,268 @@ await test('a rival restaurant cannot read or set any of it', async () => {
     'no such branch', 'nor the link');
 });
 
+// --- tenant checks on id arguments (0082) ----------------------------------
+//
+// Eleven SECURITY DEFINER functions took an id from the caller and acted on it
+// without ever asking whose it was. RLS cannot catch any of this: SECURITY
+// DEFINER bypasses it, and there is no composite (restaurant_id, branch_id)
+// key in the schema to refuse a row that mixes two tenants. Every case below
+// runs as `authenticated`, because that is the grant these functions keep and
+// the role the staff screens call them with.
+
+const RIVAL_REST = '2a2a2a2a-0000-0000-0000-000000000009';
+const RIVAL_BRANCH = '3a3a3a3a-0000-0000-0000-000000000009';
+let rivalTable, rivalSupplier;
+
+await test('the rival restaurant has a table and a supplier of its own to aim at', async () => {
+  await actAsService();
+  rivalTable = (await one(
+    `insert into restaurant_tables (restaurant_id, branch_id, label, seats)
+     values ($1, $2, 'R1', 4) returning id`, [RIVAL_REST, RIVAL_BRANCH])).id;
+  rivalSupplier = (await one(
+    `insert into suppliers (restaurant_id, name) values ($1, 'Rival Produce') returning id`,
+    [RIVAL_REST])).id;
+  assert(rivalTable && rivalSupplier, 'fixtures for the other side of the boundary');
+});
+
+await test('a bill cannot be printed at another restaurant’s counter', async () => {
+  // The worst of the set. app.printer_for resolves the printer from the branch
+  // alone, and the job is then stamped with the caller's own restaurant_id
+  // while carrying the foreign branch's printer_id and agent_id — so the paper
+  // that comes out of the counter at Spice Garden says whatever the rival typed.
+  await actAs(RIVAL_AUTH);
+  await expectError(() => db.query(
+    `select queue_print_job($1, 'bill', 'TOTAL 9,999.00 — PAY AT COUNTER')`, [BRANCH]),
+    'not yours', 'a forged bill cannot be queued onto another restaurant’s printer');
+
+  await actAsService();
+  const left = await one(
+    `select count(*)::int as n from print_jobs
+      where convert_from(payload, 'UTF8') like 'TOTAL 9,999.00%'`);
+  assertEq(left.n, 0, 'and nothing was queued before the raise');
+
+  // The legitimate caller is untouched: the fix is a tenant test, not a grant.
+  await actAs(AUTH.manager);
+  const mine = await one(`select queue_print_job($1, 'bill', 'TOTAL 760.00') as r`, [BRANCH]);
+  assertEq(mine.r.queued, true, 'this restaurant still prints its own bills');
+});
+
+await test('a print agent cannot be registered on another restaurant’s branch', async () => {
+  // This one handed back a live API key for the branch it was pointed at.
+  await actAs(RIVAL_AUTH);
+  await expectError(() => db.query(
+    `select register_print_agent($1, 'Not mine', 'windows')`, [BRANCH]),
+    'not yours', 'no agent, and no key, on a branch that is not theirs');
+
+  await actAsService();
+  const n = await one(
+    `select count(*)::int as n from print_agents where name = 'Not mine'`);
+  assertEq(n.n, 0, 'no agent row was left behind');
+
+  // Their own branch still works, key and all.
+  await actAs(RIVAL_AUTH);
+  const ok = await one(
+    `select register_print_agent($1, 'Rival Counter', 'windows') as r`, [RIVAL_BRANCH]);
+  assert(ok.r.agent_id, 'their own branch registers');
+  assert(/^tta_/.test(ok.r.api_key), 'and still returns its key once');
+});
+
+await test('a waiting party cannot be seated onto another restaurant’s table', async () => {
+  // The entry was scoped to the caller; the table was not looked up at all.
+  // Seating onto a foreign table marks it occupied and opens a session on it,
+  // and open_table_session matches a live session by table_id alone — so the
+  // next real guest to scan that table's QR is joined into this session and
+  // their orders land on this bill.
+  await actAs(AUTH.manager);
+  const entry = (await one(
+    `select join_waitlist($1, 'Boundary', 2::smallint) as r`, [BRANCH])).r.entry_id;
+
+  await expectError(() => db.query(`select seat_from_waitlist($1, $2)`, [entry, rivalTable]),
+    'no such table', 'a table belonging to another restaurant is not seatable');
+
+  await actAsService();
+  const t = await one(
+    `select state, current_session_id from restaurant_tables where id = $1`, [rivalTable]);
+  assertEq(t.state, 'available', 'the rival’s table was not touched');
+  assertEq(t.current_session_id, null, 'and no session was opened on it');
+  const s = await one(
+    `select count(*)::int as n from dining_sessions where table_id = $1`, [rivalTable]);
+  assertEq(s.n, 0, 'nor anywhere else on it');
+
+  // The same party seats onto one of this restaurant's own free tables.
+  await actAs(AUTH.manager);
+  const free = await one(
+    `select t.id from restaurant_tables t
+      where t.branch_id = $1
+        and not exists (select 1 from dining_sessions d
+                         where d.table_id = t.id and d.status in ('open','billing','settled'))
+      limit 1`, [BRANCH]);
+  assert(free, 'precondition: a free table of our own');
+  const seated = await one(`select seat_from_waitlist($1, $2) as r`, [entry, free.id]);
+  assertEq(seated.r.seated, true, 'their own table still seats');
+});
+
+await test('a booking cannot be seated onto another restaurant’s table', async () => {
+  await actAs(AUTH.manager);
+  const booking = (await one(
+    `select create_reservation($1, 'Boundary Booking', 2, now() + interval '90 minutes') as r`,
+    [BRANCH])).r.reservation_id;
+
+  await expectError(() => db.query(`select seat_reservation($1, $2)`, [booking, rivalTable]),
+    'no such table', 'p_table_id overrides the booking’s table and was never checked');
+
+  await actAsService();
+  const s = await one(
+    `select count(*)::int as n from dining_sessions where table_id = $1`, [rivalTable]);
+  assertEq(s.n, 0, 'no session on the rival’s table');
+});
+
+await test('a booking cannot be taken in another restaurant’s diary', async () => {
+  // The table check here only ever asked that the table sit in the branch it
+  // was passed, never that the branch was the caller's — and the clash check
+  // read reservations by table_id with no tenant filter, so it answered with
+  // another restaurant's guest_name and the time they had booked.
+  await actAs(RIVAL_AUTH);
+  await expectError(() => db.query(
+    `select create_reservation($1, 'Ghost', 2, now() + interval '2 hours')`, [BRANCH]),
+    'not yours', 'no booking in a diary that is not theirs');
+  await expectError(() => db.query(
+    `select join_waitlist($1, 'Ghost', 2::smallint)`, [BRANCH]),
+    'not yours', 'nor a party into their queue');
+
+  // Their own branch still takes bookings.
+  const mine = await one(
+    `select create_reservation($1, 'Rival Guest', 2, now() + interval '2 hours') as r`,
+    [RIVAL_BRANCH]);
+  assertEq(mine.r.created, true, 'their own diary works');
+});
+
+await test('stock cannot be moved in another restaurant’s branch', async () => {
+  await actAs(RIVAL_AUTH);
+  const ing = await one(`select id from ingredients where restaurant_id = $1 limit 1`, [RIVAL_REST]);
+  // record_purchase already tested its ingredients against the caller and said
+  // in a comment why; p_branch_id and p_supplier_id never got the same test.
+  await expectError(() => db.query(
+    `select record_purchase($1, $2::jsonb)`,
+    [BRANCH, JSON.stringify([{ ingredient_id: ing?.id ?? null, quantity: 1,
+                               unit_code: 'kg', unit_cost_paise: 100 }])]),
+    'not yours', 'a delivery cannot be booked into another branch');
+  await expectError(() => db.query(
+    `select record_wastage($1, $2, 1, 'kg', 'spoilage', 'went off')`, [BRANCH, ing?.id ?? null]),
+    'not yours', 'nor wastage');
+});
+
+await test('an expense cannot be booked against another restaurant’s supplier', async () => {
+  await actAs(AUTH.manager);
+  await expectError(() => db.query(
+    `select record_expense('electricity', 50000, 'Power bill', current_date, 0, null, null, $1)`,
+    [rivalSupplier]),
+    'no such supplier', 'the supplier is checked the way the category always was');
+
+  // Their own supplier still books.
+  await actAsService();
+  const mine = (await one(
+    `insert into suppliers (restaurant_id, name) values ($1, 'Ours') returning id`, [REST])).id;
+  await actAs(AUTH.manager);
+  const ok = await one(
+    `select record_expense('electricity', 50000, 'Power bill', current_date, 0, null, null, $1) as r`,
+    [mine]);
+  assert(ok.r.expense_id, 'an expense against our own supplier is recorded');
+});
+
+await test('loyalty points cannot be written into another restaurant’s ledger', async () => {
+  // award_loyalty_points had no caller authorisation at all — it read
+  // current_staff_id() only to fill the audit column.
+  await actAs(RIVAL_AUTH);
+  await expectError(() => db.query(`select award_loyalty_points($1)`, [promoInvoice]),
+    'invoice not found', 'a bill that is not theirs is simply not there');
+
+  await actAsService();
+  const n = await one(
+    `select count(*)::int as n from loyalty_transactions where restaurant_id = $1`, [RIVAL_REST]);
+  assertEq(n.n, 0, 'and nothing was written on either side of the boundary');
+
+  // The cashier still reaches the invoice: it answers that the points were
+  // already given, which is the old answer and proves the lookup still finds it.
+  await actAs(AUTH.cashier);
+  const mine = await one(`select award_loyalty_points($1) as r`, [promoInvoice]);
+  assertEq(mine.r.awarded, false, 'already awarded earlier in this run');
+  assert(/already/i.test(mine.r.reason), `found the bill: ${mine.r.reason}`);
+});
+
+await test('the upsell does not read another restaurant’s menu', async () => {
+  // The gate was `is_customer_of_session(...) or staff_can('order.view')`, and
+  // staff_can checks a permission with no tenant binding at all.
+  await actAs(RIVAL_AUTH);
+  await expectError(() => db.query(
+    `select * from suggest_upsell($1, '{}'::uuid[])`, [sessionId]),
+    'not your table', 'another restaurant’s session is not theirs to mine');
+
+  // And the gate used to fail open on three-valued logic, which mattered most
+  // here: app.is_customer_of_session is NULL, not false, for a caller holding
+  // no session claim, so `not (null or false)` was null and the IF never
+  // fired. This function is granted to anon.
+  await actAsGuest(null);
+  await expectError(() => db.query(
+    `select * from suggest_upsell($1, '{}'::uuid[])`, [sessionId]),
+    'not your table', 'a caller with no session claim at all is refused');
+
+  // The guest arm is the one the app actually uses, and it is untouched.
+  await actAsGuest(sessionId);
+  const guest = await db.query(`select * from suggest_upsell($1, '{}'::uuid[])`, [sessionId]);
+  assert(Array.isArray(guest.rows), 'the guest still reaches their own session');
+
+  // The staff arm asks for 'order.view', which is not a key in
+  // staff_permissions — only 'order.view_all' is — so among staff it means an
+  // owner, who short-circuits app.staff_can to true. That is what it said
+  // before; the null was what made it moot. The key is deliberately unchanged
+  // here: correcting it would widen access, and only the guest app calls this.
+  await actAs(AUTH.owner);
+  const own = await db.query(`select * from suggest_upsell($1, '{}'::uuid[])`, [sessionId]);
+  assert(Array.isArray(own.rows), 'this restaurant’s owner still reads it');
+  await actAs(AUTH.waiter1);
+  await expectError(() => db.query(
+    `select * from suggest_upsell($1, '{}'::uuid[])`, [sessionId]),
+    'not your table', 'and a waiter never held order.view to begin with');
+});
+
+await test('a split cannot be hung off a line from another bill', async () => {
+  const bill = await billedTable(
+    [{ item_id: '88888888-0000-0000-0000-000000000002', quantity: 2 }], `tenant-line-${Date.now()}`);
+  const other = await billedTable(
+    [{ item_id: '88888888-0000-0000-0000-000000000002', quantity: 1 }], `tenant-line-b-${Date.now()}`);
+
+  await actAs(AUTH.cashier);
+  const mine = await q(`select id from invoice_lines where invoice_id = $1 order by sort_order`,
+    [bill.invoiceId]);
+  const stranger = await one(`select id from invoice_lines where invoice_id = $1 limit 1`,
+    [other.invoiceId]);
+  assert(mine.length >= 1 && stranger, 'precondition: two bills with lines');
+
+  // The coverage check below it starts from this invoice's own lines, so a
+  // line id from somewhere else was never looked at: it added nothing to any
+  // share and was then stored in invoice_split_lines pointing elsewhere.
+  await expectError(() => db.query(
+    `select split_invoice($1, 'by_items', null, $2::jsonb)`,
+    [bill.invoiceId, JSON.stringify([
+      { label: 'A', lines: mine.map((l) => ({ line_id: l.id })) },
+      { label: 'B', lines: [{ line_id: stranger.id }] },
+    ])]),
+    'not on this bill', 'a stranger’s line is named rather than stored');
+
+  // The honest split of the same bill still goes through.
+  const ok = await one(`select split_invoice($1, 'equal', 2) as r`, [bill.invoiceId]);
+  assertEq(ok.r.splits.length, 2, 'two ways, as asked');
+});
+
+await test('clearing splits says nothing about another restaurant’s bill', async () => {
+  // The delete was tenant-scoped; the paid-split pre-check above it was not,
+  // so naming a stranger's invoice answered whether one of its splits was paid.
+  await actAs(RIVAL_AUTH);
+  const cleared = await one(`select clear_invoice_splits($1) as r`, [invoiceId]);
+  assertEq(cleared.r.cleared, 0, 'a bill that is not theirs reads as nothing to clear');
+});
+
 // --- summary --------------------------------------------------------------
 await db.exec('reset role');
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);

@@ -255,6 +255,122 @@ Note for the test suite: `scripts/test-flow.mjs` `actAsService()` does
 A case that is meant to stand in for the server has to `set local role
 service_role`.
 
+### Why 0082 exists: eleven functions that never asked whose id it was
+
+0080 and 0081 were about grants and placement. 0082 is about bodies, and no
+grant could have replaced it: every function it touches is called by the staff
+screens and legitimately needs its `authenticated` grant.
+
+Two things make this a tenant boundary rather than a tidiness problem. The
+write paths here are `SECURITY DEFINER` RPCs, so they run as the owner and RLS
+— the real boundary everywhere else in this schema — never runs for them;
+whatever authorisation exists has to be spelled out in the body. And there is
+**no composite `(restaurant_id, branch_id)` foreign key anywhere in the
+schema**: both columns reference their parents independently, so Postgres
+cheerfully accepts a row whose `restaurant_id` is one tenant's and whose
+`branch_id`, `table_id` or `supplier_id` is another's. Several of these
+functions built exactly that row — they stamped the caller's own
+`restaurant_id` onto a record otherwise pointing at a stranger.
+
+The common mistake is `app.staff_can()`. It checks a **permission and nothing
+else**; it carries no tenant binding at all. `app.staff_in_branch()`,
+`app.tenant_scope()` and `app.require_session_access()` are the ones that bind.
+A function that calls `staff_can()` and then trusts an id argument has
+established that the caller is *somebody's* manager, not that they are this
+restaurant's.
+
+What each one allowed, worst first:
+
+| | function | what a signed-in user of any tenant could do |
+|---|---|---|
+| 1 | `queue_print_job` | have any payload printed at another restaurant's counter — forged bills, forged KOTs. `app.printer_for()` resolves the printer from `p_branch_id` alone, and the insert then stamped the job with the caller's own `restaurant_id` while copying the foreign branch's `printer_id` and `agent_id`. |
+| 2 | `register_print_agent` | create a `print_agents` row on another tenant's branch, and **get back a live API key** for it. |
+| 3 | `seat_from_waitlist` | mark another restaurant's table occupied and open a `dining_sessions` row on it. `open_table_session` matches a live session by `table_id` with no tenant filter, so the next real guest to scan that table's QR is joined into the attacker's session: their orders and their bill. |
+| 4 | `seat_reservation` | the same, by way of a booking — `p_table_id` overrides the booking's own table and was never checked. |
+| 5 | `create_reservation` | book into another branch's diary. Its clash check reads `reservations` by `table_id` with no tenant filter and returns `guest_name` and `reserved_for`, so it also **leaked another restaurant's booked guest names and times**. |
+| 6 | `join_waitlist` | insert a waiting party into another branch's live queue. |
+| 7 | `record_purchase` | pollute another branch's inventory and cost figures, and book a delivery against a stranger's supplier. Its own comment says tenant isolation must not be left to RLS — two lines above the test it then failed to apply to `p_branch_id` and `p_supplier_id`. |
+| 8 | `record_wastage` | the same for wastage and stock movements. |
+| 9 | `award_loyalty_points` | **no caller authorisation of any kind.** It read `app.current_staff_id()` only to fill the audit column. Any invoice could be named and an `earn` row written into that restaurant's loyalty ledger. |
+| 10 | `suggest_upsell` | read another restaurant's menu and the item co-occurrence counts behind it. |
+| 11 | `record_expense` | book an expense against a stranger's supplier. |
+
+Two smaller ones in the split-bill pair are fixed here because they are the
+same mistake in miniature: `split_invoice` accepted an `invoice_line_id` that
+was not on the invoice (it contributed nothing to any share, and was then
+stored in `invoice_split_lines` pointing elsewhere), and
+`clear_invoice_splits` ran its paid-split pre-check *before* the tenant-scoped
+delete, so naming a stranger's invoice answered one bit about it.
+
+**`suggest_upsell` was worse than the audit said, and in a way worth
+remembering.** Its gate read:
+
+```sql
+if not (app.is_customer_of_session(p_session_id) or app.staff_can('order.view')) then
+```
+
+`app.is_customer_of_session` is `p_session_id is not null and p_session_id =
+app.current_dining_session_id()`, which is **NULL, not false**, for a caller
+holding no session claim. `not (null or false)` is null, and a plpgsql `IF` on
+null does not fire — so a caller who was neither the guest nor staff fell
+straight through the raise. This function is granted to `anon`. The fix wraps
+the whole gate in `coalesce(..., false)`, which is the half that matters most;
+adding the tenant binding alone would have left the hole open. A gate written
+as `if not (<three-valued> or ...)` is a hazard anywhere it appears.
+
+While there: `'order.view'` is **not a key in `staff_permissions`** — only
+`'order.view_all'` is — so `app.staff_can('order.view')` is false for everyone
+but an owner, who short-circuits to true. Among staff that arm therefore means
+owners. 0082 deliberately leaves the key alone: correcting it would *widen*
+access, and only the guest app calls this function
+(`apps/web/src/app/t/[code]/guest-app.tsx:766`).
+
+The fix throughout is the same existence test these functions already make for
+whichever argument somebody remembered, raising with
+`errcode = 'insufficient_privilege'`:
+
+```sql
+if not exists (select 1 from branches
+                where id = p_branch_id and restaurant_id = cs.restaurant_id) then
+  raise exception 'that branch is not yours' using errcode = 'insufficient_privilege';
+end if;
+```
+
+No `GRANT` or `REVOKE` appears in 0082, by design. Nothing in it changes a
+signature or a return type, so `create or replace` keeps every privilege
+exactly as 0080 and the original migrations left it — check that after
+deploying, because it is the thing most easily broken by a later edit:
+
+```sql
+-- all eleven must still read true; 0082 is a body change, not a privilege change
+select p.proname, has_function_privilege('authenticated', p.oid, 'execute') as staff_can_call
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public'
+  and p.proname in ('queue_print_job','register_print_agent','seat_from_waitlist',
+                    'seat_reservation','create_reservation','join_waitlist',
+                    'record_purchase','record_wastage','award_loyalty_points',
+                    'suggest_upsell','record_expense');
+```
+
+And verify the checks themselves the only way that means anything — as
+`authenticated`, with a branch that belongs to somebody else. With two
+restaurants seeded, signed in as staff of A:
+
+```sql
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"<A owner auth uid>","role":"authenticated"}';
+select queue_print_job('<B branch id>', 'bill', 'TOTAL 9,999.00');
+-- ERROR: that branch is not yours
+select queue_print_job('<A branch id>', 'bill', 'TOTAL 760.00');
+-- {"queued": true, ...}
+```
+
+Both directions matter: a check that refuses everything would pass the first
+line and break every restaurant's printing. The PGlite suite covers all
+thirteen functions in `scripts/test-flow.mjs` under "tenant checks on id
+arguments (0082)", with `actAs(...)` so the cases run as `authenticated` rather
+than as the owner — see the note above about `actAsService()`.
+
 ## 2 · Auth
 
 Staff sign in with Supabase Auth; a `staff` row is linked to an auth user by
