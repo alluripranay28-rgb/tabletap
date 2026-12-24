@@ -196,20 +196,45 @@ docker build -f Dockerfile.worker -t tabletap-worker .
 
 ### The worker's names are not the web app's
 
-`SUPABASE_URL`, **not** `NEXT_PUBLIC_SUPABASE_URL`. This is the single most
-likely thing to go wrong, because the two values are identical and the names
-are not: an environment that already runs the web app looks complete and the
-worker will not start in it.
+The worker wants `SUPABASE_URL`; the web app wants
+`NEXT_PUBLIC_SUPABASE_URL`. The value is identical — it is the project's
+address, not a secret — so an environment set up for the web app used to look
+complete and start nothing. **Both names are now accepted for the URL**, and
+whichever is present is used.
 
-It fails loudly, which is the one mercy here:
+The service role key is accepted under its own name only. A key that ever
+appears under a `NEXT_PUBLIC_` name has been compiled into a browser bundle
+and must be rotated, so there is deliberately no fallback for it.
+
+If neither URL name is set the worker still refuses to start, and says so:
 
 ```
-Error: SUPABASE_URL is not set — see apps/worker/.env.example
+Error: SUPABASE_URL is not set — see apps/worker/.env.example.
+(NEXT_PUBLIC_SUPABASE_URL is accepted in its place; neither was found.)
 ```
 
-That is this repository's own `.env.local` as it stands: it carries
-`NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, so the worker
-refuses to start locally until `SUPABASE_URL` is added with the same value.
+**The worker loads env files itself.** `npm run worker` and
+`npm run worker:once` pass Node's `--env-file-if-exists` for
+`apps/worker/.env` and then the repository-root `.env.local`, so a developer
+exports nothing by hand. Two properties of that, both verified rather than
+assumed:
+
+- **A missing file is fine.** It prints `.env not found. Continuing without
+  it.` and carries on, so a container that injects its environment directly
+  needs no file at all.
+- **The real environment wins.** A variable set in the process environment is
+  never overridden by one in a file, so a stale `.env` left inside an image
+  cannot quietly replace the environment a deployment injected.
+
+There is deliberately **no `apps/worker/.env` in this repository**: the root
+`.env.local` is the single place a secret lives locally, and copying the
+service role key into a second file to satisfy a second process is how a
+secret ends up committed. Both files, and `.env` at any depth, are ignored by
+git — checked with `git check-ignore`, not by reading the patterns.
+
+**Node 22.6 or newer**, declared in `engines`. `--env-file-if-exists` needs
+20.12 and `--experimental-strip-types` needs 22.6, so the latter sets the
+floor. The Docker images are on Node 24.
 
 `apps/worker/.env.example` is the full list and is kept current. Only the
 first row below is required; everything else degrades rather than fails:
