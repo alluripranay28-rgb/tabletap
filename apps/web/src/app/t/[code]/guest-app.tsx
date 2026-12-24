@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GuestLocaleProvider, LanguagePicker, useLocale } from './locale';
-import { themeVars, formatPaise, type GuestStringKey } from '@tabletap/shared';
+import { WelcomeScreen } from './welcome-screen';
+import {
+  themeVars,
+  formatPaise,
+  type GuestStringKey,
+  type OpeningHour,
+} from '@tabletap/shared';
 import { Pill } from '@/components/ui';
 import { createGuestClient } from '@/lib/supabase/guest';
 import {
@@ -194,6 +200,7 @@ function GuestAppBody({
   restaurant: {
     id: string;
     name: string;
+    tagline: string | null;
     logo_url: string | null;
     brand_primary: string;
     brand_accent: string;
@@ -212,6 +219,12 @@ function GuestAppBody({
     ordering_paused_reason: string | null;
     customer_announcement: string | null;
     prices_include_tax: boolean;
+    address_line1: string | null;
+    address_line2: string | null;
+    city: string | null;
+    phone: string | null;
+    operating_hours: OpeningHour[] | null;
+    timezone: string;
   };
   table: { id: string; label: string; ordering_disabled: boolean };
   categories: Category[];
@@ -224,6 +237,12 @@ function GuestAppBody({
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [geo, setGeo] = useState<GeoState>({ status: 'idle' });
+  // Which screen the guest is on. A scan opens the welcome screen, which is
+  // what a QR code on a table should do: say where you are before it says
+  // what to eat. It is one tap to leave and it does not come back until the
+  // page is loaded afresh, so a guest ordering a second round never sees it
+  // twice.
+  const [stage, setStage] = useState<'welcome' | 'app'>('welcome');
   const [vegOnly, setVegOnly] = useState(false);
   const [search, setSearch] = useState('');
 
@@ -789,20 +808,69 @@ function GuestAppBody({
     void client.rpc('set_guest_locale', { p_locale: locale });
   }, [client, chosen, locale]);
 
+  // One palette for both screens, so the welcome screen cannot drift away
+  // from the menu it opens onto.
+  const palette = {
+    ...themeVars(restaurant.menu_theme_key, {
+      primary: restaurant.brand_primary,
+      accent: restaurant.brand_accent,
+    }),
+    '--brand-primary': restaurant.brand_primary,
+    '--brand-accent': restaurant.brand_accent,
+  } as React.CSSProperties;
+
+  if (stage === 'welcome') {
+    // The one dish the welcome screen shows. The first bestseller that is
+    // actually available: offering something sold out as the taste of the
+    // menu is a bad first impression and an avoidable one.
+    const star = items.find((i) => i.is_bestseller && i.is_available) ?? null;
+    const address =
+      [branch.address_line1, branch.address_line2, branch.city]
+        .filter((part): part is string => Boolean(part && part.trim()))
+        .join(', ') || null;
+
+    return (
+      <div className="themed" style={palette}>
+        <WelcomeScreen
+          restaurantName={restaurant.name}
+          tagline={restaurant.tagline}
+          logoUrl={restaurant.logo_url}
+          welcomeMessage={restaurant.welcome_message}
+          tableLabel={table.label}
+          address={address}
+          phone={branch.phone}
+          hours={branch.operating_hours}
+          timezone={branch.timezone}
+          popular={
+            star
+              ? {
+                  name: own(star.name, star.name_translations),
+                  pricePaise: priceOf(star),
+                  imageUrl: photoFor(star),
+                }
+              : null
+          }
+          hasOrders={orders.length > 0}
+          onViewMenu={() => setStage('app')}
+          onTrackOrders={() => {
+            setStage('app');
+            // After the menu has painted, or there is nothing to scroll to
+            // yet. Two frames, because the first only commits the state.
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() =>
+                document
+                  .getElementById('your-orders')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+              ),
+            );
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div
-      className="themed min-h-dvh pb-28"
-      style={
-        {
-          ...themeVars(restaurant.menu_theme_key, {
-            primary: restaurant.brand_primary,
-            accent: restaurant.brand_accent,
-          }),
-          '--brand-primary': restaurant.brand_primary,
-          '--brand-accent': restaurant.brand_accent,
-        } as React.CSSProperties
-      }
-    >
+    <div className="themed min-h-dvh pb-28" style={palette}>
       <header className="px-5 pt-6" style={{ color: 'var(--action-text)' }}>
         <div className="flex items-center gap-3">
           {restaurant.logo_url && (
@@ -905,7 +973,9 @@ function GuestAppBody({
         </div>
       )}
 
-      <OrderTracker orders={orders} />
+      <div id="your-orders">
+        <OrderTracker orders={orders} />
+      </div>
 
       {preview && preview.total_items > 0 && (
         <BillPanel

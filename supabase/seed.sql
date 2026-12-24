@@ -31,22 +31,31 @@ $$;
 -- --- restaurant -------------------------------------------------------
 insert into restaurants (id, name, legal_name, slug, owner_name, contact_phone, contact_email,
                          gstin, brand_primary, brand_accent, menu_theme_key, welcome_message,
-                         default_locale)
+                         default_locale, tagline)
 values ('22222222-0000-0000-0000-000000000001', 'Spice Garden',
         'Spice Garden Hospitality Pvt Ltd', 'spice-garden',
         'Ramesh Iyer', '+919876543210', 'owner@spicegarden.example',
         '29ABCDE1234F1Z5', '#7c2d12', '#f59e0b', 'classic',
-        'Welcome to Spice Garden. Scan, order, and we will bring it over.', 'en');
+        'Welcome to Spice Garden. Scan, order, and we will bring it over.', 'en',
+        'North Indian kitchen and tandoor');
 
 insert into branches (id, restaurant_id, name, code, is_primary, address_line1, city, state,
                       postal_code, phone, latitude, longitude, geofence_radius_m,
                       gstin, prices_include_tax, default_tax_rate_bp, google_review_url,
-                      google_review_enabled)
+                      google_review_enabled, operating_hours)
 values ('33333333-0000-0000-0000-000000000001', '22222222-0000-0000-0000-000000000001',
         'Indiranagar', 'IND', true, '100 Feet Road, Indiranagar', 'Bengaluru', 'Karnataka',
         '560038', '+918040001234', 12.971599, 77.641220, 150,
         '29ABCDE1234F1Z5', true, 500,
-        'https://g.page/r/spice-garden-indiranagar/review', true);
+        'https://g.page/r/spice-garden-indiranagar/review', true,
+        -- Every day 11:00 to 23:30. day 0 is Sunday, as in 0002.
+        '[{"day":0,"open":"11:00","close":"23:30"},
+          {"day":1,"open":"11:00","close":"23:30"},
+          {"day":2,"open":"11:00","close":"23:30"},
+          {"day":3,"open":"11:00","close":"23:30"},
+          {"day":4,"open":"11:00","close":"23:30"},
+          {"day":5,"open":"11:00","close":"23:30"},
+          {"day":6,"open":"11:00","close":"23:30"}]'::jsonb);
 
 insert into subscriptions (restaurant_id, plan_id, status, billing_period,
                            trial_ends_at, current_period_start, current_period_end)

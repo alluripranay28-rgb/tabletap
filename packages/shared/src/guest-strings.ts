@@ -374,6 +374,31 @@ const STRINGS = {
     te: 'ఈ టేబుల్ మీద ఉన్న QR కోడ్ ప్రస్తుతం వాడుకలో లేదు. సిబ్బందిని అడగండి.',
     hi: 'इस टेबल का QR कोड अभी इस्तेमाल में नहीं है। कृपया किसी स्टाफ़ सदस्य से कहें।',
   },
+
+  // --- the welcome screen ----------------------------------------------
+  welcomeToTable: {
+    en: 'Welcome to table {table}',
+    te: 'టేబుల్ {table} కి స్వాగతం',
+    hi: 'टेबल {table} में आपका स्वागत है',
+  },
+  // Shown only when the restaurant has written no welcome message of its
+  // own. Theirs always wins — this is the floor, not the default.
+  welcomeBlurb: {
+    en: 'Order from your phone and we bring it to your table. Pay at the end, here or at the counter.',
+    te: 'మీ ఫోన్ నుండే ఆర్డర్ ఇవ్వండి, మేము టేబుల్ దగ్గరకే తెస్తాము. చివర్లో ఇక్కడే లేదా కౌంటర్‌లో చెల్లించండి.',
+    hi: 'अपने फ़ोन से ऑर्डर दें, हम टेबल पर ले आएँगे। अंत में यहीं या काउंटर पर भुगतान करें।',
+  },
+  openFromTo: {
+    en: 'Open {open} to {close}',
+    te: '{open} నుండి {close} వరకు',
+    hi: '{open} से {close} तक खुला',
+  },
+  closedNow: { en: 'Closed right now', te: 'ప్రస్తుతం మూసి ఉంది', hi: 'अभी बंद है' },
+  closedToday: { en: 'Closed today', te: 'ఈ రోజు సెలవు', hi: 'आज बंद' },
+  hours: { en: 'Hours', te: 'వేళలు', hi: 'समय' },
+  address: { en: 'Address', te: 'చిరునామా', hi: 'पता' },
+  viewMenu: { en: 'View menu', te: 'మెనూ చూడండి', hi: 'मेन्यू देखें' },
+  trackMyOrders: { en: 'Track my orders', te: 'నా ఆర్డర్లు చూడండి', hi: 'मेरे ऑर्डर देखें' },
 } as const satisfies Record<string, Phrase>;
 
 export type GuestStringKey = keyof typeof STRINGS;

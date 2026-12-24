@@ -10,3 +10,4 @@ export * from './themes.ts';
 export * from './secrets.ts';
 export * from './guest-strings.ts';
 export * from './voice-filenames.ts';
+export * from './opening-hours.ts';

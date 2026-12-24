@@ -6519,7 +6519,164 @@ await test('clearing splits says nothing about another restaurant’s bill', asy
 
 // --- summary --------------------------------------------------------------
 await db.exec('reset role');
+// ---------------------------------------------------------------------
+// 0087 — the realtime feed reaches the guest, and only their own
+// ---------------------------------------------------------------------
+
+await test('realtime_events is published, or nothing is ever broadcast', async () => {
+  // The whole of module 7 was correct except this. A table outside the
+  // publication still accepts a subscription and reports SUBSCRIBED; it
+  // simply never sends a row. That is why the screens said "live" while
+  // updating only on refresh.
+  const pub = await one(`select count(*)::int as n from pg_publication_tables
+                          where pubname = 'supabase_realtime'
+                            and schemaname = 'public'
+                            and tablename = 'realtime_events'`);
+  assertEq(pub.n, 1, 'realtime_events is in the supabase_realtime publication');
+});
+
+await test('a guest is shown their own session’s events', async () => {
+  await db.query(`set role postgres`);
+  const mine = await one(
+    `insert into realtime_events (restaurant_id, branch_id, scope, scope_id, event_key)
+     values ($1, $2, 'session', $3, 'order.accepted') returning id`,
+    [REST, BRANCH, sessionId]);
+
+  await actAsGuest(sessionId);
+  const seen = await db.query(`select id from realtime_events where id = $1`, [mine.id]);
+  assertEq(seen.rows.length, 1, 'the guest can read the event for their own table');
+});
+
+await test('a guest is shown nothing belonging to another table', async () => {
+  await db.query(`set role postgres`);
+
+  // Another session id — the table next door. scope_id carries no foreign
+  // key, so this needs no second dining_sessions row: what is under test is
+  // the policy's comparison against the caller's own claim, and any id that
+  // is not theirs exercises it.
+  const theirs = await one(
+    `insert into realtime_events (restaurant_id, branch_id, scope, scope_id, event_key)
+     values ($1, $2, 'session', gen_random_uuid(), 'order.accepted') returning id`,
+    [REST, BRANCH]);
+  const branchWide = await one(
+    `insert into realtime_events (restaurant_id, branch_id, scope, scope_id, event_key)
+     values ($1, $2, 'branch', $2, 'table.occupied') returning id`,
+    [REST, BRANCH]);
+
+  await actAsGuest(sessionId);
+
+  const next = await db.query(`select id from realtime_events where id = $1`, [theirs.id]);
+  assertEq(next.rows.length, 0, 'the next table’s events are not this guest’s to read');
+
+  // Branch scope carries every table's traffic. A guest subscribes only to
+  // their own session, so this is not a feature they lose — it is a leak
+  // they never get.
+  const wide = await db.query(`select id from realtime_events where id = $1`, [branchWide.id]);
+  assertEq(wide.rows.length, 0, 'branch-wide events stay with the staff');
+
+  // And a reader with no session claim at all sees none of it. This is the
+  // three-valued-logic case: is_customer_of_session returns NULL, not
+  // false, for such a caller.
+  await actAsGuest(null);
+  const anon = await db.query(`select count(*)::int as n from realtime_events`);
+  assertEq(anon.rows[0].n, 0, 'a caller holding no session claim reads nothing');
+});
+
+await test('staff still read their branch’s events after the guest policy', async () => {
+  // The new policy is additive, but a policy added to a table is a change
+  // to every reader of it, so the staff path is re-checked rather than
+  // assumed.
+  await db.query(`set role postgres`);
+  await db.query(
+    `insert into realtime_events (restaurant_id, branch_id, scope, scope_id, event_key)
+     values ($1, $2, 'branch', $2, 'order.ready')`, [REST, BRANCH]);
+
+  await actAs(AUTH.kitchen);
+  const seen = await one(`select count(*)::int as n from realtime_events
+                           where scope = 'branch' and branch_id = $1`, [BRANCH]);
+  assert(seen.n > 0, 'the kitchen still sees its own branch’s events');
+
+  // And not another restaurant's.
+  await actAs(RIVAL_AUTH);
+  const rival = await one(`select count(*)::int as n from realtime_events
+                            where branch_id = $1`, [BRANCH]);
+  assertEq(rival.n, 0, 'another restaurant’s staff see none of it');
+});
+
+// ---------------------------------------------------------------------
+// 0086 — what the welcome screen reads
+// ---------------------------------------------------------------------
+
+await test('opening hours must be the shape 0002 wrote down', async () => {
+  // 0002 declared operating_hours with the shape in a comment and nothing
+  // ever wrote to it, so nothing ever checked it. The welcome screen reads
+  // it, and a malformed row does not fail loudly there — it renders as
+  // "Open undefined to undefined" on a guest's phone. So it is refused at
+  // the table instead of being handled at every reader.
+  await db.query(`set role postgres`);
+
+  const bad = [
+    ['[{"day":7,"open":"09:00","close":"23:00"}]', 'Sunday is 0, so there is no day 7'],
+    ['[{"day":1,"open":"9:00","close":"23:00"}]',  'an unpadded hour sorts and compares wrongly'],
+    ['[{"day":1,"open":"09:00","close":"24:00"}]', '24:00 is not a time a clock shows'],
+    ['[{"day":1,"open":"09:00"}]',                 'a row with no closing time'],
+    ['[{"day":"1","open":"09:00","close":"23:00"}]', 'the day as a string, which sorts as text'],
+    ['["09:00-23:00"]',                            'a bare string instead of an object'],
+    ['{"day":1,"open":"09:00","close":"23:00"}',   'one object where an array belongs'],
+  ];
+  for (const [value, why] of bad) {
+    await expectError(() => db.query(
+      `update branches set operating_hours = $1::jsonb where id = $2`, [value, BRANCH]),
+      'operating_hours', why);
+  }
+});
+
+await test('a real week of opening hours is accepted, including one past midnight', async () => {
+  await db.query(`set role postgres`);
+
+  // Saturday closing at 00:30 is the normal case for a restaurant, not an
+  // error: a close earlier than its open means the day runs past midnight.
+  const week = JSON.stringify([
+    { day: 0, open: '11:00', close: '23:30' },
+    { day: 5, open: '11:00', close: '23:30' },
+    { day: 6, open: '11:00', close: '00:30' },
+  ]);
+  await db.query(`update branches set operating_hours = $1::jsonb where id = $2`, [week, BRANCH]);
+  const row = await one(`select operating_hours from branches where id = $1`, [BRANCH]);
+  assertEq(row.operating_hours.length, 3, 'the week was stored');
+  assertEq(row.operating_hours[2].close, '00:30', 'a closing time after midnight survives');
+
+  // And the empty default every branch starts with stays legal, or this
+  // migration would have failed on the existing rows.
+  await db.query(`update branches set operating_hours = '[]'::jsonb where id = $1`, [BRANCH]);
+  await db.query(`update branches set operating_hours = $1::jsonb where id = $2`, [week, BRANCH]);
+});
+
+await test('the tagline is one line, not a second welcome message', async () => {
+  await db.query(`set role postgres`);
+
+  await db.query(`update restaurants set tagline = $1 where id = $2`,
+    ['Authentic Andhra meals and biryani', REST]);
+  const ok = await one(`select tagline from restaurants where id = $1`, [REST]);
+  assertEq(ok.tagline, 'Authentic Andhra meals and biryani', 'a real tagline is kept');
+
+  // Long enough for a real one, short enough that it cannot quietly become a
+  // paragraph and wreck the heading it sits in.
+  await expectError(() => db.query(
+    `update restaurants set tagline = $1 where id = $2`, ['x'.repeat(81), REST]),
+    'tagline', 'a tagline past 80 characters is refused');
+
+  await expectError(() => db.query(
+    `update restaurants set tagline = '' where id = $1`, [REST]),
+    'tagline', 'an empty string is not a tagline — null is how you have none');
+
+  await db.query(`update restaurants set tagline = null where id = $1`, [REST]);
+  const none = await one(`select tagline from restaurants where id = $1`, [REST]);
+  assertEq(none.tagline, null, 'having no tagline is allowed');
+});
+
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);
+
 if (failed) {
   for (const f of failures) {
     console.log(`${red('FAIL')} ${f.name}`);

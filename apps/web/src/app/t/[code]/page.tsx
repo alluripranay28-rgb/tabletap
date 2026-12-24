@@ -74,12 +74,18 @@ export default async function TablePage({ params }: { params: Promise<{ code: st
       // which it genuinely was while the themes were applied nowhere.
       service
         .from('restaurants')
-        .select('id, name, logo_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale, is_active')
+        .select('id, name, tagline, logo_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale, is_active')
         .eq('id', qr.restaurant_id)
         .single(),
       service
         .from('branches')
-        .select('id, latitude, longitude, geofence_enabled, geofence_radius_m, geofence_max_accuracy_m, ordering_paused, ordering_paused_reason, customer_announcement, prices_include_tax')
+        .select(
+          // The address, phone and hours are read by the welcome screen,
+          // which is the first thing a scan opens. They sat unread in this
+          // table since 0002 — operating_hours was never written by
+          // anything until 0086 gave it a shape and a writer.
+          'id, latitude, longitude, geofence_enabled, geofence_radius_m, geofence_max_accuracy_m, ordering_paused, ordering_paused_reason, customer_announcement, prices_include_tax, address_line1, address_line2, city, phone, operating_hours, timezone',
+        )
         .eq('id', qr.branch_id)
         .single(),
       service.from('restaurant_tables').select('id, label, ordering_disabled').eq('id', qr.table_id).single(),
