@@ -33,8 +33,25 @@
 -- This file states the intended end state for all nine print/POS functions
 -- outright, so it is correct whether or not a database already drifted, and is
 -- safe to re-run. No function body changes. retry_pos_sync, export_pos_rows,
--- queue_print_job and register_print_agent keep `authenticated` on purpose:
--- those four do check the caller, and the staff UI calls them directly.
+-- queue_print_job and register_print_agent keep `authenticated`, because staff
+-- genuinely call them and revoking would break the printer settings screen.
+--
+-- CORRECTION, and a caveat on the two print ones. An earlier version of this
+-- comment said all four "check the caller". retry_pos_sync and export_pos_rows
+-- do. queue_print_job and register_print_agent only check that the caller is
+-- SOMEBODY -- `if cs.staff_id is null then raise` -- and then trust the
+-- p_branch_id they are handed. Neither tests that the branch belongs to
+-- app.current_staff().restaurant_id, and there is no composite
+-- (restaurant_id, branch_id) foreign key anywhere in the schema to catch the
+-- mismatch. So a signed-in user of restaurant A can still queue an arbitrary
+-- payload onto restaurant B's printer -- queue_print_job resolves the printer
+-- from p_branch_id alone and copies B's printer_id and agent_id onto a job row
+-- stamped with A's restaurant_id -- and can register a print agent against B's
+-- branch, receiving a live API key for it.
+--
+-- Keeping the grant is still right; the missing check is a body defect, not a
+-- grant defect, and withholding EXECUTE would take the feature away from the
+-- staff who need it. Those body checks are NOT in this file.
 
 -- Service-role-only: the print agent and the worker reach these with the
 -- service key after their own API-key or platform check.
