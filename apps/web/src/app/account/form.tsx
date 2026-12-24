@@ -13,14 +13,33 @@ import { createClient } from '@/lib/supabase/client';
  * tablets wedged behind a till and phones left on a pass, and a session
  * someone walked away from should not be enough to lock the owner out of
  * their own restaurant. Checking it costs one round trip.
+ *
+ * WHY IT STARTS CLOSED
+ *
+ * Three password boxes used to be the first thing on this page. Changing a
+ * password is the rare visit; the common one is a waiter handing the tablet
+ * over at the end of a shift. Opening your own account to a form you did not
+ * come for, with the thing you did come for below it, is backwards — and a
+ * row of password boxes on a shared device invites the next person to type
+ * into them. So the page now offers the two things you can do, and the form
+ * appears only once you have said which.
  */
 export function ChangePasswordForm({ email }: { email: string }) {
+  const [open, setOpen] = useState(false);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [again, setAgain] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+
+  function close() {
+    setCurrent('');
+    setNext('');
+    setAgain('');
+    setProblem(null);
+    setOpen(false);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -57,23 +76,43 @@ export function ChangePasswordForm({ email }: { email: string }) {
 
   if (done) {
     return (
-      <div className="mt-6 space-y-3 motion-safe:animate-[fadeIn_200ms_ease-out]">
+      <section className="mt-10 border-t border-ink-200 pt-6 motion-safe:animate-[fadeIn_200ms_ease-out]">
         <p role="status" className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-900 ring-1 ring-green-200">
           Password changed. Use the new one next time you sign in.
         </p>
         <button
           type="button"
-          onClick={() => setDone(false)}
-          className="text-sm text-ink-500 underline underline-offset-4 transition-colors hover:text-ink-900"
+          onClick={() => { setDone(false); setOpen(true); }}
+          className="mt-3 text-sm text-ink-500 underline underline-offset-4 transition-colors hover:text-ink-900"
         >
           Change it again
         </button>
-      </div>
+      </section>
+    );
+  }
+
+  if (!open) {
+    return (
+      <section className="mt-10 border-t border-ink-200 pt-6">
+        <h2 className="text-sm font-medium text-ink-800">Password</h2>
+        <p className="mt-1 text-sm text-ink-500">
+          Change the password you use to sign in on this and every other device.
+        </p>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="mt-4 rounded-lg px-3 py-2 text-sm font-medium text-ink-800 ring-1 ring-ink-300
+                     transition-colors hover:bg-ink-50"
+        >
+          Change password
+        </button>
+      </section>
     );
   }
 
   return (
-    <form onSubmit={submit} className="mt-6 space-y-4">
+    <form onSubmit={submit} className="mt-10 space-y-4 border-t border-ink-200 pt-6
+                                       motion-safe:animate-[fadeIn_200ms_ease-out]">
       <Field label="Current password" value={current} onChange={setCurrent} autoComplete="current-password" />
       <Field label="New password" hint="At least ten characters. Longer beats complicated." value={next} onChange={setNext} autoComplete="new-password" />
       <Field label="New password again" value={again} onChange={setAgain} autoComplete="new-password" />
@@ -92,6 +131,18 @@ export function ChangePasswordForm({ email }: { email: string }) {
                    transition-colors hover:bg-ink-800 disabled:opacity-60"
       >
         {busy ? 'Changing…' : 'Change password'}
+      </button>
+
+      {/* A way back out that also clears what was typed: the next person to
+          pick up this tablet should not find a half-filled password form. */}
+      <button
+        type="button"
+        onClick={close}
+        disabled={busy}
+        className="w-full text-sm text-ink-500 underline underline-offset-4
+                   transition-colors hover:text-ink-900 disabled:opacity-60"
+      >
+        Cancel
       </button>
 
       <p className="text-sm text-ink-500">

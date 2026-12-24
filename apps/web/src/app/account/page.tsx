@@ -63,7 +63,13 @@ export default async function AccountPage() {
       <p className="mt-1 text-sm text-ink-500">{who}</p>
       <p className="mt-0.5 text-sm text-ink-400">{data.user.email}</p>
 
+      {/* The two things you can do to your own account, together and before
+          the per-device settings below. Someone opening this page has come to
+          do one of these two; the sound switch and the app download are
+          things you set once. */}
       <ChangePasswordForm email={data.user.email ?? ''} />
+
+      <SignOut />
 
       {/* Only staff have a sound setting: a platform administrator has no
           staff row and no screen that would speak. */}
@@ -76,8 +82,6 @@ export default async function AccountPage() {
       )}
 
       <AndroidApp release={release} />
-
-      <SignOut />
     </main>
   );
 }
