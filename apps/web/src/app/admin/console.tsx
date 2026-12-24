@@ -78,6 +78,15 @@ type Props = {
   invoices: InvoiceRow[];
   jobRuns: JobRunRow[];
   health: HealthRow[];
+  /**
+   * Which of this console's cards to draw. The platform screen shows its
+   * sections as tabs, and these cards belong to three different ones, but
+   * they share the busy flag, the message line and the call() that talks to
+   * the database — so rather than tear them into three components that
+   * would each need their own copy of all that, the console is mounted once
+   * per tab and shows the cards that tab is for.
+   */
+  show?: 'all' | 'restaurants' | 'billing' | 'health';
 };
 
 /**
@@ -96,6 +105,7 @@ export function AdminConsole({
   health,
   planCatalogue,
   features,
+  show = 'all',
 }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const [rows, setRows] = useState(overview);
@@ -154,12 +164,15 @@ export function AdminConsole({
         </p>
       ) : null}
 
+      {(show === 'all' || show === 'restaurants') && (
       <Onboard
         plans={plans}
         busy={busy}
         onCreate={(args) => call('onboard_restaurant', args, 'Restaurant created.')}
       />
+      )}
 
+      {(show === 'all' || show === 'restaurants') && (
       <Card title="Restaurants">
         <ul className="divide-y divide-ink-100">
           {rows.map((row) => (
@@ -192,7 +205,9 @@ export function AdminConsole({
           ))}
         </ul>
       </Card>
+      )}
 
+      {(show === 'all' || show === 'billing') && (
       <Card title="Unpaid subscription invoices">
         {bills.length === 0 ? (
           <p className="text-sm text-ink-500">Nothing outstanding.</p>
@@ -216,12 +231,14 @@ export function AdminConsole({
           </ul>
         )}
       </Card>
+      )}
 
       {/*
         The runner's own health. A sweep that is not running looks exactly
         like a sweep with nothing to do from every other table, so this is the
         only place the difference shows.
       */}
+      {(show === 'all' || show === 'health') && (
       <Card title="Scheduled work">
         {failedJobs.length > 0 ? (
           <p className="mb-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -249,6 +266,7 @@ export function AdminConsole({
           </ul>
         )}
       </Card>
+      )}
 
       {/*
         Every integration, judged from the evidence the database already
@@ -256,6 +274,7 @@ export function AdminConsole({
         vendor this instant"; the owner's question is "are my guests getting
         their messages", and the queue answers that better than a ping does.
       */}
+      {(show === 'all' || show === 'health') && (
       <Card title="Integrations">
         {health.length === 0 ? (
           <p className="text-sm text-ink-500">
@@ -282,7 +301,9 @@ export function AdminConsole({
           </ul>
         )}
       </Card>
+      )}
 
+      {(show === 'all' || show === 'billing') && (
       <PlanBuilder
         plans={planCatalogue}
         features={features}
@@ -303,6 +324,7 @@ export function AdminConsole({
           )
         }
       />
+      )}
     </div>
   );
 }

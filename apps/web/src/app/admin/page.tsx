@@ -10,6 +10,7 @@ import {
   type OverviewRow,
   type PlanRow,
 } from './console';
+import { AdminTabs } from './tabs';
 import type { FeatureFlagRow, PlanCatalogueRow } from './plan-builder';
 import { SupportScreen } from '../(staff)/support/support';
 import { AppReleases, type ReleaseRow } from './app-releases';
@@ -137,6 +138,24 @@ export default async function AdminPage() {
         </Link>
       </div>
 
+      {/* The prototype's super admin is a row of tabs, not one page, and
+          it is right: these are separate errands, not steps in one piece of
+          work. Reaching the support tickets used to mean scrolling past
+          every restaurant, every plan, every release and the whole voice
+          library.
+
+          The console appears in three of them. Its cards belong to three
+          different errands but share one busy flag, one message line and
+          one call() into the database, so it is mounted once per tab and
+          told which cards that tab is for, rather than torn into three
+          components that would each need a copy of all that. */}
+      <AdminTabs
+        tabs={[
+          {
+            key: 'overview',
+            label: 'Overview',
+            content: (
+              <div className="space-y-6">
       <div className="mt-4 grid gap-3 sm:grid-cols-4">
         <Stat label="Restaurants" value={rows.length} hint={`${active} active · ${trialing} on trial`} />
         <Stat label="Monthly recurring" value={<Money paise={mrr} />} hint="Monthly plans only" />
@@ -184,30 +203,74 @@ export default async function AdminPage() {
           </div>
         )}
       </Card>
-
-      <div className="mt-6">
-        <AppReleases releases={(releases.data ?? []) as ReleaseRow[]} adminId={adminRow?.id ?? null} />
-
-        <VoiceLibrary clips={(clips.data ?? []) as ClipRow[]} adminId={adminRow?.id ?? null} />
-
-      <AdminConsole
-          overview={rows as OverviewRow[]}
-          plans={(plans.data ?? []) as PlanRow[]}
-          planCatalogue={(catalogue.data ?? []) as PlanCatalogueRow[]}
-          features={(features.data ?? []) as FeatureFlagRow[]}
-          invoices={(invoices.data ?? []) as InvoiceRow[]}
-          jobRuns={(jobRuns.data ?? []) as JobRunRow[]}
-          health={(health.data ?? []) as HealthRow[]}
-        />
-      </div>
-
-      <div className="mt-6">
-        <SupportScreen
-          initialTickets={(tickets.data ?? []) as TicketRow[]}
-          canRaise={false}
-          asPlatform
-        />
-      </div>
+              </div>
+            ),
+          },
+          {
+            key: 'restaurants',
+            label: 'Restaurants',
+            content: (
+              <AdminConsole
+                show="restaurants"
+                overview={rows as OverviewRow[]}
+                plans={(plans.data ?? []) as PlanRow[]}
+                planCatalogue={(catalogue.data ?? []) as PlanCatalogueRow[]}
+                features={(features.data ?? []) as FeatureFlagRow[]}
+                invoices={(invoices.data ?? []) as InvoiceRow[]}
+                jobRuns={(jobRuns.data ?? []) as JobRunRow[]}
+                health={(health.data ?? []) as HealthRow[]}
+              />
+            ),
+          },
+          {
+            key: 'billing',
+            label: 'Plans & billing',
+            content: (
+              <AdminConsole
+                show="billing"
+                overview={rows as OverviewRow[]}
+                plans={(plans.data ?? []) as PlanRow[]}
+                planCatalogue={(catalogue.data ?? []) as PlanCatalogueRow[]}
+                features={(features.data ?? []) as FeatureFlagRow[]}
+                invoices={(invoices.data ?? []) as InvoiceRow[]}
+                jobRuns={(jobRuns.data ?? []) as JobRunRow[]}
+                health={(health.data ?? []) as HealthRow[]}
+              />
+            ),
+          },
+          {
+            key: 'app',
+            label: 'App download',
+            content: <AppReleases releases={(releases.data ?? []) as ReleaseRow[]} adminId={adminRow?.id ?? null} />,
+          },
+          {
+            key: 'sound',
+            label: 'Sound alerts',
+            content: <VoiceLibrary clips={(clips.data ?? []) as ClipRow[]} adminId={adminRow?.id ?? null} />,
+          },
+          {
+            key: 'support',
+            label: 'Support',
+            content: <SupportScreen initialTickets={(tickets.data ?? []) as TicketRow[]} canRaise={false} asPlatform />,
+          },
+          {
+            key: 'health',
+            label: 'Health & audit',
+            content: (
+              <AdminConsole
+                show="health"
+                overview={rows as OverviewRow[]}
+                plans={(plans.data ?? []) as PlanRow[]}
+                planCatalogue={(catalogue.data ?? []) as PlanCatalogueRow[]}
+                features={(features.data ?? []) as FeatureFlagRow[]}
+                invoices={(invoices.data ?? []) as InvoiceRow[]}
+                jobRuns={(jobRuns.data ?? []) as JobRunRow[]}
+                health={(health.data ?? []) as HealthRow[]}
+              />
+            ),
+          },
+        ]}
+      />
     </main>
   );
 }
