@@ -1,0 +1,20 @@
+{
+  "virtual_machine_id": 2305352,
+  "ipv4": "189.31.97.92",
+  "ipv6": "2a02:4780:63:a2ec::1",
+  "domain": "srv2305352.hstgr.cloud",
+  "domain_is_temporary": true,
+  "data_center": "mum2 — Mumbai, India",
+  "why_mumbai": "The Supabase project is ap-south-1. Measured from the server, the TCP connect to it is 3 ms; from a European data centre it would be about 120. A page here makes several database round trips.",
+  "template": "Ubuntu 24.04 LTS",
+  "deploy": "ssh",
+  "compose_project": "tabletap",
+  "app_path": "/opt/tabletap",
+  "git_remote_on_server": "/srv/tabletap.git (pushed to over SSH from the developer machine)",
+  "env_file": "/opt/tabletap/.env — mode 600, root. Not in the repository and not in the image: .dockerignore excludes .env*.",
+  "firewall_group_id": 434966,
+  "open_ports": [22, 80, 443],
+  "proxy": "nginx 1.24 on 80/443; the app is bound to 127.0.0.1:3000 and is not reachable from outside",
+  "tls": "Let's Encrypt, renewed by certbot.timer. Registered without an email, so there are no expiry warnings — the timer is the only protection.",
+  "backups": "Hostinger weekly schedule, enabled at setup. This backs up the server, not the Supabase database."
+}
