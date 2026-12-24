@@ -1,14 +1,13 @@
 'use client';
 
-import { useState } from 'react';
 import {
-  formatPaise,
   currentWindow,
   todayWindow,
   formatClock,
   type OpeningHour,
 } from '@tabletap/shared';
 import { useLocale, LanguagePicker } from './locale';
+import { WelcomeIllustration } from './welcome-illustration';
 
 /**
  * The first thing a scan opens.
@@ -37,7 +36,6 @@ export function WelcomeScreen({
   phone,
   hours,
   timezone,
-  popular,
   onViewMenu,
   onTrackOrders,
   hasOrders,
@@ -52,7 +50,6 @@ export function WelcomeScreen({
   phone: string | null;
   hours: OpeningHour[] | null;
   timezone: string;
-  popular: { name: string; pricePaise: number; imageUrl: string | null } | null;
   onViewMenu: () => void;
   onTrackOrders: () => void;
   hasOrders: boolean;
@@ -93,7 +90,7 @@ export function WelcomeScreen({
               src={bannerUrl}
               alt=""
               aria-hidden
-              className="pointer-events-none absolute inset-0 size-full object-cover"
+              className="animate-zoom pointer-events-none absolute inset-0 size-full object-cover"
             />
             {/* The name and pills sit on top, and a photograph is not a
                 background colour: without this the text lands on whatever
@@ -109,15 +106,15 @@ export function WelcomeScreen({
           </>
         ) : (
           <>
+            <WelcomeIllustration label={t('bannerAlt')} />
+            {/* A readability guard, but a dark one rather than another
+                wash of the brand colour: the drawing's own pot is painted
+                in that colour, so tinting the whole band with it again
+                swallowed the pot and left one flat orange rectangle. */}
             <div
               aria-hidden
-              className="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full"
-              style={{ background: 'var(--accent)', opacity: 0.35 }}
-            />
-            <div
-              aria-hidden
-              className="pointer-events-none absolute -bottom-24 -left-10 size-48 rounded-full"
-              style={{ background: '#ffffff', opacity: 0.08 }}
+              className="pointer-events-none absolute inset-0"
+              style={{ background: 'linear-gradient(to bottom, rgba(28,25,23,0.55), rgba(28,25,23,0.2))' }}
             />
           </>
         )}
@@ -178,35 +175,6 @@ export function WelcomeScreen({
           </div>
         )}
       </section>
-
-      {/* ---- one dish, as a taste of the menu -------------------------- */}
-      {popular && (
-        <section className="mt-6 px-6">
-          <div
-            className="flex items-center gap-3 rounded-2xl p-3"
-            style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
-          >
-            <PopularPhoto src={popular.imageUrl} />
-            <div className="min-w-0 flex-1">
-              <span
-                className="inline-block rounded-md px-2 py-0.5 text-[0.7rem] font-semibold"
-                style={{ background: 'var(--accent)', color: 'var(--on-accent)' }}
-              >
-                {t('bestseller')}
-              </span>
-              <p
-                className="mt-1 truncate text-[0.95rem] font-semibold"
-                style={{ color: 'var(--text)' }}
-              >
-                {popular.name}
-              </p>
-              <p className="text-sm" style={{ color: 'var(--muted)' }}>
-                {formatPaise(popular.pricePaise)}
-              </p>
-            </div>
-          </div>
-        </section>
-      )}
 
       {/* ---- the facts a guest looks for ------------------------------- */}
       {(hoursLine || address || phone) && (
@@ -282,26 +250,3 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 /** A dish photo that leaves no hole behind when the URL is dead. */
-function PopularPhoto({ src }: { src: string | null }) {
-  const [broken, setBroken] = useState(false);
-  if (!src || broken) {
-    return (
-      <div
-        className="size-16 shrink-0 rounded-xl"
-        style={{ background: 'var(--border)' }}
-        aria-hidden
-      />
-    );
-  }
-  return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={src}
-      alt=""
-      width={64}
-      height={64}
-      className="size-16 shrink-0 rounded-xl object-cover"
-      onError={() => setBroken(true)}
-    />
-  );
-}

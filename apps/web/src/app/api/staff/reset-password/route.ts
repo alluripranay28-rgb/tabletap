@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getStaffIdentity } from '@/lib/auth';
 import { createServiceClient } from '@/lib/supabase/service';
+import { temporaryPassword, RANK } from '@/lib/temporary-password';
 
 /**
  * An owner or manager setting a new password for someone on their team.
@@ -30,25 +31,6 @@ import { createServiceClient } from '@/lib/supabase/service';
  * The service client is used for exactly one call, after all three checks,
  * and never sees a value from the request body other than the target id.
  */
-
-const RANK: Record<string, number> = {
-  owner: 3,
-  manager: 2,
-  cashier: 1,
-  kitchen: 1,
-  waiter: 1,
-};
-
-/** Readable aloud across a noisy dining room, and still hard to guess. */
-function temporaryPassword(): string {
-  const words = [
-    'tandoor', 'masala', 'cardamom', 'jasmine', 'mango', 'saffron',
-    'coriander', 'tamarind', 'pepper', 'ginger', 'almond', 'coconut',
-  ];
-  const pick = () => words[Math.floor(Math.random() * words.length)];
-  const digits = String(Math.floor(Math.random() * 9000) + 1000);
-  return `${pick()}-${pick()}-${digits}`;
-}
 
 export async function POST(request: Request) {
   const identity = await getStaffIdentity();

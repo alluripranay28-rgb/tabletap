@@ -821,10 +821,6 @@ function GuestAppBody({
   } as React.CSSProperties;
 
   if (stage === 'welcome') {
-    // The one dish the welcome screen shows. The first bestseller that is
-    // actually available: offering something sold out as the taste of the
-    // menu is a bad first impression and an avoidable one.
-    const star = items.find((i) => i.is_bestseller && i.is_available) ?? null;
     const address =
       [branch.address_line1, branch.address_line2, branch.city]
         .filter((part): part is string => Boolean(part && part.trim()))
@@ -843,15 +839,6 @@ function GuestAppBody({
           phone={branch.phone}
           hours={branch.operating_hours}
           timezone={branch.timezone}
-          popular={
-            star
-              ? {
-                  name: own(star.name, star.name_translations),
-                  pricePaise: priceOf(star),
-                  imageUrl: photoFor(star),
-                }
-              : null
-          }
           hasOrders={orders.length > 0}
           onViewMenu={() => setStage('app')}
           onTrackOrders={() => {

@@ -5,6 +5,7 @@ import { formatBasisPoints, formatPaise, parseRupeesToPaise } from '@tabletap/sh
 import { createClient } from '@/lib/supabase/client';
 import { Card, Money, Pill } from '@/components/ui';
 import type { DirectoryRow, PermissionRow } from './types';
+import { HireForm, type BranchOption } from './hire-form';
 
 type Props = {
   initialRows: DirectoryRow[];
@@ -12,14 +13,15 @@ type Props = {
   selfStaffId: string;
   isOwner: boolean;
   myPermissions: string[];
+  branches: BranchOption[];
 };
 
-export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, myPermissions }: Props) {
+export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, myPermissions, branches }: Props) {
   // A temporary password, held only long enough to be read out loud. It is
   // never stored and never sent again: closing this clears it, and asking
   // twice produces a different one. The alternative — emailing it — is the
   // path that already exists at /reset and is not what this is for.
-  const [handover, setHandover] = useState<{ name: string; password: string } | null>(null);
+  const [handover, setHandover] = useState<{ name: string; password: string; hired?: boolean } | null>(null);
   const [resetting, setResetting] = useState<string | null>(null);
 
   const resetPassword = useCallback(async (staffId: string) => {
@@ -42,6 +44,19 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
 
   const supabase = useMemo(() => createClient(), []);
   const [rows, setRows] = useState(initialRows);
+
+  // Hiring somebody calls router.refresh(), which re-renders this component
+  // with a fresh directory from the server — but `rows` was seeded from the
+  // prop once and would keep showing the team as it stood before the hire,
+  // so the new person stayed invisible until a full reload. This is React's
+  // own answer to that: notice the prop is a different array and take it.
+  // The server is the authority on who works here, so adopting its list
+  // wholesale is right, not merely convenient.
+  const [lastFromServer, setLastFromServer] = useState(initialRows);
+  if (lastFromServer !== initialRows) {
+    setLastFromServer(initialRows);
+    setRows(initialRows);
+  }
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
@@ -117,7 +132,8 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
                      motion-safe:animate-[fadeIn_200ms_ease-out]"
         >
           <p className="text-sm text-green-900">
-            New password for <span className="font-medium">{handover.name}</span>:
+            {handover.hired ? 'First password for ' : 'New password for '}
+            <span className="font-medium">{handover.name}</span>:
           </p>
           <p className="mt-1 font-mono text-lg tracking-tight text-green-950">{handover.password}</p>
           <p className="mt-1 text-xs text-green-800">
@@ -133,6 +149,12 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
           </button>
         </div>
       ) : null}
+
+      <HireForm
+        branches={branches}
+        isOwner={isOwner}
+        onHired={(name, password) => setHandover({ name, password, hired: true })}
+      />
 
       <ul className="space-y-2">
         {rows.map((row) => (

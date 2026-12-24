@@ -20,9 +20,11 @@ export default async function StaffPage() {
   if (!can(identity, 'staff.manage')) redirect('/');
 
   const supabase = await createClient();
-  const [directory, permissions] = await Promise.all([
+  const [directory, permissions, branches] = await Promise.all([
     supabase.from('v_staff_directory').select('*').order('is_active', { ascending: false }).order('full_name'),
     supabase.from('permissions').select('key, label, category, is_sensitive').order('category').order('key'),
+    // For the hire form's branch picker. A waiter must be given one.
+    supabase.from('branches').select('id, name').eq('is_active', true).order('name'),
   ]);
 
   return (
@@ -32,6 +34,7 @@ export default async function StaffPage() {
       selfStaffId={identity.staffId}
       isOwner={identity.role === 'owner'}
       myPermissions={[...identity.permissions]}
+      branches={(branches.data ?? []) as { id: string; name: string }[]}
     />
   );
 }

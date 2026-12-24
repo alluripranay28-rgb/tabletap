@@ -398,6 +398,13 @@ const STRINGS = {
   hours: { en: 'Hours', te: 'వేళలు', hi: 'समय' },
   phone: { en: 'Phone', te: 'ఫోను', hi: 'फ़ोन' },
   address: { en: 'Address', te: 'చిరునామా', hi: 'पता' },
+  // Spoken aloud in place of the drawn band, for anyone whose phone reads
+  // the screen to them. It describes the picture, not the restaurant.
+  bannerAlt: {
+    en: 'Illustration of a steaming pot under hanging lamps',
+    te: 'వేలాడే దీపాల కింద ఆవిరి వస్తున్న గిన్నె బొమ్మ',
+    hi: 'लटकते दीपों के नीचे भाप उठते बर्तन का चित्र',
+  },
   viewMenu: { en: 'View menu', te: 'మెనూ చూడండి', hi: 'मेन्यू देखें' },
   trackMyOrders: { en: 'Track my orders', te: 'నా ఆర్డర్లు చూడండి', hi: 'मेरे ऑर्डर देखें' },
 } as const satisfies Record<string, Phrase>;

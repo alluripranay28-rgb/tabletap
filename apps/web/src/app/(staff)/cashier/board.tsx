@@ -175,6 +175,13 @@ export function CashierBoard({
         <Stat label="To verify" value={claimed.length} hint="Check the bank credit first" />
       </div>
 
+      {/* Two columns from `xl` up, as the prototype has it: a counter
+          screen is wide and these four cards are each short, so stacking
+          them put the cash to collect below the fold while half the screen
+          sat empty. The order is untouched, so a phone still reads them
+          1, 2, 3, 4 down the page, and `items-start` keeps a short card
+          short instead of stretching it to match its neighbour. */}
+      <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
       {/* 1 — asked for the bill, no invoice yet */}
       <Card title="Asked for the bill">
         {!awaiting.length ? (
@@ -464,6 +471,8 @@ export function CashierBoard({
           </ul>
         )}
       </Card>
+
+      </div>
 
       {qr && (
         <div className="fixed inset-0 z-30 flex items-center justify-center p-4" role="dialog" aria-modal="true">

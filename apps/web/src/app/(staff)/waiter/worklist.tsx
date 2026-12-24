@@ -213,6 +213,17 @@ export function Worklist({
         />
       </div>
 
+      {/* Two columns from `lg` up, as the prototype has it: the floor and
+          the work beside each other rather than the floor buried under a
+          long task list. A waiter on a tablet at the pass sees both at
+          once; on a phone it stacks, because two columns of this on a
+          phone is two unreadable ones.
+
+          The prototype gives its wider column to the tables. Ours goes to
+          the work, because our task rows carry what its rows do not — the
+          cash amount a waiter types in, and the buttons that settle a task
+          — and those need the width more than a grid of tiles does. */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start">
       <Card
         title={wholeFloor ? `All open tasks (${shown.length})` : `Waiting on you (${shown.length})`}
         action={!wholeFloor && others.length > 0 ? <Pill tone="neutral">{others.length} with others</Pill> : undefined}
@@ -367,7 +378,7 @@ export function Worklist({
         {!myTables.length ? (
           <EmptyState title="No tables assigned" body="Serving an unassigned table makes it yours." />
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3">
             {myTables.map((t) => (
               <div key={t.table_id} className="rounded-lg border border-ink-200 px-3 py-2">
                 <div className="flex items-baseline justify-between">
@@ -385,6 +396,7 @@ export function Worklist({
           </div>
         )}
       </Card>
+      </div>
     </div>
   );
 }
