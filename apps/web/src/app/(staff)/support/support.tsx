@@ -113,7 +113,7 @@ export function SupportScreen({ initialTickets, canRaise, asPlatform }: Props) {
         <p
           role="alert"
           className={`rounded-md px-3 py-2 text-sm ${
-            message.tone === 'ok' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'
+            message.tone === 'ok' ? 'bg-ok-tint text-ok' : 'bg-err-tint text-err'
           }`}
         >
           {message.text}
@@ -306,7 +306,7 @@ function TicketCard({
                 rows={3}
                 placeholder={internal ? 'A note for the platform, not the restaurant' : 'Reply'}
                 className={`w-full rounded-md border px-2 py-1.5 text-sm ${
-                  internal ? 'border-amber-300 bg-amber-50' : 'border-ink-300'
+                  internal ? 'border-warn-soft bg-warn-tint' : 'border-ink-300'
                 }`}
               />
 
@@ -326,7 +326,7 @@ function TicketCard({
                       onClick={() => setInternal((v) => !v)}
                       className={`rounded-md px-3 py-1.5 text-xs ${
                         internal
-                          ? 'bg-amber-600 text-white'
+                          ? 'bg-warn text-white'
                           : 'border border-ink-300 text-ink-600'
                       }`}
                     >
@@ -350,7 +350,7 @@ function TicketCard({
               </div>
 
               {internal ? (
-                <p className="text-xs text-amber-800">
+                <p className="text-xs text-warn">
                   The restaurant never sees this, and it does not answer them — an internal note
                   leaves the ticket where it is and does not start the response clock.
                 </p>
@@ -384,7 +384,7 @@ function Conversation({ messages, asPlatform }: { messages: TicketMessage[]; asP
             key={m.id}
             className={`rounded-md px-3 py-2 text-sm ${
               m.is_internal
-                ? 'border border-amber-300 bg-amber-50'
+                ? 'border border-warn-soft bg-warn-tint'
                 : mine
                   ? 'bg-ink-100'
                   : 'border border-ink-200'
@@ -503,7 +503,7 @@ function NewTicket({
           </label>
         </div>
 
-        {problem ? <p className="text-xs text-red-600">{problem}</p> : null}
+        {problem ? <p className="text-xs text-err">{problem}</p> : null}
 
         <div className="flex gap-2">
           <button

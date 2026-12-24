@@ -68,8 +68,8 @@ export function Campaigns({
 
   return (
     <Card title="WhatsApp campaigns">
-      {error && <p role="alert" className="mb-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-      {note && <p role="status" className="mb-3 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{note}</p>}
+      {error && <p role="alert" className="mb-3 rounded-md bg-err-tint px-3 py-2 text-sm text-err">{error}</p>}
+      {note && <p role="status" className="mb-3 rounded-md bg-ok-tint px-3 py-2 text-sm text-ok">{note}</p>}
 
       {rows.length === 0 ? (
         <EmptyState

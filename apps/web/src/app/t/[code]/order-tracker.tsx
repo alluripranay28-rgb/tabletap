@@ -43,10 +43,10 @@ const ITEM_LABEL: Record<string, GuestStringKey> = {
 const ITEM_TONE: Record<string, string> = {
   pending: 'text-ink-500',
   accepted: 'text-ink-600',
-  preparing: 'text-amber-700',
-  ready: 'text-emerald-700',
+  preparing: 'text-warn',
+  ready: 'text-ok',
   served: 'text-ink-400',
-  cancelled: 'text-rose-700',
+  cancelled: 'text-err',
 };
 
 export function OrderTracker({ orders }: { orders: TrackedOrder[] }) {

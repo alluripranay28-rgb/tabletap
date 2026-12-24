@@ -154,7 +154,7 @@ export function SplitPanel({
             </li>
           ))}
         </ul>
-        {error && <p role="alert" className="mt-2 text-xs text-rose-700">{error}</p>}
+        {error && <p role="alert" className="mt-2 text-xs text-err">{error}</p>}
       </div>
     );
   }
@@ -225,7 +225,7 @@ export function SplitPanel({
               />
             </label>
             {!everyLineAssigned && (
-              <span className="text-[11px] text-amber-700">
+              <span className="text-[11px] text-warn">
                 Every dish needs a guest, or nobody is paying for it.
               </span>
             )}
@@ -257,7 +257,7 @@ export function SplitPanel({
           <div className="flex items-center gap-2 pt-1">
             <button type="button" className="text-xs text-ink-600 underline"
               onClick={() => setCustom((c) => [...c, ''])}>Add a guest</button>
-            <span className={`text-xs ${customTotal === totalPaise ? 'text-emerald-700' : 'text-amber-700'}`}>
+            <span className={`text-xs ${customTotal === totalPaise ? 'text-ok' : 'text-warn'}`}>
               {formatPaise(customTotal)} of {formatPaise(totalPaise)}
               {customTotal !== totalPaise && ` · ${formatPaise(Math.abs(totalPaise - customTotal))} ${
                 customTotal > totalPaise ? 'too much' : 'short'}`}
@@ -275,7 +275,7 @@ export function SplitPanel({
         </div>
       )}
 
-      {error && <p role="alert" className="mt-2 text-xs text-rose-700">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-xs text-err">{error}</p>}
     </div>
   );
 }

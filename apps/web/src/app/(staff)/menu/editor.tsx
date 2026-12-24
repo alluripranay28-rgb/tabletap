@@ -90,7 +90,7 @@ export function MenuEditor({
       </header>
 
       {error ? (
-        <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="rounded-md bg-err-tint px-3 py-2 text-sm text-err">
           {error}
         </p>
       ) : null}
@@ -408,7 +408,7 @@ function NewItem({ busy, onAdd }: { busy: boolean; onAdd: (draft: Record<string,
       >
         Add item
       </button>
-      {problem ? <p className="w-full text-xs text-red-600">{problem}</p> : null}
+      {problem ? <p className="w-full text-xs text-err">{problem}</p> : null}
     </form>
   );
 }
@@ -547,7 +547,7 @@ function ItemRow({
             </label>
           </div>
 
-          {problem ? <p className="text-xs text-red-600">{problem}</p> : null}
+          {problem ? <p className="text-xs text-err">{problem}</p> : null}
 
           <div className="flex flex-wrap gap-2">
             {(

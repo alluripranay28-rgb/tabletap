@@ -85,7 +85,7 @@ export default async function OwnerPage() {
             <ul className="divide-y divide-ink-100">
               {staff.map((s) => (
                 <li key={s.full_name} className="flex items-center gap-3 py-2">
-                  <span className={`size-2 rounded-full ${s.is_on_duty ? 'bg-emerald-500' : 'bg-ink-300'}`} aria-hidden />
+                  <span className={`size-2 rounded-full ${s.is_on_duty ? 'bg-ok' : 'bg-ink-300'}`} aria-hidden />
                   <span className="truncate text-sm text-ink-800">{s.full_name}</span>
                   <span className="text-xs capitalize text-ink-500">{s.role}</span>
                   <span className="ml-auto text-xs tabular text-ink-500">

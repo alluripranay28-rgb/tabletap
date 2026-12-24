@@ -41,7 +41,7 @@ export function VerifyForm({
     payment.claimed_utr.trim().toUpperCase() === reference.trim().toUpperCase();
 
   return (
-    <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3">
+    <div className="rounded-xl border border-warn-soft bg-warn-tint/40 p-3">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="font-mono text-xs text-ink-500">{payment.payment_reference}</span>
         <span className="text-sm font-semibold tabular text-ink-900">{formatPaise(payment.amount_paise)}</span>
@@ -75,7 +75,7 @@ export function VerifyForm({
               type="button"
               disabled={busy || reason.trim().length < 3}
               onClick={() => onReject(reason)}
-              className="pressable rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="pressable rounded-lg bg-err px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
               {busy ? 'Rejecting…' : 'Reject payment'}
             </button>
@@ -104,7 +104,7 @@ export function VerifyForm({
             className="mt-1 w-full rounded-lg border border-ink-300 px-3 py-2 font-mono text-sm outline-none focus:border-ink-500"
           />
           {matchesClaim && (
-            <p className="mt-1 text-xs text-emerald-700">Matches what the guest entered.</p>
+            <p className="mt-1 text-xs text-ok">Matches what the guest entered.</p>
           )}
           {reference.trim().length > 0 && !referenceOk && (
             <p className="mt-1 text-xs text-ink-500">At least four characters.</p>
@@ -122,7 +122,7 @@ export function VerifyForm({
               type="button"
               disabled={busy || !referenceOk}
               onClick={() => onApprove(reference, note)}
-              className="pressable rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="pressable rounded-lg bg-ok px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
               {busy ? 'Verifying…' : 'Credit received — settle'}
             </button>
@@ -130,7 +130,7 @@ export function VerifyForm({
               type="button"
               disabled={busy}
               onClick={() => setRejecting(true)}
-              className="rounded-lg px-3 py-2 text-sm font-medium text-rose-700"
+              className="rounded-lg px-3 py-2 text-sm font-medium text-err"
             >
               Not received
             </button>
@@ -139,7 +139,7 @@ export function VerifyForm({
       )}
 
       {error && (
-        <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">
+        <p role="alert" className="mt-2 rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">
           {error}
         </p>
       )}

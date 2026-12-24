@@ -36,7 +36,7 @@ export function NewPasswordForm() {
   if (ready === 'expired') {
     return (
       <div className="mt-6 space-y-3">
-        <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+        <p role="alert" className="rounded-lg bg-warn-tint px-3 py-2 text-sm text-warn ring-1 ring-warn-soft">
           This link has already been used or has expired. Ask for a new one.
         </p>
         <a
@@ -86,7 +86,7 @@ export function NewPasswordForm() {
         />
       </label>
       {problem ? (
-        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{problem}</p>
+        <p role="alert" className="rounded-lg bg-err-tint px-3 py-2 text-sm text-err">{problem}</p>
       ) : null}
       <button
         type="submit"

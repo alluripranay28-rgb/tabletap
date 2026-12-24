@@ -356,7 +356,7 @@ export function Pos({
       {placed && (
         <p
           role="status"
-          className="animate-pop mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+          className="animate-pop mt-4 rounded-xl border border-ok-soft bg-ok-tint px-4 py-3 text-sm text-ok"
         >
           Order #{placed.number} is with the kitchen
           {placed.minutes ? ` · about ${placed.minutes} min` : ''}
@@ -826,7 +826,7 @@ function Pad({
         />
 
         {problem && (
-          <p role="alert" className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">
+          <p role="alert" className="mt-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err">
             {problem}
           </p>
         )}

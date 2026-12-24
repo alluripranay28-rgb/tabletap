@@ -147,7 +147,7 @@ export function Approvals({
                 )}
                 <span
                   className={`ml-auto text-xs tabular ${
-                    r.minutes_left < 60 ? 'font-medium text-rose-700' : 'text-ink-500'
+                    r.minutes_left < 60 ? 'font-medium text-err' : 'text-ink-500'
                   }`}
                 >
                   {r.minutes_left < 60
@@ -163,7 +163,7 @@ export function Approvals({
               </p>
 
               {errors[r.request_id] && (
-                <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                <p role="alert" className="mt-2 rounded-lg bg-err-tint px-3 py-2 text-sm text-err">
                   {errors[r.request_id]}
                 </p>
               )}
@@ -185,7 +185,7 @@ export function Approvals({
                       type="button"
                       disabled={busyId === r.request_id || reason.trim().length < 3}
                       onClick={() => void decide(r, false, reason.trim())}
-                      className="rounded-lg bg-rose-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+                      className="rounded-lg bg-err px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
                     >
                       {busyId === r.request_id ? 'Sending…' : 'Reject it'}
                     </button>
@@ -263,7 +263,7 @@ export function Approvals({
             .map(([id, v]) => (
               <li
                 key={id}
-                className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200"
+                className="rounded-lg bg-ok-tint px-3 py-2 text-sm text-ok ring-1 ring-ok-soft"
               >
                 {v}
               </li>
@@ -282,8 +282,8 @@ export function Approvals({
                 <span
                   className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
                     r.status === 'approved'
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-rose-100 text-rose-800'
+                      ? 'bg-ok-soft text-ok'
+                      : 'bg-err-soft text-err'
                   }`}
                 >
                   {r.status}

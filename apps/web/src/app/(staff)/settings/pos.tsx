@@ -96,8 +96,8 @@ export function Pos({
 
   return (
     <Card title="Billing software (POS)">
-      {error && <p role="alert" className="mb-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-      {note && <p role="status" className="mb-3 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{note}</p>}
+      {error && <p role="alert" className="mb-3 rounded-md bg-err-tint px-3 py-2 text-sm text-err">{error}</p>}
+      {note && <p role="status" className="mb-3 rounded-md bg-ok-tint px-3 py-2 text-sm text-ok">{note}</p>}
 
       <div className="rounded-lg border border-ink-200 p-3">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-500">
@@ -195,7 +195,7 @@ export function Pos({
                 {p.last_sync_at && ` · last ${new Date(p.last_sync_at).toLocaleString('en-IN')}`}
               </p>
               {p.last_error_code && (
-                <p className="mt-0.5 text-xs text-red-700">
+                <p className="mt-0.5 text-xs text-err">
                   {p.last_error_code}
                   {p.last_error_detail ? ` — ${p.last_error_detail}` : ''}
                 </p>

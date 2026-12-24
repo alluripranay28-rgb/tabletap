@@ -67,7 +67,7 @@ export function Diary({ initialRows, tables, branchId }: Props) {
         <p
           role="alert"
           className={`rounded-md px-3 py-2 text-sm ${
-            message.tone === 'ok' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'
+            message.tone === 'ok' ? 'bg-ok-tint text-ok' : 'bg-err-tint text-err'
           }`}
         >
           {message.text}
@@ -158,7 +158,7 @@ function BookingRow({
           <span className="ml-2 text-sm text-ink-500">
             {row.guest_count} {row.guest_count === 1 ? 'guest' : 'guests'}
           </span>
-          {row.occasion ? <span className="ml-2 text-xs text-amber-700">{row.occasion}</span> : null}
+          {row.occasion ? <span className="ml-2 text-xs text-warn">{row.occasion}</span> : null}
         </span>
 
         {row.table_label ? (
@@ -367,7 +367,7 @@ function NewBooking({
           />
         </label>
 
-        {problem ? <p className="text-xs text-red-600">{problem}</p> : null}
+        {problem ? <p className="text-xs text-err">{problem}</p> : null}
 
         <div className="flex gap-2">
           <button

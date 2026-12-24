@@ -1,5 +1,19 @@
 @import "tailwindcss";
 
+@layer base {
+  /* The reference's type scale: h1 22, h2 18, h3 15, body 16 with a 1.45
+     line. Ours had drifted to 20 / 16 / 14 through Tailwind's own scale,
+     which is a smaller voice on every screen at once.
+
+     These are base rules, so a deliberate text-* utility on a heading still
+     wins — this sets what a heading is when nobody said otherwise, which is
+     exactly what the reference's own h1,h2,h3 rule does. */
+  h1 { font-size: 22px; }
+  h2 { font-size: 18px; }
+  h3 { font-size: 15px; }
+  body { line-height: 1.45; }
+}
+
 /* The app's only grey, and its default. A theme overrides these by
    redeclaring --color-ink-* on `.themed` itself — see below for why it has
    to be done there and not here.
@@ -39,6 +53,33 @@
   --radius-lg: 0.5rem;
   --radius-xl: 0.75rem;
   --radius-2xl: 1rem;
+
+  /* The reference's five status colours, value for value.
+
+     Ours were Tailwind literals scattered across the app — rose-50 in one
+     panel, red-50 in the next, amber-900 for a warning here and amber-700
+     there. Three families saying the same three things, none of them the
+     reference's values, drifting from the reference and from each other.
+
+     `tint` is the reference's own idiom for a status background:
+     color-mix(in srgb, var(--ok) 10%, var(--card)). `soft` is the heavier
+     mix it uses for a rule or a ring. Both are declared again inside
+     .themed, against that theme's own surface — the substitution trap the
+     note above this block describes, which is why a tint declared only
+     here would stay white-based on a dark theme. */
+  --color-ok:   #166534;
+  --color-warn: #B45309;
+  --color-err:  #B91C1C;
+  --color-chef: #78350F;
+  --color-soft: #FEF3C7;
+
+  --color-ok-tint:   color-mix(in srgb, #166534 10%, #ffffff);
+  --color-warn-tint: color-mix(in srgb, #B45309 10%, #ffffff);
+  --color-err-tint:  color-mix(in srgb, #B91C1C 10%, #ffffff);
+
+  --color-ok-soft:   color-mix(in srgb, #166534 22%, #ffffff);
+  --color-warn-soft: color-mix(in srgb, #B45309 22%, #ffffff);
+  --color-err-soft:  color-mix(in srgb, #B91C1C 22%, #ffffff);
 }
 
 :root {
@@ -120,6 +161,16 @@
   --radius-lg:  calc(var(--radius, 12px) * 0.7);
   --radius-xl:  var(--radius, 12px);
   --radius-2xl: calc(var(--radius, 12px) * 1.35);
+
+  /* Declared again here, not inherited: see the note in @theme. A status
+     tint has to mix against the surface it is drawn on, and on a dark
+     theme a white-based mix is a bright patch in a dark panel. */
+  --color-ok-tint:   color-mix(in srgb, var(--color-ok) 10%, var(--surface));
+  --color-warn-tint: color-mix(in srgb, var(--color-warn) 10%, var(--surface));
+  --color-err-tint:  color-mix(in srgb, var(--color-err) 10%, var(--surface));
+  --color-ok-soft:   color-mix(in srgb, var(--color-ok) 22%, var(--surface));
+  --color-warn-soft: color-mix(in srgb, var(--color-warn) 22%, var(--surface));
+  --color-err-soft:  color-mix(in srgb, var(--color-err) 22%, var(--surface));
 }
 
 .themed h1, .themed h2, .themed h3 {

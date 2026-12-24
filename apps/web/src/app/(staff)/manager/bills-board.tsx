@@ -158,7 +158,7 @@ export function BillsBoard({
       <h2 className="text-sm font-semibold text-ink-900">Today&rsquo;s bills</h2>
 
       {note && (
-        <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200">
+        <p className="rounded-lg bg-ok-tint px-3 py-2 text-sm text-ok ring-1 ring-ok-soft">
           {note}
         </p>
       )}
@@ -184,12 +184,12 @@ export function BillsBoard({
                   </span>
                 )}
                 {b.refunds_pending > 0 && (
-                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-900">
+                  <span className="rounded bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn">
                     refund waiting
                   </span>
                 )}
                 {b.disputes_open > 0 && (
-                  <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[11px] text-rose-900">
+                  <span className="rounded bg-err-soft px-1.5 py-0.5 text-[11px] text-err">
                     disputed
                   </span>
                 )}
@@ -206,18 +206,18 @@ export function BillsBoard({
       )}
 
       {pending.length > 0 && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-          <h3 className="text-sm font-semibold text-amber-900">Refunds not yet handed over</h3>
+        <div className="rounded-xl border border-warn-soft bg-warn-tint p-4">
+          <h3 className="text-sm font-semibold text-warn">Refunds not yet handed over</h3>
           <ul className="mt-2 space-y-2">
             {pending.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-2">
-                <span className="text-sm text-amber-950">{r.refund_reference}</span>
-                <span className="text-xs text-amber-800">{r.invoice_number}</span>
-                <span className="text-sm tabular font-medium text-amber-950">
+                <span className="text-sm text-warn">{r.refund_reference}</span>
+                <span className="text-xs text-warn">{r.invoice_number}</span>
+                <span className="text-sm tabular font-medium text-warn">
                   {formatPaise(r.amount_paise)}
                 </span>
                 {r.approval_request_id && r.status === 'pending' ? (
-                  <span className="rounded surface/70 px-1.5 py-0.5 text-[11px] text-amber-900">
+                  <span className="rounded surface/70 px-1.5 py-0.5 text-[11px] text-warn">
                     waiting on the owner
                   </span>
                 ) : (
@@ -230,7 +230,7 @@ export function BillsBoard({
                           note: `${formatPaise(r.amount_paise)} marked as handed back.`,
                         })
                       }
-                      className="ml-auto rounded-md bg-amber-800 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50"
+                      className="ml-auto rounded-md bg-warn px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50"
                     >
                       Handed over
                     </button>

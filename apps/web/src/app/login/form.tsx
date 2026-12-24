@@ -53,7 +53,7 @@ export function LoginForm({ next }: { next: string }) {
         />
       </label>
 
-      {error && <p className="text-sm text-rose-700">{error}</p>}
+      {error && <p className="text-sm text-err">{error}</p>}
 
       <button
         type="submit"

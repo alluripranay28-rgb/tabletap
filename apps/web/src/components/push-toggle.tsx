@@ -122,14 +122,14 @@ export function PushToggle() {
         disabled={state === 'working'}
         onClick={state === 'on' ? turnOff : turnOn}
         className={`rounded-lg border px-2 py-1 text-[11px] disabled:opacity-50 ${
-          state === 'on' ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-ink-300 text-ink-600'}`}
+          state === 'on' ? 'border-ok-soft bg-ok-tint text-ok' : 'border-ink-300 text-ink-600'}`}
         title={state === 'on'
           ? 'This device will buzz for your alerts. Tap to stop.'
           : 'Get alerts on this device even when the screen is off.'}
       >
         {state === 'working' ? '…' : state === 'on' ? 'Alerts on' : 'Alerts off'}
       </button>
-      {error && <span className="text-[11px] text-rose-700">{error}</span>}
+      {error && <span className="text-[11px] text-err">{error}</span>}
     </span>
   );
 }

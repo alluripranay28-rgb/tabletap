@@ -75,15 +75,15 @@ export function Printers({
 
   return (
     <Card title="Printers">
-      {error && <p role="alert" className="mb-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-      {note && <p role="status" className="mb-3 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{note}</p>}
+      {error && <p role="alert" className="mb-3 rounded-md bg-err-tint px-3 py-2 text-sm text-err">{error}</p>}
+      {note && <p role="status" className="mb-3 rounded-md bg-ok-tint px-3 py-2 text-sm text-ok">{note}</p>}
 
       {freshKey && (
-        <div className="animate-rise mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3">
-          <p className="text-sm font-semibold text-amber-900">
+        <div className="animate-rise mb-4 rounded-lg border border-warn-soft bg-warn-tint p-3">
+          <p className="text-sm font-semibold text-warn">
             Copy this key now — it is not shown again
           </p>
-          <p className="mt-1 text-xs text-amber-800">
+          <p className="mt-1 text-xs text-warn">
             Paste it into the print agent on <strong>{freshKey.name}</strong>. We keep only a
             one-way hash of it, so it cannot be looked up later; if it is lost, make a new agent.
           </p>
@@ -92,7 +92,7 @@ export function Printers({
           </code>
           <button
             type="button" onClick={() => setFreshKey(null)}
-            className="pressable mt-2 rounded-lg border border-amber-400 px-3 py-1.5 text-xs font-medium text-amber-900"
+            className="pressable mt-2 rounded-lg border border-warn-soft px-3 py-1.5 text-xs font-medium text-warn"
           >
             I have copied it
           </button>
@@ -117,10 +117,10 @@ export function Printers({
               <Pill tone={a.is_live ? 'success' : 'warn'}>{a.is_live ? 'live' : 'not responding'}</Pill>
               {a.waiting > 0 && <span className="text-xs tabular text-ink-600">{a.waiting} waiting</span>}
               {a.failed_today > 0 && (
-                <span className="text-xs tabular text-red-700">{a.failed_today} failed today</span>
+                <span className="text-xs tabular text-err">{a.failed_today} failed today</span>
               )}
               <code className="ml-auto font-mono text-xs text-ink-400">{a.api_key_prefix}…</code>
-              {a.last_error && <p className="w-full text-xs text-red-700">{a.last_error}</p>}
+              {a.last_error && <p className="w-full text-xs text-err">{a.last_error}</p>}
             </li>
           ))}
         </ul>

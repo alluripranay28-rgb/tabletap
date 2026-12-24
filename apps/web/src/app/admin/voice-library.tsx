@@ -183,7 +183,7 @@ export function VoiceLibrary({ clips, adminId }: { clips: ClipRow[]; adminId: st
       </p>
 
       {!adminId && (
-        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+        <p className="mt-3 rounded-lg bg-warn-tint px-3 py-2 text-sm text-warn ring-1 ring-warn-soft">
           Only a platform administrator can add clips.
         </p>
       )}
@@ -212,7 +212,7 @@ export function VoiceLibrary({ clips, adminId }: { clips: ClipRow[]; adminId: st
             {staged.map((item, index) => (
               <li
                 key={`${item.file.name}-${index}`}
-                className={item.parsed.ok ? 'text-ink-700' : 'text-rose-700'}
+                className={item.parsed.ok ? 'text-ink-700' : 'text-err'}
               >
                 <span className="font-mono">{item.file.name}</span>
                 {' — '}
@@ -237,12 +237,12 @@ export function VoiceLibrary({ clips, adminId }: { clips: ClipRow[]; adminId: st
 
       {progress && <p className="mt-2 text-xs text-ink-500">{progress}</p>}
       {problem && (
-        <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">
+        <p className="mt-2 rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">
           {problem}
         </p>
       )}
       {done && (
-        <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200">
+        <p className="mt-2 rounded-lg bg-ok-tint px-3 py-2 text-sm text-ok ring-1 ring-ok-soft">
           {done}
         </p>
       )}
@@ -287,7 +287,7 @@ export function VoiceLibrary({ clips, adminId }: { clips: ClipRow[]; adminId: st
                   disabled={busy}
                   className={`shrink-0 rounded-md px-2 py-1 text-xs ${
                     clip.is_active
-                      ? 'bg-emerald-100 text-emerald-800'
+                      ? 'bg-ok-soft text-ok'
                       : 'bg-ink-100 text-ink-600'
                   }`}
                 >

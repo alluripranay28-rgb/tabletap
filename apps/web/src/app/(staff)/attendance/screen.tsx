@@ -73,7 +73,7 @@ export function AttendanceScreen({
         </div>
       </div>
 
-      {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
+      {error && <p role="alert" className="rounded-lg bg-err-tint px-3 py-2 text-sm text-err">{error}</p>}
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Hours on the floor" value={hours(total)} />
@@ -117,7 +117,7 @@ export function AttendanceScreen({
                       {hours(Number(r.minutes_worked))}
                       {Number(r.minutes_auto_capped) > 0 && (
                         <span
-                          className="ml-1 text-xs text-amber-700"
+                          className="ml-1 text-xs text-warn"
                           title={`${hours(Number(r.minutes_auto_capped))} of this was capped automatically — a clock-out was missed`}
                         >·capped</span>
                       )}
@@ -197,7 +197,7 @@ function DayList({
 
   return (
     <Card title={`${name} — day by day`}>
-      {error && <p role="alert" className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
+      {error && <p role="alert" className="mb-2 rounded-lg bg-err-tint px-3 py-2 text-sm text-err">{error}</p>}
       {days === null ? (
         <p className="text-sm text-ink-500">Reading…</p>
       ) : days.length === 0 ? (

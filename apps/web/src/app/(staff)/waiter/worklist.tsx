@@ -256,7 +256,7 @@ export function Worklist({
                 // animate-rise so a task that arrives mid-service is seen
                 // to arrive, rather than appearing to have been there all
                 // along. It is 220ms and it is not repeated on re-render.
-                <li key={key} className={`animate-rise py-3 ${waited >= 10 ? 'bg-rose-50/40' : ''}`}>
+                <li key={key} className={`animate-rise py-3 ${waited >= 10 ? 'bg-err-tint/40' : ''}`}>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <Pill tone={kind.tone}>{kind.label}</Pill>
                     <span className="text-sm font-semibold text-ink-900">Table {task.table_label}</span>
@@ -267,7 +267,7 @@ export function Worklist({
                       )}
                     </span>
                     {task.waiter_id === null && <Pill tone="neutral">unassigned</Pill>}
-                    <span className={`text-xs tabular ${waited >= 10 ? 'font-semibold text-rose-700' : 'text-ink-500'}`}>
+                    <span className={`text-xs tabular ${waited >= 10 ? 'font-semibold text-err' : 'text-ink-500'}`}>
                       {waited}m
                     </span>
 
@@ -279,7 +279,7 @@ export function Worklist({
                           type="button"
                           disabled={busyId !== null}
                           onClick={() => void run(key, () => markItemServed(supabase, task.task_id))}
-                          className="pressable rounded-lg bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+                          className="pressable rounded-lg bg-ok px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
                         >
                           {busyId === key ? 'Serving…' : 'Served'}
                         </button>
@@ -337,7 +337,7 @@ export function Worklist({
                                 setReceived((r) => ({ ...r, [task.task_id]: '' }));
                               })
                             }
-                            className="pressable rounded-lg bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+                            className="pressable rounded-lg bg-ok px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
                           >
                             {busyId === key ? 'Recording…' : 'Collected'}
                           </button>
@@ -349,7 +349,7 @@ export function Worklist({
                   </div>
 
                   {task.task_kind === 'cash_collection' && short && (
-                    <p className="mt-1 text-xs text-rose-700">
+                    <p className="mt-1 text-xs text-err">
                       Less than the {formatPaise(task.amount_paise ?? 0)} due. Take the rest, or ask a manager to
                       discount the bill.
                     </p>
@@ -363,7 +363,7 @@ export function Worklist({
                       </p>
                     )}
                   {errors[key] && (
-                    <p role="alert" className="mt-2 text-sm text-rose-700">
+                    <p role="alert" className="mt-2 text-sm text-err">
                       {errors[key]}
                     </p>
                   )}

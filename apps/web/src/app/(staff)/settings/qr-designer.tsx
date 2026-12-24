@@ -207,8 +207,8 @@ export function QrDesigner({
         </label>
       )}
 
-      {error && <p className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
-      {note && <p className="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{note}</p>}
+      {error && <p className="mb-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err">{error}</p>}
+      {note && <p className="mb-3 rounded-lg bg-ok-tint px-3 py-2 text-sm text-ok">{note}</p>}
 
       {visible.length === 0 ? (
         <div>
@@ -356,8 +356,8 @@ export function QrDesigner({
                         : ' · not printed yet'}
                     </p>
                     {rotating === current.id ? (
-                      <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3">
-                        <p className="text-xs text-rose-800">
+                      <div className="mt-3 rounded-lg border border-err-soft bg-err-tint p-3">
+                        <p className="text-xs text-err">
                           The sticker on table {current.table_label} stops working the
                           moment you do this. Anyone who scans it gets an error
                           until you print and stick the new one.
@@ -373,7 +373,7 @@ export function QrDesigner({
                           <button
                             type="button"
                             disabled={busy || !rotateReason.trim()}
-                            className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs text-white disabled:opacity-50"
+                            className="rounded-lg bg-err px-3 py-1.5 text-xs text-white disabled:opacity-50"
                             onClick={async () => {
                               const reason = rotateReason;
                               setRotating(null);
@@ -414,7 +414,7 @@ export function QrDesigner({
                       <button
                         type="button"
                         disabled={busy}
-                        className="mt-3 rounded-lg border border-rose-300 px-3 py-1.5 text-xs text-rose-700 disabled:opacity-50"
+                        className="mt-3 rounded-lg border border-err-soft px-3 py-1.5 text-xs text-err disabled:opacity-50"
                         onClick={() => setRotating(current.id)}
                       >
                         Replace this code

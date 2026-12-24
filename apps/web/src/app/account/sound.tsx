@@ -74,7 +74,7 @@ export function SoundSettings({
           disabled={busy}
           onClick={() => save({ sound_enabled: !enabled })}
           className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200
-                      disabled:opacity-50 ${enabled ? 'bg-emerald-600' : 'bg-ink-300'}`}
+                      disabled:opacity-50 ${enabled ? 'bg-ok' : 'bg-ink-300'}`}
         >
           <span
             className={`absolute top-0.5 size-5 rounded-full bg-white transition-transform duration-200
@@ -110,11 +110,11 @@ export function SoundSettings({
       </div>
 
       {problem && (
-        <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">
+        <p className="mt-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">
           {problem}
         </p>
       )}
-      {saved && !problem && <p className="mt-3 text-sm text-emerald-700">Saved.</p>}
+      {saved && !problem && <p className="mt-3 text-sm text-ok">Saved.</p>}
     </section>
   );
 }

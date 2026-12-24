@@ -35,7 +35,7 @@ export function UpiQr({ url, size = 180 }: { url: string; size?: number }) {
 
   if (failed) {
     return (
-      <p className="text-xs text-rose-700">
+      <p className="text-xs text-err">
         The QR could not be drawn. Read the UPI ID out instead — the payment itself is unaffected.
       </p>
     );

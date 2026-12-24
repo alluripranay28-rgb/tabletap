@@ -72,12 +72,12 @@ export function SettingsScreen({ allowed, restaurant, branches, upi, whatsapp, r
       <h1 className="text-xl font-semibold">Settings</h1>
 
       {saved ? (
-        <p role="status" className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">
+        <p role="status" className="rounded-md bg-ok-tint px-3 py-2 text-sm text-ok">
           {saved}
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="rounded-md bg-err-tint px-3 py-2 text-sm text-err">
           {error}
         </p>
       ) : null}
@@ -281,7 +281,7 @@ function PaymentBranch({
           </button>
         </div>
       ) : (
-        <p className="mb-2 text-sm text-amber-700">
+        <p className="mb-2 text-sm text-warn">
           No UPI account set — guests at this branch can only pay cash.
         </p>
       )}
@@ -359,7 +359,7 @@ function WhatsAppSection({
   return (
     <Card title="WhatsApp">
       {s?.paused_by_admin ? (
-        <p className="mb-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p className="mb-2 rounded-md bg-err-tint px-3 py-2 text-sm text-err">
           Paused by the platform{s.paused_reason ? `: ${s.paused_reason}` : ''}. Nothing will be
           sent until that is lifted, whatever is switched on below.
         </p>
@@ -600,7 +600,7 @@ function GeofenceSection({
             </div>
 
             {branch.latitude === null || branch.longitude === null ? (
-              <p className="text-sm text-amber-700">
+              <p className="text-sm text-warn">
                 No coordinates set, so the check cannot run whatever the switch says.
               </p>
             ) : (

@@ -90,7 +90,7 @@ export function BillPanel({
         </dl>
 
         {error && (
-          <p role="alert" className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">
+          <p role="alert" className="mt-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">
             {error}
           </p>
         )}
@@ -100,7 +100,7 @@ export function BillPanel({
             <p className="mt-3 rounded-lg bg-ink-100 px-3 py-2 text-sm text-ink-700">{t('billReady')}</p>
           )
         ) : requested ? (
-          <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200">{t('billRequested')}</p>
+          <p className="mt-3 rounded-lg bg-ok-tint px-3 py-2 text-sm text-ok ring-1 ring-ok-soft">{t('billRequested')}</p>
         ) : (
           <>
             <button

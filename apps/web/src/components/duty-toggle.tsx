@@ -89,7 +89,7 @@ export function DutyToggle({
         onClick={() => toggle()}
         className={`no-select inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium transition
           ${onDuty
-            ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+            ? 'bg-ok text-white hover:bg-ok'
             : 'bg-ink-200 text-ink-700 hover:bg-ink-300'}
           disabled:opacity-60`}
       >
@@ -97,7 +97,7 @@ export function DutyToggle({
         {onDuty ? 'On duty' : 'Off duty'}
       </button>
 
-      {error && <p className="max-w-xs text-right text-xs text-rose-700">{error}</p>}
+      {error && <p className="max-w-xs text-right text-xs text-err">{error}</p>}
 
       {handoverPrompt && (
         <div className="fixed inset-0 z-40 flex items-center justify-center p-4" role="dialog" aria-modal="true">
@@ -117,7 +117,7 @@ export function DutyToggle({
             {candidates === null ? (
               <p className="mt-4 text-sm text-ink-500">Finding waiters on duty…</p>
             ) : candidates.length === 0 ? (
-              <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+              <p className="mt-4 rounded-lg bg-warn-tint px-3 py-2 text-sm text-warn ring-1 ring-warn-soft">
                 No other waiter is on duty in this branch. Ask someone to clock in, or ask a manager to reassign your
                 tables, before you go off duty.
               </p>

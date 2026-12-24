@@ -226,7 +226,7 @@ export function ExpenseForm({
           ) : null}
         </div>
 
-        {problem ? <p className="text-xs text-red-600">{problem}</p> : null}
+        {problem ? <p className="text-xs text-err">{problem}</p> : null}
 
         <div className="flex gap-2">
           <button

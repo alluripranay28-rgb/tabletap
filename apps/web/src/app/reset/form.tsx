@@ -34,7 +34,7 @@ export function ResetRequestForm() {
       {state === 'sent' ? (
         <p
           role="status"
-          className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-900 ring-1 ring-green-200
+          className="rounded-lg bg-ok-tint px-3 py-2 text-sm text-ok ring-1 ring-ok-soft
                      motion-safe:animate-[fadeIn_200ms_ease-out]"
         >
           If that address has an account, the link is on its way. Check spam too.
@@ -54,7 +54,7 @@ export function ResetRequestForm() {
             />
           </label>
           {problem ? (
-            <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+            <p role="alert" className="rounded-lg bg-err-tint px-3 py-2 text-sm text-err">
               {problem}
             </p>
           ) : null}

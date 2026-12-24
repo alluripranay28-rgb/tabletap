@@ -250,7 +250,7 @@ export function ReportsScreen({
             </label>
           )}
         </div>
-        {error && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
+        {error && <p className="mt-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err">{error}</p>}
       </Card>
 
       {busyLoading ? (
@@ -284,7 +284,7 @@ export function ReportsScreen({
               </div>
             )}
             {orderedNotBilled > 0 && (
-              <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <p className="mt-3 rounded-lg bg-warn-tint px-3 py-2 text-sm text-warn">
                 <Money paise={orderedNotBilled} /> has been ordered in this period but
                 no bill has been issued yet — tables still eating are not counted
                 in the figures above.

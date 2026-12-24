@@ -111,8 +111,8 @@ export function Waitlist({
         <p
           className={`mb-3 rounded-lg px-3 py-2 text-sm ${
             message.tone === 'ok'
-              ? 'bg-emerald-50 text-emerald-900 ring-1 ring-emerald-200'
-              : 'bg-rose-50 text-rose-900 ring-1 ring-rose-200'
+              ? 'bg-ok-tint text-ok ring-1 ring-ok-soft'
+              : 'bg-err-tint text-err ring-1 ring-err-soft'
           }`}
         >
           {message.text}
@@ -209,7 +209,7 @@ export function Waitlist({
                     {row.guest_count} {row.guest_count === 1 ? 'person' : 'people'}
                   </span>
                   {row.status === 'notified' && <Pill tone="info">called</Pill>}
-                  <span className={`text-sm tabular ${overdue ? 'font-semibold text-rose-700' : 'text-ink-500'}`}>
+                  <span className={`text-sm tabular ${overdue ? 'font-semibold text-err' : 'text-ink-500'}`}>
                     waiting {waited}m
                     {row.quoted_wait_minutes !== null && ` of ${row.quoted_wait_minutes}m`}
                   </span>

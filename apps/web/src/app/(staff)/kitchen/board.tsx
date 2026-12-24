@@ -60,7 +60,7 @@ const LANES = [
     title: 'To accept',
     blurb: 'Nobody has looked at these yet',
     statuses: ['pending'],
-    tone: 'border-amber-300',
+    tone: 'border-warn-soft',
   },
   {
     key: 'preparing',
@@ -74,7 +74,7 @@ const LANES = [
     title: 'Ready',
     blurb: 'Waiting to be carried out',
     statuses: ['ready'],
-    tone: 'border-emerald-300',
+    tone: 'border-ok-soft',
   },
 ] as const;
 
@@ -198,7 +198,7 @@ export function KitchenBoard({
       </div>
 
       {error && (
-        <p className="mb-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">{error}</p>
+        <p className="mb-4 rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">{error}</p>
       )}
 
       {total === 0 ? (
@@ -233,7 +233,7 @@ export function KitchenBoard({
                       <li key={key}>
                         <article
                           className={`animate-rise liftable rounded-xl border surface shadow-sm ${
-                            overdue > 0 ? 'border-rose-300 ring-1 ring-rose-200' : 'border-ink-200'
+                            overdue > 0 ? 'border-err-soft ring-1 ring-err-soft' : 'border-ink-200'
                           }`}
                         >
                           <header className="flex flex-wrap items-center gap-2 border-b border-ink-100 px-4 py-2.5">
@@ -265,7 +265,7 @@ export function KitchenBoard({
                                     <p className="text-xs text-ink-500">not started</p>
                                   )}
                                   {row.cooking_instructions && (
-                                    <p className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-900 ring-1 ring-amber-200">
+                                    <p className="mt-1 rounded bg-warn-tint px-2 py-1 text-xs text-warn ring-1 ring-warn-soft">
                                       {row.cooking_instructions}
                                     </p>
                                   )}
@@ -284,7 +284,7 @@ export function KitchenBoard({
                                     {ACTION_LABEL[row.status]}
                                   </button>
                                 ) : (
-                                  <span className="shrink-0 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                                  <span className="shrink-0 rounded-lg bg-ok-tint px-3 py-1.5 text-xs font-semibold text-ok ring-1 ring-ok-soft">
                                     Ready
                                   </span>
                                 )}

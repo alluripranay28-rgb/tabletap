@@ -24,11 +24,11 @@ const SPACE = 1000;
 const SNAP = 10;
 
 const STATE_TONE: Record<string, string> = {
-  available: 'bg-emerald-100 border-emerald-400',
+  available: 'bg-ok-soft border-ok-soft',
   occupied: 'bg-sky-100 border-sky-400',
-  reserved: 'bg-amber-100 border-amber-400',
+  reserved: 'bg-warn-soft border-warn-soft',
   billing_pending: 'bg-violet-100 border-violet-400',
-  cleaning_required: 'bg-rose-100 border-rose-400',
+  cleaning_required: 'bg-err-soft border-err-soft',
   unavailable: 'bg-ink-100 border-ink-300',
 };
 
@@ -226,8 +226,8 @@ export function LayoutEditor({
         )}
       </div>
 
-      {error && <p className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
-      {note && <p className="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{note}</p>}
+      {error && <p className="mb-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err">{error}</p>}
+      {note && <p className="mb-3 rounded-lg bg-ok-tint px-3 py-2 text-sm text-ok">{note}</p>}
 
       <div className="grid gap-4 lg:grid-cols-[1fr_240px]">
         <div

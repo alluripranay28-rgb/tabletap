@@ -86,7 +86,7 @@ export function UpsellStrip({
                   <span
                     aria-label={s.diet === 'non_veg' ? t('nonVegetarian') : t('vegetarian')}
                     className={`inline-block size-2.5 shrink-0 rounded-full ring-1 ${
-                      s.diet === 'non_veg' ? 'bg-rose-500 ring-rose-600' : 'bg-emerald-500 ring-emerald-600'
+                      s.diet === 'non_veg' ? 'bg-err ring-err' : 'bg-ok ring-ok'
                     }`}
                   />
                   <span className="text-sm font-medium leading-snug text-ink-900">

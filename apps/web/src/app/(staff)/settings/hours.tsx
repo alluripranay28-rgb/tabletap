@@ -110,7 +110,7 @@ export function HoursSection({
       </p>
 
       {error && (
-        <p role="alert" className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
+        <p role="alert" className="mb-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err">
           {error}
         </p>
       )}
@@ -124,7 +124,7 @@ export function HoursSection({
                 <span className="font-medium text-ink-900">{branch.name}</span>
                 <span className="text-xs text-ink-500">{branch.timezone}</span>
                 {saved === branch.id && (
-                  <span className="ml-auto text-xs text-emerald-700">saved</span>
+                  <span className="ml-auto text-xs text-ok">saved</span>
                 )}
               </div>
 

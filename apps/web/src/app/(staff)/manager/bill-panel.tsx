@@ -9,8 +9,8 @@ type Mode = 'menu' | 'reopen' | 'void' | 'correct' | 'refund' | 'discount' | 'co
 const STATUS_TONE: Record<string, string> = {
   draft: 'bg-ink-100 text-ink-700',
   issued: 'bg-sky-100 text-sky-800',
-  partially_paid: 'bg-amber-100 text-amber-800',
-  paid: 'bg-emerald-100 text-emerald-800',
+  partially_paid: 'bg-warn-soft text-warn',
+  paid: 'bg-ok-soft text-ok',
   reopened: 'bg-violet-100 text-violet-800',
   void: 'bg-ink-200 text-ink-600',
 };
@@ -169,13 +169,13 @@ export function BillPanel({
           </p>
         )}
         {bill.disputes_open > 0 && (
-          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+          <p className="mt-3 rounded-lg bg-warn-tint px-3 py-2 text-sm text-warn ring-1 ring-warn-soft">
             {bill.disputes_open} open payment {bill.disputes_open === 1 ? 'dispute' : 'disputes'} on this bill.
           </p>
         )}
 
         {error && (
-          <p role="alert" className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">
+          <p role="alert" className="mt-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">
             {error}
           </p>
         )}
@@ -291,7 +291,7 @@ export function BillPanel({
                     </span>
                   )}
                 </div>
-                {percentProblem && <p className="mt-1 text-xs text-rose-700">{percentProblem}</p>}
+                {percentProblem && <p className="mt-1 text-xs text-err">{percentProblem}</p>}
               </div>
             ) : (
               <div className="mt-3">
@@ -307,7 +307,7 @@ export function BillPanel({
                   className="mt-1 w-full rounded-lg border border-ink-300 px-3 py-2 text-sm tabular outline-none focus:border-ink-500"
                 />
                 {amount.trim() && discountProblem && (
-                  <p className="mt-1 text-xs text-rose-700">{discountProblem}</p>
+                  <p className="mt-1 text-xs text-err">{discountProblem}</p>
                 )}
               </div>
             )}
@@ -412,7 +412,7 @@ export function BillPanel({
                   </span>
                   <span className="text-xs tabular text-ink-600">{formatPaise(l.gross_paise)}</span>
                   {l.is_complimentary ? (
-                    <span className="shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] text-emerald-800">
+                    <span className="shrink-0 rounded bg-ok-soft px-1.5 py-0.5 text-[11px] text-ok">
                       given
                     </span>
                   ) : (
@@ -460,7 +460,7 @@ export function BillPanel({
                       type="button"
                       disabled={busy || !l.order_item_id || !reason.trim()}
                       onClick={() => l.order_item_id && onCancelLine(l.order_item_id, reason.trim())}
-                      className="shrink-0 rounded-md border border-rose-300 px-2 py-1 text-xs font-medium text-rose-800 disabled:opacity-40"
+                      className="shrink-0 rounded-md border border-err-soft px-2 py-1 text-xs font-medium text-err disabled:opacity-40"
                     >
                       Remove
                     </button>
@@ -531,7 +531,7 @@ export function BillPanel({
                 All of it
               </button>
             </div>
-            {amountProblem && <p className="mt-1 text-xs text-rose-700">{amountProblem}</p>}
+            {amountProblem && <p className="mt-1 text-xs text-err">{amountProblem}</p>}
 
             <label htmlFor="refund-method" className="mt-3 block text-xs font-medium text-ink-700">
               How is it going back?

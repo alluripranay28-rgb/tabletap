@@ -219,7 +219,7 @@ export function CashierBoard({
                             setOverrideReason('');
                             setOverrideFor(row.session_id);
                           }}
-                          className="rounded-lg px-3 py-1.5 text-sm font-medium text-amber-800"
+                          className="rounded-lg px-3 py-1.5 text-sm font-medium text-warn"
                         >
                           Bill anyway
                         </button>
@@ -243,8 +243,8 @@ export function CashierBoard({
                   )}
 
                   {overrideFor === row.session_id && (
-                    <div className="mt-2 rounded-lg bg-amber-50 p-3 ring-1 ring-amber-200">
-                      <label htmlFor={`ovr-${row.session_id}`} className="text-xs font-medium text-amber-900">
+                    <div className="mt-2 rounded-lg bg-warn-tint p-3 ring-1 ring-warn-soft">
+                      <label htmlFor={`ovr-${row.session_id}`} className="text-xs font-medium text-warn">
                         Reason for billing before everything is served (recorded against your name)
                       </label>
                       <input
@@ -252,7 +252,7 @@ export function CashierBoard({
                         value={overrideReason}
                         onChange={(e) => setOverrideReason(e.target.value)}
                         placeholder="Guest leaving for a train; remaining items cancelled"
-                        className="mt-1 w-full rounded-lg border border-amber-300 px-3 py-2 text-sm outline-none focus:border-amber-500"
+                        className="mt-1 w-full rounded-lg border border-warn-soft px-3 py-2 text-sm outline-none focus:border-warn"
                       />
                       <div className="mt-2 flex gap-2">
                         <button
@@ -264,7 +264,7 @@ export function CashierBoard({
                               setOverrideFor(null);
                             })
                           }
-                          className="rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                          className="rounded-lg bg-warn px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                         >
                           Issue with override
                         </button>
@@ -280,7 +280,7 @@ export function CashierBoard({
                   )}
 
                   {errors[key] && (
-                    <p role="alert" className="mt-2 text-sm text-rose-700">
+                    <p role="alert" className="mt-2 text-sm text-err">
                       {errors[key]}
                     </p>
                   )}
@@ -389,7 +389,7 @@ export function CashierBoard({
                     />
                   )}
                   {(errors[upiKey] || errors[cashKey]) && (
-                    <p role="alert" className="mt-2 text-sm text-rose-700">
+                    <p role="alert" className="mt-2 text-sm text-err">
                       {errors[upiKey] ?? errors[cashKey]}
                     </p>
                   )}
@@ -445,7 +445,7 @@ export function CashierBoard({
                             setReceived((r) => ({ ...r, [row.id]: '' }));
                           })
                         }
-                        className="pressable rounded-lg bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+                        className="pressable rounded-lg bg-ok px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
                       >
                         {busyId === key ? 'Recording…' : 'Collected'}
                       </button>
@@ -453,7 +453,7 @@ export function CashierBoard({
                   </div>
 
                   {short && (
-                    <p className="mt-1 text-xs text-rose-700">
+                    <p className="mt-1 text-xs text-err">
                       Less than the amount due. Take the rest, or have a manager discount the bill.
                     </p>
                   )}
@@ -461,7 +461,7 @@ export function CashierBoard({
                     <p className="mt-1 text-xs text-ink-600">Change to give: {formatPaise(change)}</p>
                   )}
                   {errors[key] && (
-                    <p role="alert" className="mt-2 text-sm text-rose-700">
+                    <p role="alert" className="mt-2 text-sm text-err">
                       {errors[key]}
                     </p>
                   )}
@@ -488,7 +488,7 @@ export function CashierBoard({
 
             <p className="mt-3 font-mono text-xs text-ink-500">{qr.payment_reference}</p>
             {qr.superseded && (
-              <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <p className="mt-2 rounded-lg bg-warn-tint px-3 py-2 text-xs text-warn">
                 The previous QR for this bill no longer works. Only this one does.
               </p>
             )}

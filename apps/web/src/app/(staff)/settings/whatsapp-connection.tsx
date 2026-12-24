@@ -25,11 +25,11 @@ type Props = {
 };
 
 const STATUS_TONE: Record<string, string> = {
-  connected: 'bg-green-50 text-green-900 ring-green-200',
-  error: 'bg-red-50 text-red-900 ring-red-200',
-  token_expired: 'bg-amber-50 text-amber-900 ring-amber-200',
-  revoked: 'bg-red-50 text-red-900 ring-red-200',
-  pending: 'bg-amber-50 text-amber-900 ring-amber-200',
+  connected: 'bg-ok-tint text-ok ring-ok-soft',
+  error: 'bg-err-tint text-err ring-err-soft',
+  token_expired: 'bg-warn-tint text-warn ring-warn-soft',
+  revoked: 'bg-err-tint text-err ring-err-soft',
+  pending: 'bg-warn-tint text-warn ring-warn-soft',
   disconnected: 'bg-ink-50 text-ink-600 ring-ink-200',
 };
 
@@ -146,7 +146,7 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
             {live.failed_last_24h > 0 ? ` · ${live.failed_last_24h} failed in the last 24 hours` : ''}
           </p>
           {live.last_error_code ? (
-            <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">
+            <p className="mt-2 rounded-lg bg-err-tint px-3 py-2 text-xs text-err">
               Meta reported error {live.last_error_code}. Reconnect with a fresh token.
             </p>
           ) : null}
@@ -165,8 +165,8 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
                 type="button"
                 disabled={busy}
                 onClick={disconnect}
-                className="rounded-lg border border-red-200 surface px-3 py-1.5 text-sm text-red-700
-                           transition-colors hover:bg-red-50 disabled:opacity-50"
+                className="rounded-lg border border-err-soft surface px-3 py-1.5 text-sm text-err
+                           transition-colors hover:bg-err-tint disabled:opacity-50"
               >
                 Disconnect
               </button>
@@ -187,13 +187,13 @@ export function WhatsAppConnection({ branches, connections, canEdit }: Props) {
       )}
 
       {done ? (
-        <p role="status" className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-900
+        <p role="status" className="mt-3 rounded-lg bg-ok-tint px-3 py-2 text-sm text-ok
                                      motion-safe:animate-[fadeIn_200ms_ease-out]">
           {done}
         </p>
       ) : null}
       {problem ? (
-        <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+        <p role="alert" className="mt-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err">
           {problem}
         </p>
       ) : null}

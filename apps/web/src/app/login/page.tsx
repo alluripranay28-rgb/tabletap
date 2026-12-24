@@ -16,7 +16,7 @@ export default async function LoginPage({
       </p>
 
       {reason === 'no_staff_record' && (
-        <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+        <p className="mt-4 rounded-lg bg-warn-tint px-3 py-2 text-sm text-warn ring-1 ring-warn-soft">
           This account is not linked to any restaurant yet. Ask your owner or manager to finish setting it up.
         </p>
       )}

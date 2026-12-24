@@ -52,7 +52,7 @@ export function ReviewsSection({
       </p>
 
       {error && (
-        <p role="alert" className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
+        <p role="alert" className="mb-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err">
           {error}{hint && !hint.includes('_') ? ` ${hint}` : ''}
         </p>
       )}
@@ -63,9 +63,9 @@ export function ReviewsSection({
             <div className="mb-2 flex items-center gap-2">
               <span className="font-medium text-ink-900">{b.name}</span>
               {b.google_review_enabled && (
-                <span className="text-xs text-emerald-700">showing on receipts</span>
+                <span className="text-xs text-ok">showing on receipts</span>
               )}
-              {saved === b.id && <span className="ml-auto text-xs text-emerald-700">saved</span>}
+              {saved === b.id && <span className="ml-auto text-xs text-ok">saved</span>}
             </div>
             <input
               type="url"

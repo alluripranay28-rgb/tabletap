@@ -143,13 +143,13 @@ export function Inventory({
       <h1 className="text-xl font-semibold">Stock and spending</h1>
 
       {error ? (
-        <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="rounded-md bg-err-tint px-3 py-2 text-sm text-err">
           {error}
         </p>
       ) : null}
 
       {note ? (
-        <p role="status" className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+        <p role="status" className="rounded-md bg-ok-tint px-3 py-2 text-sm text-ok">
           {note}
         </p>
       ) : null}
@@ -248,7 +248,7 @@ export function Inventory({
                       <span className="text-xs text-ink-400">{when(m.occurred_at)}</span>
                       <span className="flex-1">{ingredient?.name ?? 'Removed ingredient'}</span>
                       <span className="text-ink-500">{MOVEMENT_LABELS[m.kind]}</span>
-                      <span className={Number(m.quantity_delta) < 0 ? 'text-red-600' : 'text-green-700'}>
+                      <span className={Number(m.quantity_delta) < 0 ? 'text-err' : 'text-ok'}>
                         {Number(m.quantity_delta) > 0 ? '+' : ''}
                         {trim(m.quantity_delta)}
                       </span>
@@ -376,7 +376,7 @@ function StockLine({
             placeholder="Why — spoiled, spilled, recount"
             className="w-full rounded-md border border-ink-300 px-2 py-1.5 text-sm"
           />
-          {problem ? <p className="text-xs text-red-600">{problem}</p> : null}
+          {problem ? <p className="text-xs text-err">{problem}</p> : null}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"

@@ -157,7 +157,7 @@ export function AdminConsole({
         <p
           role="alert"
           className={`rounded-md px-3 py-2 text-sm ${
-            message.tone === 'ok' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'
+            message.tone === 'ok' ? 'bg-ok-tint text-ok' : 'bg-err-tint text-err'
           }`}
         >
           {message.text}
@@ -241,12 +241,12 @@ export function AdminConsole({
       {(show === 'all' || show === 'health') && (
       <Card title="Scheduled work">
         {failedJobs.length > 0 ? (
-          <p className="mb-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p className="mb-2 rounded-md bg-err-tint px-3 py-2 text-sm text-err">
             {failedJobs.length} failed run{failedJobs.length === 1 ? '' : 's'} in the last 50.
           </p>
         ) : null}
         {lastRunByJob.size === 0 ? (
-          <p className="text-sm text-amber-700">
+          <p className="text-sm text-warn">
             No job has ever run. Is the worker started? Nothing in modules 15, 33, 50, 58 or 59
             happens without it.
           </p>

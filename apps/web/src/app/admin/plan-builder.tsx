@@ -102,7 +102,7 @@ export function PlanBuilder({
             {editing === plan.code ? (
               <div className="mt-2 space-y-3 rounded-md bg-ink-50 p-3">
                 {plan.subscriptions > 0 ? (
-                  <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <p className="rounded-md bg-warn-tint px-3 py-2 text-xs text-warn">
                     {plan.subscriptions} restaurant{plan.subscriptions === 1 ? ' is' : 's are'} on
                     this plan. You can rename it, change what it says, and <strong>raise</strong> a
                     limit. Changing a price or lowering a limit is refused — make a new plan and
@@ -279,7 +279,7 @@ function PlanForm({
         <Field label="Order shown" value={sortOrder} onChange={setSortOrder} />
       </div>
 
-      {problem ? <p className="text-xs text-red-600">{problem}</p> : null}
+      {problem ? <p className="text-xs text-err">{problem}</p> : null}
 
       <button
         type="submit"

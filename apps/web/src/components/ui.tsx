@@ -8,13 +8,13 @@ export function Money({ paise, className = '' }: { paise: number | null | undefi
 const TONES = {
   neutral: 'bg-ink-100 text-ink-700 ring-ink-200',
   info: 'bg-sky-50 text-sky-800 ring-sky-200',
-  warn: 'bg-amber-50 text-amber-900 ring-amber-200',
+  warn: 'bg-warn-tint text-warn ring-warn-soft',
   /* Bestseller, chef's pick — a merchandising badge, in the restaurant's
      own badge colour. Distinct from `warn`, which means something is wrong
      and is read that way on the staff screens. */
   badge: 'bg-[var(--accent)] text-[var(--on-accent)] ring-transparent',
-  danger: 'bg-rose-50 text-rose-800 ring-rose-200',
-  success: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
+  danger: 'bg-err-tint text-err ring-err-soft',
+  success: 'bg-ok-tint text-ok ring-ok-soft',
 } as const;
 
 export function Pill({

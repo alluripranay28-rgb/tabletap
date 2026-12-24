@@ -23,11 +23,11 @@ type TableStyle = { ring: string; bg: string; label: string };
 const UNKNOWN_STATE: TableStyle = { ring: 'ring-ink-300', bg: 'bg-ink-100', label: 'Closed' };
 
 const STATE_STYLE: Record<string, TableStyle> = {
-  available:         { ring: 'ring-emerald-300', bg: 'bg-emerald-50',  label: 'Free' },
+  available:         { ring: 'ring-ok-soft', bg: 'bg-ok-tint',  label: 'Free' },
   occupied:          { ring: 'ring-sky-300',     bg: 'bg-sky-50',      label: 'Seated' },
-  reserved:          { ring: 'ring-amber-300',   bg: 'bg-amber-50',    label: 'Held' },
+  reserved:          { ring: 'ring-warn-soft',   bg: 'bg-warn-tint',    label: 'Held' },
   billing_pending:   { ring: 'ring-violet-300',  bg: 'bg-violet-50',   label: 'Billing' },
-  cleaning_required: { ring: 'ring-rose-300',    bg: 'bg-rose-50',     label: 'Clean' },
+  cleaning_required: { ring: 'ring-err-soft',    bg: 'bg-err-tint',     label: 'Clean' },
   unavailable:       { ring: 'ring-ink-300',     bg: 'bg-ink-100',     label: 'Closed' },
 };
 
@@ -240,7 +240,7 @@ export function FloorBoard({
               after the plan was drawn, has no position — it would be
               invisible here, so it is named rather than lost. */}
           {tables.some((t) => t.pos_x === null || t.pos_y === null) && (
-            <p className="absolute bottom-2 left-2 right-2 rounded bg-amber-50/90 px-2 py-1 text-[11px] text-amber-900">
+            <p className="absolute bottom-2 left-2 right-2 rounded bg-warn-tint/90 px-2 py-1 text-[11px] text-warn">
               {tables.filter((t) => t.pos_x === null || t.pos_y === null).map((t) => t.label).join(', ')}
               {' '}not on the plan yet — place them in the editor.
             </p>
@@ -284,7 +284,7 @@ export function FloorBoard({
                         </p>
                       </>
                     ) : t.reserved_for_name ? (
-                      <p className="mt-1 truncate text-[11px] text-amber-800">{t.reserved_for_name}</p>
+                      <p className="mt-1 truncate text-[11px] text-warn">{t.reserved_for_name}</p>
                     ) : (
                       <p className="mt-1 text-[11px] text-ink-500">{t.seats} seats</p>
                     )}
@@ -303,7 +303,7 @@ export function FloorBoard({
                           <span className="rounded surface/70 px-1 text-violet-800">bill asked</span>
                         )}
                         {t.ordering_disabled && (
-                          <span className="rounded surface/70 px-1 text-rose-800">no orders</span>
+                          <span className="rounded surface/70 px-1 text-err">no orders</span>
                         )}
                       </p>
                     )}
@@ -394,7 +394,7 @@ function Tile({
       <p className="text-xs text-ink-500">{label}</p>
       <p
         className={`mt-0.5 text-lg font-semibold tabular ${
-          tone === 'danger' ? 'text-rose-700' : 'text-ink-900'
+          tone === 'danger' ? 'text-err' : 'text-ink-900'
         }`}
       >
         {value}

@@ -181,9 +181,9 @@ function DietMark({ nonVeg, label, className = '' }: { nonVeg: boolean; label?: 
   return (
     <span
       aria-label={label}
-      className={`size-3 shrink-0 rounded-sm ring-1 ${nonVeg ? 'ring-rose-600' : 'ring-emerald-600'} ${className}`}
+      className={`size-3 shrink-0 rounded-sm ring-1 ${nonVeg ? 'ring-err' : 'ring-ok'} ${className}`}
     >
-      <span className={`block size-full scale-50 rounded-full ${nonVeg ? 'bg-rose-600' : 'bg-emerald-600'}`} />
+      <span className={`block size-full scale-50 rounded-full ${nonVeg ? 'bg-err' : 'bg-ok'}`} />
     </span>
   );
 }
@@ -963,7 +963,7 @@ function GuestAppBody({
       </header>
 
       {branch.customer_announcement && (
-        <p className="mx-5 mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+        <p className="mx-5 mt-4 rounded-lg bg-warn-tint px-3 py-2 text-sm text-warn ring-1 ring-warn-soft">
           {branch.customer_announcement}
         </p>
       )}
@@ -977,20 +977,20 @@ function GuestAppBody({
       )}
 
       {sessionError && (
-        <p className="mx-5 mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">
+        <p className="mx-5 mt-4 rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">
           {sessionError}
         </p>
       )}
 
       {/* Only the failure cases say anything about location (module 4). */}
       {geo.status === 'denied' && (
-        <div className="mx-5 mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+        <div className="mx-5 mt-4 rounded-lg bg-warn-tint px-3 py-2 text-sm text-warn ring-1 ring-warn-soft">
           <p className="font-medium">{t('locationNeeded')}</p>
           <p className="mt-1">{t('locationDeniedBody')}</p>
         </div>
       )}
       {geo.status === 'outside' && (
-        <p className="mx-5 mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">
+        <p className="mx-5 mt-4 rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">
           {f('outsideByDistance', {
             distance: geo.metres >= 1000 ? `${(geo.metres / 1000).toFixed(1)} km` : `${geo.metres} m`,
           })}
@@ -1000,7 +1000,7 @@ function GuestAppBody({
       {confirmation && (
         <div
           role="status"
-          className="mx-5 mt-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200"
+          className="mx-5 mt-4 rounded-lg bg-ok-tint px-3 py-2 text-sm text-ok ring-1 ring-ok-soft"
         >
           <div className="flex items-start justify-between gap-3">
             <p className="font-medium">
@@ -1013,13 +1013,13 @@ function GuestAppBody({
               type="button"
               aria-label="Dismiss"
               onClick={() => setConfirmation(null)}
-              className="-mr-1 shrink-0 px-1 text-emerald-700"
+              className="-mr-1 shrink-0 px-1 text-ok"
             >
               ×
             </button>
           </div>
           {!confirmation.duplicate && confirmation.promised_minutes != null && (
-            <p className="mt-0.5 text-emerald-800">
+            <p className="mt-0.5 text-ok">
               About {confirmation.promised_minutes} minutes. You can keep adding to your table.
             </p>
           )}
@@ -1063,7 +1063,7 @@ function GuestAppBody({
             onClick={() => setVegOnly((v) => !v)}
             aria-pressed={vegOnly}
             className={`pressable flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold uppercase tracking-wide ring-1 transition ${
-              vegOnly ? 'bg-emerald-600 text-white ring-emerald-600' : 'surface text-ink-700 ring-ink-300'
+              vegOnly ? 'bg-ok text-white ring-ok' : 'surface text-ink-700 ring-ink-300'
             }`}
           >
             {/* The mark stays green on the green pressed state too: it is a
@@ -1126,7 +1126,7 @@ function GuestAppBody({
               {heading && (
                 <>
                   <div className="flex items-baseline gap-2">
-                    <h2 className="text-base font-semibold text-ink-900">{own(category.name, category.name_translations)}</h2>
+                    <h2 className="text-[17px] font-semibold text-ink-900">{own(category.name, category.name_translations)}</h2>
                     {category.is_paused && <Pill tone="neutral">{t('unavailable')}</Pill>}
                   </div>
                   {category.description && <p className="text-xs text-ink-500">{category.description}</p>}
@@ -1146,14 +1146,19 @@ function GuestAppBody({
                   return (
                     <li
                       key={item.id}
-                      className={`flex gap-3 rounded-xl border surface p-3 ${
+                      // .dish in the reference: 14px between photo and
+                      // words, a 16px corner and a soft shadow. Ours had
+                      // 12, 12 and none — small differences that read, on a
+                      // list of a dozen dishes, as a tighter and flatter
+                      // card than the one the owner approved.
+                      className={`flex gap-[14px] rounded-2xl border surface p-3 shadow-[0_2px_10px_#29252410] ${
                         available ? 'border-ink-200' : 'border-ink-200 opacity-60'
                       }`}
                     >
                       <ItemPhoto item={item} />
 
                       <div className="min-w-0 flex-1">
-                        {/* wrap, not truncate: the photo takes 64px of a
+                        {/* wrap, not truncate: the photo takes 100px of a
                             375px phone, and "Paneer Tikka" next to a
                             Bestseller pill does not fit on one line. A dish
                             a guest cannot read the name of is worse than a
@@ -1163,16 +1168,21 @@ function GuestAppBody({
                             nonVeg={item.diet === 'non_veg'}
                             label={item.diet === 'non_veg' ? t('nonVegetarian') : t('vegetarian')}
                           />
-                          <h3 className="text-sm font-medium leading-snug text-ink-900">{own(item.name, item.name_translations)}</h3>
+                          <h3 className="text-[16px]/[1.3] font-semibold text-ink-900">{own(item.name, item.name_translations)}</h3>
                           {item.is_bestseller && <Pill tone="badge">{t('bestseller')}</Pill>}
                         </div>
                         {item.short_description && (
                           <p className="mt-0.5 line-clamp-2 text-xs text-ink-500">{own(item.short_description, item.description_translations)}</p>
                         )}
-                        <p className="mt-1.5 text-sm font-semibold tabular text-ink-900">
+                        {/* .price in the reference: 18px at 600, with the
+                            struck-through original beside it at 12px/400.
+                            Ours was 14px, which left the one number a guest
+                            is actually deciding on smaller than the dish's
+                            own description. */}
+                        <p className="mt-1.5 text-[18px] font-semibold tabular whitespace-nowrap text-ink-900">
                           {formatPaise(priceOf(item))}
                           {item.compare_at_paise && (
-                            <span className="ml-2 text-xs font-normal text-ink-400 line-through">
+                            <span className="ml-1 text-xs font-normal text-ink-400 line-through">
                               {formatPaise(item.compare_at_paise)}
                             </span>
                           )}
@@ -1357,12 +1367,16 @@ function ItemPhoto({ item }: { item: Item }) {
     <img
       src={src}
       alt=""
-      width={64}
-      height={64}
+      width={100}
+      height={100}
       loading="lazy"
       decoding="async"
       onError={() => setBroken(true)}
-      className="size-16 shrink-0 rounded-lg object-cover ring-1 ring-ink-200
+      // 100x100 at a 14px corner, as the reference draws it. At 64 the
+      // photograph was a thumbnail beside the text; at 100 it is what a
+      // guest looks at first, which is the whole reason the dish images
+      // are in the database.
+      className="size-[100px] shrink-0 rounded-[14px] object-cover ring-1 ring-ink-200
                  transition-opacity duration-300"
     />
   );

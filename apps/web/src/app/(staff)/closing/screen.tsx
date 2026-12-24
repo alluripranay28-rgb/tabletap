@@ -87,8 +87,8 @@ export function ClosingScreen({
     <main className="space-y-4">
       <h1 className="text-xl font-semibold text-ink-900">Closing — {branchName}</h1>
 
-      {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
-      {note && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{note}</p>}
+      {error && <p role="alert" className="rounded-lg bg-err-tint px-3 py-2 text-sm text-err">{error}</p>}
+      {note && <p className="rounded-lg bg-ok-tint px-3 py-2 text-sm text-ok">{note}</p>}
 
       <Card title="The drawer">
         {shift === undefined ? (
@@ -184,8 +184,8 @@ export function ClosingScreen({
                   </label>
                   {variance !== null && (
                     <span className={`text-sm font-medium ${
-                      variance === 0 ? 'text-emerald-700'
-                        : Math.abs(variance) >= 5000 ? 'text-rose-700' : 'text-amber-700'}`}>
+                      variance === 0 ? 'text-ok'
+                        : Math.abs(variance) >= 5000 ? 'text-err' : 'text-warn'}`}>
                       {variance === 0 ? 'Balances exactly'
                         : `${formatPaise(Math.abs(variance))} ${variance > 0 ? 'over' : 'short'}`}
                       {Math.abs(variance) >= 5000 && ' · the owner will be asked about this'}
@@ -221,7 +221,7 @@ export function ClosingScreen({
       {canCloseDay && day && (
         <Card title={`The day — ${day.business_date}`}>
           {day.already_closed ? (
-            <p className="text-sm text-emerald-700">This day is closed. Its figures are frozen.</p>
+            <p className="text-sm text-ok">This day is closed. Its figures are frozen.</p>
           ) : (
             <div className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-4">
@@ -237,7 +237,7 @@ export function ClosingScreen({
                   Before you close
                 </p>
                 {!blocked ? (
-                  <p className="text-sm text-emerald-700">Nothing is outstanding.</p>
+                  <p className="text-sm text-ok">Nothing is outstanding.</p>
                 ) : (
                   <ul className="space-y-1 text-sm">
                     {blockers!.open_sessions > 0 && (

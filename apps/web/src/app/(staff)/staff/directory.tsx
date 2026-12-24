@@ -111,7 +111,7 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
         <p
           role="alert"
           className={`rounded-md px-3 py-2 text-sm ${
-            message.tone === 'ok' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'
+            message.tone === 'ok' ? 'bg-ok-tint text-ok' : 'bg-err-tint text-err'
           }`}
         >
           {message.text}
@@ -119,7 +119,7 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
       ) : null}
 
       {!isOwner ? (
-        <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <p className="rounded-md bg-warn-tint px-3 py-2 text-sm text-warn">
           Spending limits are set by an owner. You can change roles, contact details and
           permissions you hold yourself.
         </p>
@@ -128,22 +128,22 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
       {handover ? (
         <div
           role="status"
-          className="mb-3 rounded-lg border border-green-200 bg-green-50 p-3
+          className="mb-3 rounded-lg border border-ok-soft bg-ok-tint p-3
                      motion-safe:animate-[fadeIn_200ms_ease-out]"
         >
-          <p className="text-sm text-green-900">
+          <p className="text-sm text-ok">
             {handover.hired ? 'First password for ' : 'New password for '}
             <span className="font-medium">{handover.name}</span>:
           </p>
-          <p className="mt-1 font-mono text-lg tracking-tight text-green-950">{handover.password}</p>
-          <p className="mt-1 text-xs text-green-800">
+          <p className="mt-1 font-mono text-lg tracking-tight text-ok">{handover.password}</p>
+          <p className="mt-1 text-xs text-ok">
             Read it to them now — it is not shown again. Ask them to change it once they are in.
           </p>
           <button
             type="button"
             onClick={() => setHandover(null)}
-            className="mt-2 rounded-md border border-green-300 surface px-3 py-1 text-xs
-                       transition-colors hover:bg-green-100"
+            className="mt-2 rounded-md border border-ok-soft surface px-3 py-1 text-xs
+                       transition-colors hover:bg-ok-soft"
           >
             Done
           </button>
@@ -343,7 +343,7 @@ function Ceilings({
             Leave a box empty to give no authority at all — that action will raise an approval
             every time instead.
           </p>
-          {problem ? <p className="text-xs text-red-600">{problem}</p> : null}
+          {problem ? <p className="text-xs text-err">{problem}</p> : null}
           <button
             type="submit"
             disabled={busy}
@@ -483,7 +483,7 @@ function PermissionGrid({
                       </button>
                       <span className={`min-w-0 flex-1 truncate ${on ? '' : 'text-ink-400'}`}>
                         {p.label}
-                        {p.is_sensitive ? <span className="ml-1 text-amber-600">•</span> : null}
+                        {p.is_sensitive ? <span className="ml-1 text-warn">•</span> : null}
                       </span>
                       {override !== undefined ? (
                         <button
@@ -509,7 +509,7 @@ function PermissionGrid({
         ))}
       </div>
       <p className="mt-3 text-xs text-ink-500">
-        <span className="text-amber-600">•</span> moves money or erases evidence. Anything marked
+        <span className="text-warn">•</span> moves money or erases evidence. Anything marked
         “added” or “removed” differs from the {row.role} default — tap it to put it back.
       </p>
     </Card>

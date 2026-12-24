@@ -69,7 +69,7 @@ export function ServiceSheet({
             {open.map((request) => (
               <li key={request.id} className="flex items-baseline justify-between gap-3 py-1 text-sm">
                 <span className="min-w-0 flex-1 truncate text-ink-800">{request.type_label}</span>
-                <span className="shrink-0 text-xs font-medium text-emerald-700">
+                <span className="shrink-0 text-xs font-medium text-ok">
                   {statusLabel(request.status, t)}
                 </span>
               </li>
@@ -90,7 +90,7 @@ export function ServiceSheet({
         </div>
 
         {error && (
-          <p role="alert" className="mx-5 mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">
+          <p role="alert" className="mx-5 mt-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">
             {error}
           </p>
         )}

@@ -152,7 +152,7 @@ export function Complaints({
                   {KIND_LABEL[r.kind] ?? r.kind.replace(/_/g, ' ')}
                 </span>
                 {r.severity === 1 && (
-                  <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[11px] font-medium text-rose-800">
+                  <span className="rounded bg-err-soft px-1.5 py-0.5 text-[11px] font-medium text-err">
                     serious
                   </span>
                 )}
@@ -164,7 +164,7 @@ export function Complaints({
               <p className="mt-1 text-sm text-ink-700">{r.description}</p>
 
               {errors[r.id] && (
-                <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                <p role="alert" className="mt-2 rounded-lg bg-err-tint px-3 py-2 text-sm text-err">
                   {errors[r.id]}
                 </p>
               )}
@@ -221,7 +221,7 @@ export function Complaints({
                     bill itself — a discount has a limit of its own.
                   </p>
                   {amountsBad && (
-                    <p className="text-xs text-rose-700">Enter amounts like 150 or 150.50.</p>
+                    <p className="text-xs text-err">Enter amounts like 150 or 150.50.</p>
                   )}
 
                   <label className="flex items-center gap-2 text-sm text-ink-700">

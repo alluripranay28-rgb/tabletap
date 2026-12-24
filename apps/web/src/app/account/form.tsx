@@ -77,7 +77,7 @@ export function ChangePasswordForm({ email }: { email: string }) {
   if (done) {
     return (
       <section className="mt-10 border-t border-ink-200 pt-6 motion-safe:animate-[fadeIn_200ms_ease-out]">
-        <p role="status" className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-900 ring-1 ring-green-200">
+        <p role="status" className="rounded-lg bg-ok-tint px-3 py-2 text-sm text-ok ring-1 ring-ok-soft">
           Password changed. Use the new one next time you sign in.
         </p>
         <button
@@ -118,7 +118,7 @@ export function ChangePasswordForm({ email }: { email: string }) {
       <Field label="New password again" value={again} onChange={setAgain} autoComplete="new-password" />
 
       {problem ? (
-        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800
+        <p role="alert" className="rounded-lg bg-err-tint px-3 py-2 text-sm text-err
                                     motion-safe:animate-[fadeIn_200ms_ease-out]">
           {problem}
         </p>

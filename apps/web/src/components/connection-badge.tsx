@@ -9,10 +9,10 @@ import type { ConnectionState } from '@/lib/realtime';
  */
 export function ConnectionBadge({ state }: { state: ConnectionState }) {
   const map = {
-    live: ['bg-emerald-500', 'Live'],
-    connecting: ['bg-amber-400 animate-pulse', 'Connecting'],
-    reconnecting: ['bg-amber-500 animate-pulse', 'Reconnecting'],
-    offline: ['bg-rose-500', 'Offline'],
+    live: ['bg-ok', 'Live'],
+    connecting: ['bg-warn animate-pulse', 'Connecting'],
+    reconnecting: ['bg-warn animate-pulse', 'Reconnecting'],
+    offline: ['bg-err', 'Offline'],
   } as const;
   const [dot, label] = map[state];
 

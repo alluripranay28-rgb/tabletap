@@ -110,7 +110,7 @@ export function FeatureOverrides({
       {note ? (
         <p
           className={`rounded px-2 py-1 text-xs ${
-            note.tone === 'ok' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'
+            note.tone === 'ok' ? 'bg-ok-tint text-ok' : 'bg-err-tint text-err'
           }`}
         >
           {note.text}
@@ -263,14 +263,14 @@ function OverrideForm({
           className="rounded-md border border-ink-300 px-2 py-1 text-sm"
         />
         {!until ? (
-          <span className="mt-0.5 block text-xs text-amber-700">
+          <span className="mt-0.5 block text-xs text-warn">
             An override nobody revisits is how a plan stops meaning anything. Give it an end date
             unless this is permanent.
           </span>
         ) : null}
       </label>
 
-      {problem ? <p className="text-xs text-red-600">{problem}</p> : null}
+      {problem ? <p className="text-xs text-err">{problem}</p> : null}
 
       <div className="flex gap-2">
         <button

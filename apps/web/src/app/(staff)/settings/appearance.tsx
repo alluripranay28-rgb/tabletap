@@ -217,7 +217,7 @@ export function AppearanceSection({ restaurant, onPatch }: Props) {
 
             {/* The guard that matters more than the hue. */}
             {label.ratio < 4.5 ? (
-              <p className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-900
+              <p className="mt-3 flex items-start gap-2 rounded-lg bg-warn-tint p-3 text-xs text-warn
                             motion-safe:animate-[fadeIn_200ms_ease-out]">
                 <span aria-hidden>⚠</span>
                 <span>
@@ -255,7 +255,7 @@ export function AppearanceSection({ restaurant, onPatch }: Props) {
               />
             </div>
             {problem ? (
-              <p className="mt-3 rounded-lg bg-red-50 p-3 text-xs text-red-800">{problem}</p>
+              <p className="mt-3 rounded-lg bg-err-tint p-3 text-xs text-err">{problem}</p>
             ) : null}
           </div>
         </div>
@@ -401,7 +401,7 @@ function Upload({
           <button
             type="button"
             onClick={onClear}
-            className="text-[11px] text-ink-400 transition-colors hover:text-red-600"
+            className="text-[11px] text-ink-400 transition-colors hover:text-err"
           >
             Remove
           </button>

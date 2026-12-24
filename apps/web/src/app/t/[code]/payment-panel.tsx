@@ -60,7 +60,7 @@ export function PaymentPanel({
 
   if (settled && verified.length > 0) {
     return (
-      <div className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200">
+      <div className="mt-3 rounded-lg bg-ok-tint px-3 py-2 text-sm text-ok ring-1 ring-ok-soft">
         <p className="font-medium">{t('paidInFull')}</p>
         <p className="mt-0.5">{t('receiptOnItsWay')}</p>
       </div>
@@ -70,7 +70,7 @@ export function PaymentPanel({
   return (
     <div className="mt-3 space-y-3">
       {rejected && (
-        <div className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">
+        <div className="rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">
           <p className="font-medium">{t('paymentNotConfirmed')}</p>
           <p className="mt-0.5">
             {rejected.rejection_reason ?? t('creditNotFound')} Your server is looking into it.
@@ -79,7 +79,7 @@ export function PaymentPanel({
       )}
 
       {claimed ? (
-        <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+        <div className="rounded-lg bg-warn-tint px-3 py-2 text-sm text-warn ring-1 ring-warn-soft">
           <p className="font-medium">{t('checkingPayment')}</p>
           <p className="mt-0.5">
             {formatPaise(claimed.amount_paise)}
@@ -156,7 +156,7 @@ export function PaymentPanel({
       )}
 
       {error && (
-        <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">
+        <p role="alert" className="rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">
           {error}
         </p>
       )}

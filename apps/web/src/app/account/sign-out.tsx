@@ -78,7 +78,7 @@ export function SignOut() {
       </p>
 
       {problem && (
-        <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-900 ring-1 ring-red-200">
+        <p role="alert" className="mt-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">
           {problem}
         </p>
       )}
@@ -101,7 +101,7 @@ export function SignOut() {
               type="button"
               onClick={signOut}
               disabled={going}
-              className="rounded-lg bg-red-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-60"
+              className="rounded-lg bg-err px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-err disabled:opacity-60"
             >
               {going ? 'Signing out…' : 'Yes, sign out'}
             </button>

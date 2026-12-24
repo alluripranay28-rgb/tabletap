@@ -34,12 +34,12 @@ export function EmergencyControls({
   return (
     <div className="space-y-4">
       {branch.ordering_paused ? (
-        <div className="rounded-xl bg-rose-50 p-4 ring-1 ring-rose-200">
-          <p className="text-sm font-semibold text-rose-900">Ordering is paused</p>
+        <div className="rounded-xl bg-err-tint p-4 ring-1 ring-err-soft">
+          <p className="text-sm font-semibold text-err">Ordering is paused</p>
           {branch.ordering_paused_reason && (
-            <p className="mt-0.5 text-sm text-rose-800">{branch.ordering_paused_reason}</p>
+            <p className="mt-0.5 text-sm text-err">{branch.ordering_paused_reason}</p>
           )}
-          <p className="mt-1 text-xs text-rose-700">
+          <p className="mt-1 text-xs text-err">
             Guests can still see the menu and their bill. New orders are refused.
           </p>
           {canPause && (
@@ -47,7 +47,7 @@ export function EmergencyControls({
               type="button"
               disabled={busy}
               onClick={() => onPause(false, '')}
-              className="mt-3 rounded-lg bg-rose-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="mt-3 rounded-lg bg-err px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
               {busy ? 'Resuming…' : 'Resume ordering'}
             </button>
@@ -75,7 +75,7 @@ export function EmergencyControls({
                 type="button"
                 disabled={busy || reason.trim().length < 5}
                 onClick={() => onPause(true, reason.trim())}
-                className="shrink-0 rounded-lg bg-rose-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+                className="shrink-0 rounded-lg bg-err px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
               >
                 {busy ? 'Pausing…' : 'Pause'}
               </button>
@@ -120,7 +120,7 @@ export function EmergencyControls({
       )}
 
       {error && (
-        <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">
+        <p role="alert" className="rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">
           {error}
         </p>
       )}

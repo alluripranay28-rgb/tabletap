@@ -152,7 +152,7 @@ export function AppReleases({ releases, adminId }: { releases: ReleaseRow[]; adm
         </div>
         <span
           className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium ring-1 ${
-            live ? 'bg-green-50 text-green-900 ring-green-200' : 'bg-ink-50 text-ink-500 ring-ink-200'
+            live ? 'bg-ok-tint text-ok ring-ok-soft' : 'bg-ink-50 text-ink-500 ring-ink-200'
           }`}
         >
           {live ? `Live · ${live.version_name}` : 'Nothing published'}
@@ -169,7 +169,7 @@ export function AppReleases({ releases, adminId }: { releases: ReleaseRow[]; adm
       </button>
 
       {problem ? (
-        <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{problem}</p>
+        <p role="alert" className="mt-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err">{problem}</p>
       ) : null}
 
       {open ? (
@@ -260,7 +260,7 @@ export function AppReleases({ releases, adminId }: { releases: ReleaseRow[]; adm
               </div>
 
               {r.is_published ? (
-                <span className="rounded-full bg-green-50 px-2.5 py-1 text-xs font-medium text-green-900 ring-1 ring-green-200">
+                <span className="rounded-full bg-ok-tint px-2.5 py-1 text-xs font-medium text-ok ring-1 ring-ok-soft">
                   Live
                 </span>
               ) : null}
