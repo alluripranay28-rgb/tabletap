@@ -41,6 +41,43 @@ const ACTION_LABEL: Record<string, string> = {
   preparing: 'Mark ready',
 };
 
+/**
+ * The board's three lanes.
+ *
+ * An item has four statuses and the board has three columns, because
+ * `accepted` and `preparing` are not two places an item sits — they are the
+ * same place, with and without a pan on the heat. A cook scanning the board
+ * wants to know what has not been looked at, what is in hand, and what is
+ * waiting to be carried out; splitting the middle into two would put the
+ * same dish in two columns over its life for no decision anyone makes.
+ *
+ * The distinction is not lost: an accepted item still shows "Start cooking"
+ * and is marked as not yet started, inside the card where it matters.
+ */
+const LANES = [
+  {
+    key: 'to_accept',
+    title: 'To accept',
+    blurb: 'Nobody has looked at these yet',
+    statuses: ['pending'],
+    tone: 'border-amber-300',
+  },
+  {
+    key: 'preparing',
+    title: 'Preparing',
+    blurb: 'Taken on, in hand',
+    statuses: ['accepted', 'preparing'],
+    tone: 'border-sky-300',
+  },
+  {
+    key: 'ready',
+    title: 'Ready',
+    blurb: 'Waiting to be carried out',
+    statuses: ['ready'],
+    tone: 'border-emerald-300',
+  },
+] as const;
+
 export function KitchenBoard({
   initialQueue,
   stations,
@@ -98,16 +135,34 @@ export function KitchenBoard({
     [optimistic, station],
   );
 
-  const byTable = useMemo(() => {
-    const groups = new Map<string, QueueRow[]>();
-    for (const row of visible) {
-      const key = `${row.table_label}#${row.order_number}`;
-      const existing = groups.get(key);
-      if (existing) existing.push(row);
-      else groups.set(key, [row]);
-    }
-    return [...groups.entries()];
-  }, [visible]);
+  /**
+   * The three lanes, each still grouped by table and order inside.
+   *
+   * An order's items can sit at different statuses — the naan is ready while
+   * the curry is still on — so one table appears in more than one lane,
+   * carrying only the items that lane is about. That is the point of the
+   * board rather than a flaw in it: the question a cook asks is "what is
+   * waiting on me", not "what did table four order".
+   */
+  const lanes = useMemo(
+    () =>
+      LANES.map((lane) => {
+        const groups = new Map<string, QueueRow[]>();
+        let items = 0;
+        for (const row of visible) {
+          if (!(lane.statuses as readonly string[]).includes(row.status)) continue;
+          items += 1;
+          const key = `${row.table_label}#${row.order_number}`;
+          const existing = groups.get(key);
+          if (existing) existing.push(row);
+          else groups.set(key, [row]);
+        }
+        return { lane, groups: [...groups.entries()], items };
+      }),
+    [visible],
+  );
+
+  const total = lanes.reduce((n, l) => n + l.items, 0);
 
   function advance(row: QueueRow) {
     const next = NEXT_STATUS[row.status];
@@ -146,71 +201,104 @@ export function KitchenBoard({
         <p className="mb-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">{error}</p>
       )}
 
-      {byTable.length === 0 ? (
+      {total === 0 ? (
         <EmptyState title="Nothing to cook" body="New orders appear here the moment they are placed." />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {byTable.map(([key, rows]) => {
-            const first = rows[0]!;
-            const overdue = Math.max(...rows.map((r) => r.minutes_overdue));
-            return (
-              <article
-                key={key}
-                className={`animate-rise rounded-xl border surface shadow-sm transition-shadow hover:shadow-md ${
-                  overdue > 0 ? 'border-rose-300 ring-1 ring-rose-200' : 'border-ink-200'
-                }`}
-              >
-                <header className="flex items-center gap-2 border-b border-ink-100 px-4 py-2.5">
-                  <span className="text-base font-semibold text-ink-900">Table {first.table_label}</span>
-                  <span className="text-xs text-ink-500">#{first.order_number}</span>
-                  {first.is_additional_order && <Pill tone="info">Additional</Pill>}
-                  {first.is_priority && <Pill tone="warn">Priority</Pill>}
-                  <span className="ml-auto text-xs tabular text-ink-500">{first.age_minutes}m</span>
-                  {overdue > 0 && <Pill tone="danger">{overdue}m late</Pill>}
-                </header>
+        /* Three lanes side by side on anything tablet-width and up, which is
+           what a kitchen screen is. Narrower than that they stack, because
+           three columns on a phone gives three unreadable ones. Each lane
+           scrolls on its own so a long Preparing list cannot push Ready off
+           the screen — the one column a waiter glances at from the pass. */
+        <div className="grid gap-4 md:grid-cols-3">
+          {lanes.map(({ lane, groups, items }) => (
+            <section key={lane.key} className="flex min-w-0 flex-col">
+              <header className={`flex items-baseline gap-2 border-t-4 ${lane.tone} surface rounded-t-lg px-3 py-2`}>
+                <h2 className="text-sm font-semibold text-ink-900">{lane.title}</h2>
+                <span className="rounded-full bg-ink-100 px-2 py-0.5 text-xs font-semibold tabular text-ink-700">
+                  {items}
+                </span>
+                <span className="ml-auto truncate text-xs text-ink-500">{lane.blurb}</span>
+              </header>
 
-                <ul className="divide-y divide-ink-100">
-                  {rows.map((row) => (
-                    <li key={row.order_item_id} className="flex items-start gap-3 px-4 py-3">
-                      <span className="mt-0.5 min-w-7 rounded bg-ink-100 px-1.5 py-0.5 text-center text-sm font-semibold tabular text-ink-800">
-                        {row.quantity}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium text-ink-900">
-                          {row.item_name_snapshot}
-                          {row.variant_name_snapshot && (
-                            <span className="font-normal text-ink-500"> · {row.variant_name_snapshot}</span>
-                          )}
-                        </p>
-                        {row.addons && <p className="text-xs text-ink-500">+ {row.addons}</p>}
-                        {row.cooking_instructions && (
-                          <p className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-900 ring-1 ring-amber-200">
-                            {row.cooking_instructions}
-                          </p>
-                        )}
-                        {row.is_complimentary && (
-                          <p className="mt-1 text-xs text-ink-500">Complimentary — still cook and plate as normal</p>
-                        )}
-                      </div>
-                      {NEXT_STATUS[row.status] ? (
-                        <button
-                          type="button"
-                          onClick={() => advance(row)}
-                          className="pressable shrink-0 rounded-lg bg-[var(--action)] px-3 py-1.5 text-xs font-semibold text-[var(--on-action)] transition hover:bg-ink-700 active:scale-95"
+              {groups.length === 0 ? (
+                <p className="rounded-b-lg border border-t-0 border-dashed border-ink-200 px-3 py-6 text-center text-xs text-ink-400">
+                  Nothing here
+                </p>
+              ) : (
+                <ul className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto py-3">
+                  {groups.map(([key, rows]) => {
+                    const first = rows[0]!;
+                    const overdue = Math.max(...rows.map((r) => r.minutes_overdue));
+                    return (
+                      <li key={key}>
+                        <article
+                          className={`animate-rise liftable rounded-xl border surface shadow-sm ${
+                            overdue > 0 ? 'border-rose-300 ring-1 ring-rose-200' : 'border-ink-200'
+                          }`}
                         >
-                          {ACTION_LABEL[row.status]}
-                        </button>
-                      ) : (
-                        <span className="shrink-0 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
-                          Ready
-                        </span>
-                      )}
-                    </li>
-                  ))}
+                          <header className="flex flex-wrap items-center gap-2 border-b border-ink-100 px-4 py-2.5">
+                            <span className="text-base font-semibold text-ink-900">Table {first.table_label}</span>
+                            <span className="text-xs text-ink-500">#{first.order_number}</span>
+                            {first.is_additional_order && <Pill tone="info">Additional</Pill>}
+                            {first.is_priority && <Pill tone="warn">Priority</Pill>}
+                            <span className="ml-auto text-xs tabular text-ink-500">{first.age_minutes}m</span>
+                            {overdue > 0 && <Pill tone="danger">{overdue}m late</Pill>}
+                          </header>
+
+                          <ul className="divide-y divide-ink-100">
+                            {rows.map((row) => (
+                              <li key={row.order_item_id} className="flex items-start gap-3 px-4 py-3">
+                                <span className="mt-0.5 min-w-7 rounded bg-ink-100 px-1.5 py-0.5 text-center text-sm font-semibold tabular text-ink-800">
+                                  {row.quantity}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-sm font-medium text-ink-900">
+                                    {row.item_name_snapshot}
+                                    {row.variant_name_snapshot && (
+                                      <span className="font-normal text-ink-500"> · {row.variant_name_snapshot}</span>
+                                    )}
+                                  </p>
+                                  {row.addons && <p className="text-xs text-ink-500">+ {row.addons}</p>}
+                                  {/* The one thing the lane cannot say: inside
+                                      Preparing, whether a pan is actually on. */}
+                                  {row.status === 'accepted' && (
+                                    <p className="text-xs text-ink-500">not started</p>
+                                  )}
+                                  {row.cooking_instructions && (
+                                    <p className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-900 ring-1 ring-amber-200">
+                                      {row.cooking_instructions}
+                                    </p>
+                                  )}
+                                  {row.is_complimentary && (
+                                    <p className="mt-1 text-xs text-ink-500">
+                                      Complimentary — still cook and plate as normal
+                                    </p>
+                                  )}
+                                </div>
+                                {NEXT_STATUS[row.status] ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => advance(row)}
+                                    className="pressable shrink-0 rounded-lg bg-[var(--action)] px-3 py-1.5 text-xs font-semibold text-[var(--on-action)]"
+                                  >
+                                    {ACTION_LABEL[row.status]}
+                                  </button>
+                                ) : (
+                                  <span className="shrink-0 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                                    Ready
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </article>
+                      </li>
+                    );
+                  })}
                 </ul>
-              </article>
-            );
-          })}
+              )}
+            </section>
+          ))}
         </div>
       )}
     </div>
@@ -231,7 +319,9 @@ function StationTab({
       type="button"
       onClick={onClick}
       className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-        active ? 'bg-ink-900 text-white' : 'surface text-ink-600 ring-1 ring-ink-200 hover:bg-ink-100'
+        active
+          ? 'bg-[var(--action)] text-[var(--on-action)]'
+          : 'surface text-ink-600 ring-1 ring-ink-200 hover:bg-ink-100'
       }`}
     >
       {children}
