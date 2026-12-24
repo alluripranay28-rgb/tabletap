@@ -650,21 +650,41 @@ await test('requesting the bill twice is a no-op, not a second request', async (
   assertEq(r.r.already_requested, true, 'idempotent');
 });
 
-await test('the cashier and the responsible waiter were both told', async () => {
+await test('asking for the bill issues it and calls nobody yet', async () => {
   await actAsService();
+  // 0086: the guest gets the invoice and the two ways to pay on their own
+  // screen, so there is nothing for a cashier to accept until money moves.
   const rows = await q(`select s.role from notifications n join staff s on s.id = n.recipient_staff_id
-                         where n.event_key = 'bill.requested' and n.session_id = $1
-                         order by s.role`, [sessionId]);
-  const roles = rows.map((r) => r.role);
-  assert(roles.includes('cashier'), 'cashier notified');
-  assert(roles.includes('waiter'), 'waiter notified');
+                         where n.event_key = 'bill.requested' and n.session_id = $1`, [sessionId]);
+  assertEq(rows.length, 0, 'no cashier or waiter was called by the request itself');
+
+  const inv = await one(`select status, total_paise from invoices where session_id = $1`, [sessionId]);
+  assertEq(inv.status, 'issued', 'the invoice exists the moment the bill is asked for');
+  assert(Number(inv.total_paise) > 0, 'and it carries the table total');
+
+  // The floor plan is how staff still see a table that asked and has not paid.
+  const t = await one(`select state from restaurant_tables where label = '1'`);
+  assertEq(t.state, 'billing_pending', 'the table reads billing_pending to staff');
+});
+
+await test('a guest may issue their own invoice but never override the gate', async () => {
+  await actAsGuest(sessionId);
+  let refused = false;
+  try {
+    await one(`select issue_invoice($1, $2) as r`, [sessionId, 'two starters never arrived']);
+  } catch {
+    refused = true;
+  }
+  assert(refused, 'the unserved-items override stays staff-only');
 });
 
 await test('the cashier issues an invoice with correct inclusive-GST arithmetic', async () => {
   await actAs(AUTH.cashier);
   const r = await one(`select issue_invoice($1) as r`, [sessionId]);
   invoiceId = r.r.invoice_id;
-  assertEq(r.r.overridden, false, 'no override needed');
+  // Asking for the bill issued it; the cashier opening the same session
+  // finds that invoice rather than minting a second one against the table.
+  assertEq(r.r.already_issued, true, 'the guest had already issued it');
 
   await actAsService();
   const inv = await one(`select * from invoices where id = $1`, [invoiceId]);

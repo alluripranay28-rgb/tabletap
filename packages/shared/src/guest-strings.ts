@@ -417,6 +417,31 @@ const STRINGS = {
     hi: 'लटकते दीपों के नीचे भाप उठते बर्तन का चित्र',
   },
   viewMenu: { en: 'View menu', te: 'మెనూ చూడండి', hi: 'मेन्यू देखें' },
+  popupAccepted: {
+    en: 'The kitchen has your order',
+    te: 'వంటగదికి మీ ఆర్డర్ చేరింది',
+    hi: 'रसोई को आपका ऑर्डर मिल गया',
+  },
+  popupPreparing: {
+    en: 'Your food is on the stove',
+    te: 'మీ వంటకం పొయ్యి మీద ఉంది',
+    hi: 'आपका खाना चूल्हे पर है',
+  },
+  popupDishReady: {
+    en: '{name} is ready!',
+    te: '{name} సిద్ధం!',
+    hi: '{name} तैयार है!',
+  },
+  popupManyReady: {
+    en: '{count} dishes are ready!',
+    te: '{count} వంటకాలు సిద్ధం!',
+    hi: '{count} व्यंजन तैयार हैं!',
+  },
+  popupServed: {
+    en: 'On your table — enjoy',
+    te: 'మీ బల్ల మీద ఉంది — ఆనందించండి',
+    hi: 'आपकी मेज़ पर — कीजिए आनंद',
+  },
   nothingOrderedYet: {
     en: 'Nothing ordered yet. Open the menu and we will bring it over.',
     te: 'ఇంకా ఏమీ ఆర్డర్ చేయలేదు. మెనూ తెరవండి, మేము తెచ్చిపెడతాం.',

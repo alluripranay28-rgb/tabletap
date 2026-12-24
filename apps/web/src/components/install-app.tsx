@@ -103,7 +103,7 @@ export function InstallApp() {
           type="button"
           onClick={() => setShowIosHelp((v) => !v)}
           className="rounded-lg border border-ink-300 px-2 py-1 text-xs text-ink-600"
-        >Install</button>
+        >Download app</button>
         {showIosHelp && (
           <span className="text-xs text-ink-500">
             Share → Add to Home Screen
@@ -121,6 +121,6 @@ export function InstallApp() {
       onClick={() => void install()}
       className="rounded-lg border border-ink-300 px-2 py-1 text-xs text-ink-600 hover:bg-ink-50"
       title="Keep TableTap on this device's home screen"
-    >Install</button>
+    >Download app</button>
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 /**
  * The one overlay this app gets, taken from the reference's .modal/.sheet.
@@ -62,7 +63,21 @@ export function Sheet({
     };
   }, [onClose]);
 
-  return (
+  /* Rendered into <body>, not where it is written.
+   *
+   * `position: fixed` is relative to the viewport only while no ancestor
+   * establishes a containing block — and `transform`, `filter`,
+   * `backdrop-filter` and `contain` all do. The staff header has
+   * backdrop-blur on it, so the account card opened from there laid itself
+   * out inside the header: a strip the height of the header with its scrim
+   * clipped to that box and its body squeezed to nothing. Every sheet
+   * opened from <main> was fine, which is exactly why this kind of bug
+   * waits for the one caller that is not.
+   *
+   * A portal settles it for all of them, and no caller has to know what
+   * its ancestors do with filters.
+   */
+  const sheet = (
     <div
       // .modal — #0009 is black at 60%, which is the reference's, not the
       // 30/40/50% the eight of these had been using. Bottom-aligned until
@@ -104,4 +119,6 @@ export function Sheet({
       </div>
     </div>
   );
+
+  return typeof document === 'undefined' ? sheet : createPortal(sheet, document.body);
 }

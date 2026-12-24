@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { themeFor } from '@tabletap/shared';
 import { StaffNav } from '@/components/staff-nav';
 import { InstallApp } from '@/components/install-app';
+import { AccountCard } from '@/components/account-card';
 import { PushToggle } from '@/components/push-toggle';
 import { redirect } from 'next/navigation';
 import { ROLE_HOME, type Permission } from '@tabletap/shared';
@@ -108,16 +109,17 @@ export default async function StaffLayout({ children }: { children: React.ReactN
           <PushToggle />
             {/* The name was already here and already the only thing in the
                 header about who you are, so it is where someone looks for
-                their own account. A link rather than a menu: there is one
-                thing on that page. */}
-            <Link
-              href="/account"
-              className="hidden rounded-lg px-2 py-1 text-right transition-colors hover:bg-ink-50 sm:block"
-              title="Your account"
-            >
-              <div className="text-sm font-medium text-ink-800">{identity.fullName}</div>
-              <div className="text-xs capitalize text-ink-500">{identity.role}</div>
-            </Link>
+                their own account. It opens a card over the screen rather
+                than navigating: nothing behind it is worth losing to change
+                a password. */}
+            <AccountCard
+              fullName={identity.fullName}
+              role={identity.role}
+              email={identity.email}
+              staffId={identity.staffId}
+              soundEnabled={identity.soundEnabled}
+              soundLanguage={identity.soundLanguage}
+            />
             {showsDuty && (
               <DutyToggle
                 initialOnDuty={identity.isOnDuty}

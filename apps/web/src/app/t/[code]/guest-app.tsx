@@ -520,6 +520,63 @@ function GuestAppBody({
     },
   });
 
+  /**
+   * Tell the guest, on their own screen, every time their food moves.
+   *
+   * Driven off the orders list rather than off the realtime events, and on
+   * purpose. The events say a row changed; the list says what the guest can
+   * actually see. A reconnection replays events the screen has already
+   * shown — a guest coming back from a lock screen would get four popups
+   * for things that happened while they were away — whereas a status they
+   * have already been told about is, by then, a status that did not change.
+   *
+   * It also catches what the events miss: a status that moved while the tab
+   * was asleep arrives as one refresh, not as the four events that caused
+   * it, and this still announces the one thing that matters.
+   */
+  const seenStatus = useRef<Map<string, string> | null>(null);
+  useEffect(() => {
+    const now = new Map<string, string>();
+    for (const order of orders) {
+      for (const item of order.order_items) now.set(item.id, item.status);
+    }
+
+    const before = seenStatus.current;
+    seenStatus.current = now;
+    // First paint is not news. A guest opening the page to four items
+    // already cooking should not be told four times that they are cooking.
+    if (before === null) return;
+
+    const moved: Array<{ name: string; status: string }> = [];
+    for (const order of orders) {
+      for (const item of order.order_items) {
+        const was = before.get(item.id);
+        if (was !== undefined && was !== item.status) {
+          moved.push({ name: item.item_name_snapshot, status: item.status });
+        }
+      }
+    }
+    if (!moved.length) return;
+
+    // One toast, not one per dish. Three items reaching the pass together
+    // is one piece of news, and three popups in a row is three chances to
+    // miss all of them. The order here is the order of interest, not the
+    // order of the kitchen's workflow.
+    const readyNow = moved.filter((m) => m.status === 'ready');
+    const first = readyNow[0];
+    if (readyNow.length === 1 && first) {
+      toast(f('popupDishReady', { name: first.name }), 'good');
+      return;
+    }
+    if (readyNow.length > 1) {
+      toast(f('popupManyReady', { count: readyNow.length }), 'good');
+      return;
+    }
+    if (moved.some((m) => m.status === 'preparing')) { toast(t('popupPreparing')); return; }
+    if (moved.some((m) => m.status === 'accepted'))  { toast(t('popupAccepted'));  return; }
+    if (moved.some((m) => m.status === 'served'))    { toast(t('popupServed'));    return; }
+  }, [orders, t, f]);
+
   const visibleItems = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return items.filter((i) => {

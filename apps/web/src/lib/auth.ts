@@ -9,6 +9,8 @@ export type StaffIdentity = {
   branchId: string | null;
   role: StaffRole;
   fullName: string;
+  /** The address they sign in with; the account card shows it back to them. */
+  email: string;
   isOnDuty: boolean;
   /** Whether this person's screens speak, and in which language (0047). */
   soundEnabled: boolean;
@@ -105,6 +107,7 @@ export const getStaffIdentity = cache(async (): Promise<StaffIdentity | null> =>
     branchId: staff.branch_id,
     role: staff.role as StaffRole,
     fullName: staff.full_name,
+    email: auth.user.email ?? '',
     soundEnabled: staff.sound_enabled ?? true,
     soundLanguage: staff.sound_language ?? 'en',
     isOnDuty: staff.is_on_duty,
