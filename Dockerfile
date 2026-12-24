@@ -21,8 +21,13 @@ RUN npm ci
 
 FROM node:24-alpine AS build
 WORKDIR /repo
+# npm workspaces hoist: `npm ci` in the deps stage puts every dependency in
+# /repo/node_modules and gives no workspace a node_modules of its own, so
+# this one COPY is the whole dependency tree. An earlier version of this
+# file also copied /repo/apps/web/node_modules, a path npm never creates —
+# the build failed on it the first time it was ever run, which is how a
+# Dockerfile that is written but not built goes wrong.
 COPY --from=deps /repo/node_modules ./node_modules
-COPY --from=deps /repo/apps/web/node_modules ./apps/web/node_modules
 COPY . .
 
 # Next inlines NEXT_PUBLIC_* at build time, so they have to be present here
