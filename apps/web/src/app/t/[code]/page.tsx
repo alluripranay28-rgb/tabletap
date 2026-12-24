@@ -112,7 +112,7 @@ export default async function TablePage({ params }: { params: Promise<{ code: st
       service
         .from('menu_items')
         .select(
-          'id, category_id, name, name_translations, short_description, description_translations, image_url, base_price_paise, compare_at_paise, diet, is_available, is_bestseller, menu_item_variants(id, name, price_paise, is_default, is_available), dish_images!menu_items_dish_image_id_fkey(image_url)',
+          'id, category_id, name, name_translations, short_description, description_translations, image_url, base_price_paise, compare_at_paise, diet, is_available, is_bestseller, is_recommended, menu_item_variants(id, name, price_paise, is_default, is_available), dish_images!menu_items_dish_image_id_fkey(image_url)',
         )
         .eq('restaurant_id', qr.restaurant_id)
         .eq('is_active', true)

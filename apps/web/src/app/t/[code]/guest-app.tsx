@@ -44,6 +44,7 @@ type Item = {
   diet: string;
   is_available: boolean;
   is_bestseller: boolean;
+  is_recommended: boolean;
   menu_item_variants: Variant[];
   /**
    * The shared library match (module 5, 0046). A restaurant's own photo on
@@ -244,6 +245,11 @@ function GuestAppBody({
   // page is loaded afresh, so a guest ordering a second round never sees it
   // twice.
   const [stage, setStage] = useState<'welcome' | 'app'>('welcome');
+  // Which chip in the category strip is pressed: 'all', one of the three
+  // cross-category chips, or a category's own id. The prototype calls this
+  // F.cat and treats all four kinds the same way, and so does the predicate
+  // below, so a category needs no special case.
+  const [section, setSection] = useState<string>('all');
   const [vegOnly, setVegOnly] = useState(false);
   const [search, setSearch] = useState('');
 
@@ -524,6 +530,64 @@ function GuestAppBody({
       return haystack.some((text) => text.toLowerCase().includes(needle));
     });
   }, [items, vegOnly, search, own]);
+
+  /**
+   * Whether a dish belongs under the chip that is pressed.
+   *
+   * 'offers' asks whether the dish is actually cheaper than its struck-out
+   * price, not merely whether a struck-out price exists: a compare_at that
+   * is equal to or below the price is not an offer, and putting such a dish
+   * under Offers would be a small lie told to every guest who taps it.
+   */
+  const inSection = useCallback(
+    (item: Item) => {
+      if (section === 'all') return true;
+      if (section === 'bestsellers') return item.is_bestseller;
+      if (section === 'recommended') return item.is_recommended;
+      if (section === 'offers') {
+        return item.compare_at_paise !== null && item.compare_at_paise > item.base_price_paise;
+      }
+      return item.category_id === section;
+    },
+    [section],
+  );
+
+  /**
+   * The chips, left to right: everything, then the three that cut across
+   * categories, then the categories in the restaurant's own order.
+   *
+   * A cross-category chip is offered only when some dish on the menu today
+   * would land under it. A restaurant that marks nothing as recommended
+   * should not be given a Recommended tab that opens on an apology, and a
+   * guest should not have to tap one to find that out. The categories are
+   * judged the same way, against what the search and the veg filter have
+   * already left, so the strip never offers a section that is empty.
+   */
+  const sections = useMemo(() => {
+    const chips: { key: string; label: string }[] = [{ key: 'all', label: t('allDishes') }];
+    const any = (test: (i: Item) => boolean) => visibleItems.some(test);
+
+    if (any((i) => i.is_bestseller)) chips.push({ key: 'bestsellers', label: t('bestsellers') });
+    if (any((i) => i.is_recommended)) chips.push({ key: 'recommended', label: t('recommended') });
+    if (any((i) => i.compare_at_paise !== null && i.compare_at_paise > i.base_price_paise)) {
+      chips.push({ key: 'offers', label: t('offers') });
+    }
+    for (const category of categories) {
+      if (any((i) => i.category_id === category.id)) {
+        chips.push({ key: category.id, label: own(category.name, category.name_translations) });
+      }
+    }
+    return chips;
+  }, [visibleItems, categories, own, t]);
+
+  /**
+   * A chip can stop existing underneath the guest — they pick Offers, then
+   * type into the search until nothing is discounted any more. Falling back
+   * to everything is better than leaving them on a tab that is no longer
+   * in the strip, looking at an empty menu with nothing pressed.
+   */
+  const sectionExists = sections.some((chip) => chip.key === section);
+  if (!sectionExists && section !== 'all') setSection('all');
 
   /**
    * The menu grouped by category, built once per filter change.
@@ -1013,19 +1077,67 @@ function GuestAppBody({
             {t('vegOnly')}
           </button>
         </div>
+
+        {/* The category strip, as the prototype has it: one row of chips
+            that scrolls sideways rather than a list of sections to scroll
+            past. It sits inside the bar that is already sticky, so the way
+            to change section stays on screen while the dishes move under
+            it. Three chips cut across the categories before the categories
+            themselves — the strip is how a guest asks "what is good here?"
+            as much as "where are the breads?". */}
+        <div
+          role="tablist"
+          aria-label={t('menuSections')}
+          className="-mx-5 mt-3 flex gap-2 overflow-x-auto px-5 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {sections.map((chip) => {
+            const on = section === chip.key;
+            return (
+              <button
+                key={chip.key}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => setSection(chip.key)}
+                className={`pressable shrink-0 rounded-full px-4 py-2 text-sm font-semibold ring-1 transition ${
+                  on ? 'ring-transparent' : 'surface text-ink-700 ring-ink-300'
+                }`}
+                style={on ? { background: 'var(--action)', color: 'var(--on-action)' } : undefined}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="px-5">
         {categories.map((category) => {
-          const rows = itemsByCategory.get(category.id);
+          const rows = itemsByCategory.get(category.id)?.filter(inSection);
           if (!rows?.length) return null;
+          // The prototype's rule: the category headings are there to break
+          // up the whole menu, so they appear only when the whole menu is
+          // what is being shown. Once a chip is pressed, the chip is the
+          // heading, and repeating it over the one group below it would be
+          // saying the same thing twice.
+          const heading = section === 'all';
           return (
-            <section key={category.id} className="mt-6">
-              <div className="flex items-baseline gap-2">
-                <h2 className="text-base font-semibold text-ink-900">{own(category.name, category.name_translations)}</h2>
-                {category.is_paused && <Pill tone="neutral">{t('unavailable')}</Pill>}
-              </div>
-              {category.description && <p className="text-xs text-ink-500">{category.description}</p>}
+            <section key={category.id} className={heading ? 'mt-6' : 'mt-3'}>
+              {heading && (
+                <>
+                  <div className="flex items-baseline gap-2">
+                    <h2 className="text-base font-semibold text-ink-900">{own(category.name, category.name_translations)}</h2>
+                    {category.is_paused && <Pill tone="neutral">{t('unavailable')}</Pill>}
+                  </div>
+                  {category.description && <p className="text-xs text-ink-500">{category.description}</p>}
+                </>
+              )}
+              {/* A paused category still has to say so when its own chip is
+                  the one open, or a guest reads a section that cannot be
+                  ordered from with nothing telling them why. */}
+              {!heading && category.is_paused && (
+                <Pill tone="neutral">{t('unavailable')}</Pill>
+              )}
 
               <ul className="mt-3 space-y-3">
                 {rows.map((item) => {

@@ -61,6 +61,13 @@ const STRINGS = {
   vegetarian: { en: 'Vegetarian', te: 'శాకాహారం', hi: 'शाकाहारी' },
   nonVegetarian: { en: 'Non-vegetarian', te: 'మాంసాహారం', hi: 'मांसाहारी' },
   bestseller: { en: 'Bestseller', te: 'బాగా అమ్ముడయ్యేది', hi: 'सबसे ज़्यादा बिकने वाला' },
+  // The menu's category strip. 'allDishes' rather than 'all' because the
+  // Telugu and Hindi for a bare "all" reads as a quantity, not as a tab.
+  menuSections: { en: 'Menu sections', te: 'మెనూ విభాగాలు', hi: 'मेन्यू के हिस्से' },
+  allDishes: { en: 'All', te: 'అన్నీ', hi: 'सभी' },
+  bestsellers: { en: 'Bestsellers', te: 'బాగా అమ్ముడయ్యేవి', hi: 'सबसे ज़्यादा बिकने वाले' },
+  recommended: { en: 'Recommended', te: 'సిఫార్సు చేసినవి', hi: 'सुझाए गए' },
+  offers: { en: 'Offers', te: 'తగ్గింపులు', hi: 'छूट' },
   soldOut: { en: 'Sold out', te: 'అయిపోయింది', hi: 'ख़त्म हो गया' },
   unavailable: { en: 'Unavailable', te: 'అందుబాటులో లేదు', hi: 'उपलब्ध नहीं' },
   add: { en: 'Add', te: 'చేర్చు', hi: 'जोड़ें' },
