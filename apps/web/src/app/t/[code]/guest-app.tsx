@@ -261,6 +261,14 @@ function GuestAppBody({
   const [confirmation, setConfirmation] = useState<PlaceOrderResult | null>(null);
   const [orders, setOrders] = useState<TrackedOrder[]>([]);
 
+  /* The menu and everything about this table's orders used to be one long
+     scroll: tracker, bill, payment, then the search box and the dishes. A
+     guest halfway through choosing a second round had to scroll past their
+     own bill to get back to the food, and a guest wanting to know where
+     their order was had to scroll past the whole menu. Two tabs, and each
+     answers one question. */
+  const [tab, setTab] = useState<'menu' | 'orders'>('menu');
+
   const [servicing, setServicing] = useState(false);
   const [busyTypeId, setBusyTypeId] = useState<string | null>(null);
   const [serviceError, setServiceError] = useState<string | null>(null);
@@ -908,15 +916,7 @@ function GuestAppBody({
           onViewMenu={() => setStage('app')}
           onTrackOrders={() => {
             setStage('app');
-            // After the menu has painted, or there is nothing to scroll to
-            // yet. Two frames, because the first only commits the state.
-            requestAnimationFrame(() =>
-              requestAnimationFrame(() =>
-                document
-                  .getElementById('your-orders')
-                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-              ),
-            );
+            setTab('orders');
           }}
         />
       </div>
@@ -962,6 +962,27 @@ function GuestAppBody({
           </div>
         )}
       </header>
+
+      <div role="tablist" aria-label={t('menuTab')} className="mt-4 flex gap-2 px-5">
+        {([['menu', t('menuTab')], ['orders', t('trackMyOrders')]] as const).map(([key, label]) => {
+          const on = key === tab;
+          return (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => setTab(key)}
+              className={`pressable flex-1 rounded-full px-4 text-sm font-semibold ring-1 transition ${
+                on ? 'ring-transparent' : 'surface text-ink-700 ring-ink-300'
+              }`}
+              style={on ? { background: 'var(--action)', color: 'var(--on-action)' } : undefined}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
 
       {branch.customer_announcement && (
         <p className="mx-5 mt-4 rounded-lg bg-warn-tint px-3 py-2 text-sm text-warn ring-1 ring-warn-soft">
@@ -1027,6 +1048,8 @@ function GuestAppBody({
         </div>
       )}
 
+      {tab === 'orders' && (
+        <>
       <div id="your-orders">
         <OrderTracker orders={orders} />
       </div>
@@ -1050,6 +1073,14 @@ function GuestAppBody({
         </BillPanel>
       )}
 
+      {!orders.length && (!preview || preview.total_items === 0) && (
+        <p className="px-5 py-10 text-center text-sm text-ink-500">{t('nothingOrderedYet')}</p>
+      )}
+        </>
+      )}
+
+      {tab === 'menu' && (
+        <>
       <div className="sticky top-0 z-10 mt-5 border-b border-ink-200 bg-ink-50/95 px-5 py-3 backdrop-blur">
         <div className="flex gap-2">
           <input
@@ -1241,6 +1272,8 @@ function GuestAppBody({
           <p className="mt-10 text-center text-sm text-ink-500">{t('nothingMatches')}</p>
         )}
       </div>
+        </>
+      )}
 
       {cartCount > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-ink-200 surface px-5 py-3 shadow-lg">

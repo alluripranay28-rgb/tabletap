@@ -417,6 +417,12 @@ const STRINGS = {
     hi: 'लटकते दीपों के नीचे भाप उठते बर्तन का चित्र',
   },
   viewMenu: { en: 'View menu', te: 'మెనూ చూడండి', hi: 'मेन्यू देखें' },
+  nothingOrderedYet: {
+    en: 'Nothing ordered yet. Open the menu and we will bring it over.',
+    te: 'ఇంకా ఏమీ ఆర్డర్ చేయలేదు. మెనూ తెరవండి, మేము తెచ్చిపెడతాం.',
+    hi: 'अभी कुछ ऑर्डर नहीं किया। मेन्यू खोलिए, हम ले आएंगे।',
+  },
+  menuTab: { en: 'Menu', te: 'మెనూ', hi: 'मेन्यू' },
   trackMyOrders: { en: 'Track my orders', te: 'నా ఆర్డర్లు చూడండి', hi: 'मेरे ऑर्डर देखें' },
 } as const satisfies Record<string, Phrase>;
 

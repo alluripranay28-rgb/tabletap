@@ -562,6 +562,83 @@ function BrandingSection({
 }
 
 /**
+ * Fill a branch's coordinates from the device asking.
+ *
+ * Typing a latitude by hand means finding the place on a map, reading two
+ * numbers off it and not transposing them — and a transposed pair does not
+ * look wrong, it just quietly puts the restaurant in the sea and refuses
+ * every guest. Standing in the dining room and pressing a button is the
+ * same answer without that failure.
+ *
+ * The accuracy the browser reports is shown rather than hidden. A reading
+ * good to 2000m, which is what a laptop on wi-fi usually gives, would set a
+ * geofence centred up to two kilometres from the building; the owner should
+ * see that and press it again on a phone rather than find out from guests
+ * who cannot order.
+ */
+function DetectLocation({
+  branchId,
+  busy,
+  onPatch,
+}: {
+  branchId: string;
+  busy: boolean;
+  onPatch: (id: string, patch: Partial<BranchRow>) => void;
+}) {
+  const [state, setState] = useState<'idle' | 'asking'>('idle');
+  const [note, setNote] = useState<string | null>(null);
+
+  function detect() {
+    if (!('geolocation' in navigator)) {
+      setNote('This device cannot report a position.');
+      return;
+    }
+    setState('asking');
+    setNote(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setState('idle');
+        const accuracy = Math.round(pos.coords.accuracy);
+        onPatch(branchId, {
+          latitude: Number(pos.coords.latitude.toFixed(6)),
+          longitude: Number(pos.coords.longitude.toFixed(6)),
+        });
+        setNote(
+          accuracy > 100
+            ? `Set, but this device is only sure to about ${accuracy} m. Try again on a phone standing inside the restaurant.`
+            : `Set from this device, accurate to about ${accuracy} m.`,
+        );
+      },
+      (err) => {
+        setState('idle');
+        setNote(
+          err.code === err.PERMISSION_DENIED
+            ? 'This device refused to share its position. Allow location for this site, or type the coordinates below.'
+            : 'Could not get a position. Type the coordinates below instead.',
+        );
+      },
+      // A geofence centre is worth waiting for, and a cached fix from
+      // another part of town is exactly what must not be used here.
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 },
+    );
+  }
+
+  return (
+    <div className="mt-2">
+      <button
+        type="button"
+        disabled={busy || state === 'asking'}
+        onClick={detect}
+        className="btn-s rounded-md border border-ink-300 px-3 text-xs"
+      >
+        {state === 'asking' ? 'Asking this device…' : 'Detect from this device'}
+      </button>
+      {note && <p className="mt-1 text-xs text-ink-600">{note}</p>}
+    </div>
+  );
+}
+
+/**
  * The geofence (requirement 4). The screen states the limit rather than
  * implying the check is airtight: a determined phone can report any position
  * it likes, so this stops the accidental order from the car park, not fraud.
@@ -609,10 +686,17 @@ function GeofenceSection({
               </p>
             )}
 
+            <DetectLocation branchId={branch.id} busy={busy} onPatch={onPatch} />
+
             <div className="mt-2 grid gap-2 sm:grid-cols-3">
               <label className="block">
                 <span className="mb-1 block text-xs text-ink-500">Latitude</span>
                 <input
+                  // Keyed on the value: these are uncontrolled, so a
+                  // coordinate written by Detect would not reach the box
+                  // without remounting it, and the owner would be told it
+                  // was set while reading the old number.
+                  key={String(branch.latitude)}
                   defaultValue={branch.latitude ?? ''}
                   onBlur={(e) => {
                     const v = e.target.value.trim();
@@ -628,6 +712,7 @@ function GeofenceSection({
               <label className="block">
                 <span className="mb-1 block text-xs text-ink-500">Longitude</span>
                 <input
+                  key={String(branch.longitude)}
                   defaultValue={branch.longitude ?? ''}
                   onBlur={(e) => {
                     const v = e.target.value.trim();
