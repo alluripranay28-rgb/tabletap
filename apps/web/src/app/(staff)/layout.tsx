@@ -3,13 +3,19 @@ import { themeFor } from '@tabletap/shared';
 import { StaffNav } from '@/components/staff-nav';
 import { InstallApp } from '@/components/install-app';
 import { AccountCard } from '@/components/account-card';
-import { PushToggle } from '@/components/push-toggle';
 import { redirect } from 'next/navigation';
 import { ROLE_HOME, type Permission } from '@tabletap/shared';
 import { can, getStaffIdentity } from '@/lib/auth';
 import { DutyToggle } from '@/components/duty-toggle';
 
-type NavItem = { href: string; label: string; permission?: Permission; roles?: string[] };
+type NavItem = {
+  href: string;
+  label: string;
+  permission?: Permission;
+  /** Any one of these is enough. For a screen two jobs reach by different routes. */
+  anyOf?: Permission[];
+  roles?: string[];
+};
 
 /**
  * One nav, filtered by what this person may actually do.
@@ -24,6 +30,13 @@ const NAV: NavItem[] = [
   { href: '/waiter', label: 'Service', permission: 'order.mark_served' },
   { href: '/cashier', label: 'Billing', permission: 'bill.generate' },
   { href: '/manager', label: 'Floor', permission: 'table.transfer' },
+  /* Tables had no nav entry at all — not on a phone and not on a desktop.
+     The only way to the floor-plan editor, where tables are created, was a
+     link buried inside the floor board, and the QR designer that gives
+     those tables their codes sits in Settings behind a different
+     permission again. An owner looking for "where do I add a table" had
+     nowhere to look. */
+  { href: '/manager/layout', label: 'Tables', permission: 'table.manage' },
   { href: '/menu', label: 'Menu', permission: 'menu.manage' },
   { href: '/staff', label: 'Staff', permission: 'staff.manage' },
   { href: '/diary', label: 'Bookings', permission: 'table.reserve' },
@@ -33,7 +46,11 @@ const NAV: NavItem[] = [
     { href: '/closing', label: 'Closing', permission: 'ops.manage_shift' },
     { href: '/attendance', label: 'Attendance', permission: 'staff.view_performance' },
   { href: '/owner', label: 'Business', roles: ['owner'] },
-  { href: '/settings', label: 'Settings', permission: 'config.payments' },
+  /* Settings holds both the payment configuration and the QR designer,
+     which are gated separately inside it (config.payments and
+     table.manage). Gating the link on payments alone hid the QR codes
+     from everyone who could manage tables but not money. */
+  { href: '/settings', label: 'Settings', anyOf: ['config.payments', 'table.manage'] },
   { href: '/support', label: 'Help', },
 ];
 
@@ -50,6 +67,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
   const items = NAV.filter(
     (n) =>
       (!n.permission || can(identity, n.permission)) &&
+      (!n.anyOf || n.anyOf.some((p) => can(identity, p))) &&
       (!n.roles || n.roles.includes(identity.role)),
   );
 
@@ -86,7 +104,15 @@ export default async function StaffLayout({ children }: { children: React.ReactN
       }
     >
       <header className="sticky top-0 z-20 border-b border-ink-200 surface/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-2.5">
+        {/* Two rows on a phone, one on a desktop.
+            The nav is a horizontal scroller, and as a flex item beside the
+            restaurant name and the right-hand cluster it was being handed
+            whatever was left — about a third of a 375px screen. Fifteen
+            tabs then lived in a strip with no scrollbar, no fade and no
+            arrows, so the later ones (Business, Settings, and now Tables)
+            were simply not there as far as anyone could tell. Given the
+            whole width, the same scroller works. */}
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 md:flex-nowrap">
           <Link href={ROLE_HOME[identity.role]} className="flex items-baseline gap-2">
             <span
               className="text-sm font-semibold tracking-tight"
@@ -99,14 +125,17 @@ export default async function StaffLayout({ children }: { children: React.ReactN
             )}
           </Link>
 
-          <StaffNav items={items.map((i) => ({ href: i.href, label: i.label }))} />
+          {/* order-last on a phone puts it on the second row, full width;
+              from md it is back between the name and the account. */}
+          <div className="order-last w-full min-w-0 md:order-none md:w-auto md:flex-1">
+            <StaffNav items={items.map((i) => ({ href: i.href, label: i.label }))} />
+          </div>
 
           <div className="ml-auto flex items-center gap-3">
             {/* Per device, so it sits with the rest of "this browser, this
                 person" rather than in settings, which is about the
                 restaurant. It renders nothing where push is unavailable. */}
             <InstallApp />
-          <PushToggle />
             {/* The name was already here and already the only thing in the
                 header about who you are, so it is where someone looks for
                 their own account. It opens a card over the screen rather

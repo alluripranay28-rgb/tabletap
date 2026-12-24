@@ -417,6 +417,33 @@ const STRINGS = {
     hi: 'लटकते दीपों के नीचे भाप उठते बर्तन का चित्र',
   },
   viewMenu: { en: 'View menu', te: 'మెనూ చూడండి', hi: 'मेन्यू देखें' },
+  toastOrderSent: {
+    en: 'Sent to the kitchen',
+    te: 'వంటగదికి పంపాం',
+    hi: 'रसोई को भेज दिया',
+  },
+  toastWaiterCalled: {
+    en: 'Someone is on their way',
+    te: 'ఒకరు వస్తున్నారు',
+    hi: 'कोई आ रहा है',
+  },
+  toastBillReady: {
+    en: 'Your bill is ready',
+    te: 'మీ బిల్లు సిద్ధం',
+    hi: 'आपका बिल तैयार है',
+  },
+  toastPaymentSent: {
+    en: 'Sent to the counter',
+    te: 'కౌంటర్‌కు పంపాం',
+    hi: 'काउंटर को भेज दिया',
+  },
+  choosePortion: { en: 'Choose a portion', te: 'పరిమాణం ఎంచుకోండి', hi: 'मात्रा चुनिए' },
+  howMany: { en: 'How many', te: 'ఎన్ని', hi: 'कितने' },
+  closedForOrders: {
+    en: 'The kitchen is closed just now. The menu is here to browse.',
+    te: 'ప్రస్తుతం వంటగది మూసి ఉంది. మెనూ చూడవచ్చు.',
+    hi: 'अभी रसोई बंद है। मेन्यू देख सकते हैं।',
+  },
   popupAccepted: {
     en: 'The kitchen has your order',
     te: 'వంటగదికి మీ ఆర్డర్ చేరింది',

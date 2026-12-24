@@ -175,8 +175,34 @@ export function GuestLocaleProvider({
  * a guest who needs the Telugu menu is exactly the guest least helped by
  * the word "Telugu".
  */
-export function LanguagePicker({ variant }: { variant: 'welcome' | 'header' }) {
+export function LanguagePicker({ variant }: { variant: 'welcome' | 'header' | 'dropdown' }) {
   const { locale, setLocale, t } = useLocale();
+
+  /* A real <select>, not a menu built out of divs.
+   *
+   * On a phone this opens the operating system's own wheel — big type,
+   * dismissable, in the guest's own locale and already reachable by every
+   * assistive technology they might be using. A hand-built dropdown would
+   * be more styleable and worse at all four, for a control that is tapped
+   * once a meal.
+   *
+   * It sits in the corner of the header because after the first tap this
+   * is housekeeping: three cards across the top of the menu were asking
+   * the question again on every screen, of a guest who had answered it. */
+  if (variant === 'dropdown') {
+    return (
+      <select
+        aria-label={t('language')}
+        value={locale}
+        onChange={(e) => setLocale(e.target.value as typeof locale)}
+        className="min-h-[34px] shrink-0 rounded-lg border border-ink-300 surface px-2 text-xs text-ink-700"
+      >
+        {GUEST_LOCALES.map((l) => (
+          <option key={l.code} value={l.code}>{l.native}</option>
+        ))}
+      </select>
+    );
+  }
 
   if (variant === 'header') {
     return (

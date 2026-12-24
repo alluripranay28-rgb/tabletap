@@ -164,6 +164,38 @@ export function KitchenBoard({
 
   const total = lanes.reduce((n, l) => n + l.items, 0);
 
+  /**
+   * Accept a whole ticket at once.
+   *
+   * Accepting is not a per-dish judgement the way "ready" is: a cook reads
+   * the ticket, sees it can be made, and says so. Asking them to tap the
+   * same answer four times for one order is four chances to accept three
+   * of them and leave the fourth sitting in the lane, which then reads as
+   * an order the kitchen has not seen. Ready stays per dish, because a
+   * naan and a curry genuinely do finish at different times.
+   *
+   * Every item moves optimistically first so the ticket leaves the lane on
+   * the tap, then one refresh at the end rather than one per item: four
+   * refreshes would redraw the board four times under the cook's hand.
+   */
+  function acceptOrder(rows: QueueRow[]) {
+    const pending = rows.filter((r) => r.status === 'pending');
+    if (!pending.length) return;
+    setError(null);
+    startTransition(async () => {
+      for (const row of pending) applyOptimistic({ id: row.order_item_id, status: 'accepted' });
+      try {
+        const client = createClient();
+        await Promise.all(
+          pending.map((row) => updateKitchenItemStatus(client, row.order_item_id, 'accepted')),
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not accept the order');
+      }
+      await refresh();
+    });
+  }
+
   function advance(row: QueueRow) {
     const next = NEXT_STATUS[row.status];
     if (!next) return;
@@ -275,7 +307,11 @@ export function KitchenBoard({
                                     </p>
                                   )}
                                 </div>
-                                {NEXT_STATUS[row.status] ? (
+                                {/* Accept is the ticket's, not the dish's, so
+                                    a pending row carries no button of its
+                                    own; the footer below answers for all of
+                                    them at once. */}
+                                {row.status === 'pending' ? null : NEXT_STATUS[row.status] ? (
                                   <button
                                     type="button"
                                     onClick={() => advance(row)}
@@ -291,6 +327,19 @@ export function KitchenBoard({
                               </li>
                             ))}
                           </ul>
+
+                          {rows.some((r) => r.status === 'pending') && (
+                            <div className="border-t border-ink-100 p-3">
+                              <button
+                                type="button"
+                                onClick={() => acceptOrder(rows)}
+                                className="pressable w-full rounded-lg bg-[var(--action)] text-sm font-semibold text-[var(--on-action)]"
+                              >
+                                Accept order · {rows.filter((r) => r.status === 'pending').length}{' '}
+                                {rows.filter((r) => r.status === 'pending').length === 1 ? 'item' : 'items'}
+                              </button>
+                            </div>
+                          )}
                         </article>
                       </li>
                     );

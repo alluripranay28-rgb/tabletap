@@ -8,8 +8,10 @@ import {
   formatPaise,
   type GuestStringKey,
   type OpeningHour,
+  isOpenNow,
 } from '@tabletap/shared';
 import { Pill } from '@/components/ui';
+import { DishSheet } from './dish-sheet';
 import { createGuestClient } from '@/lib/supabase/guest';
 import {
   placeOrder,
@@ -29,6 +31,44 @@ import { ServiceSheet, type RequestType, type OpenRequest } from './service-shee
 import { BillPanel, type BillPreview } from './bill-panel';
 import { PaymentPanel, type GuestPayment } from './payment-panel';
 import { toast } from '@/components/toast';
+
+/**
+ * A cart entry is a dish AND the portion of it, not a dish.
+ *
+ * Keyed on the item alone, a guest ordering a half plate and a full plate
+ * of the same biryani had one line that could only be one of them. The
+ * empty half means "however this dish is sold" — which is most of them,
+ * and which place_order resolves from the live menu rather than from
+ * whatever the phone was told when the page loaded.
+ */
+/* Pricing depends on the menu and the portion and on nothing in a render,
+   so it lives out here. Declared inside the component these were new
+   functions every render, which a useMemo over the cart then had to list
+   as a dependency — and a dependency that changes every render is a
+   useMemo that never holds. */
+function priceOf(item: Item): number {
+  const def = item.menu_item_variants.find((v) => v.is_default);
+  return def ? def.price_paise : item.base_price_paise;
+}
+
+function priceOfVariant(item: Item, variantId: string | null): number {
+  if (variantId) {
+    const v = item.menu_item_variants.find((x) => x.id === variantId);
+    if (v) return v.price_paise;
+  }
+  return priceOf(item);
+}
+
+const KEY_SEP = '::';
+
+function cartKey(itemId: string, variantId: string | null): string {
+  return `${itemId}${KEY_SEP}${variantId ?? ''}`;
+}
+
+function readKey(key: string): { itemId: string; variantId: string | null } {
+  const [itemId = '', variantId = ''] = key.split(KEY_SEP);
+  return { itemId, variantId: variantId || null };
+}
 
 type Variant = { id: string; name: string; price_paise: number; is_default: boolean; is_available: boolean };
 type Item = {
@@ -197,6 +237,7 @@ function GuestAppBody({
   categories,
   items,
   requestTypes,
+  closedAtLoad,
 }: {
   publicCode: string;
   restaurant: {
@@ -233,8 +274,9 @@ function GuestAppBody({
   categories: Category[];
   items: Item[];
   requestTypes: RequestType[];
+  closedAtLoad: boolean;
 }) {
-  const { t, f, own, locale, chosen, ready } = useLocale();
+  const { t, f, own, locale, chosen } = useLocale();
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
@@ -254,6 +296,8 @@ function GuestAppBody({
   const [vegOnly, setVegOnly] = useState(false);
   const [search, setSearch] = useState('');
 
+  // The dish whose own screen is open. Null is the menu.
+  const [detail, setDetail] = useState<Item | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -677,38 +721,61 @@ function GuestAppBody({
   /** The cart holds ids; this is how a line finds its dish without a scan. */
   const itemsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
 
-  function priceOf(item: Item): number {
-    const def = item.menu_item_variants.find((v) => v.is_default);
-    return def ? def.price_paise : item.base_price_paise;
-  }
-
   const cartTotal = useMemo(
     () =>
-      Object.entries(cart).reduce((sum, [id, qty]) => {
-        const item = itemsById.get(id);
-        return item ? sum + priceOf(item) * qty : sum;
+      Object.entries(cart).reduce((sum, [key, qty]) => {
+        const { itemId, variantId } = readKey(key);
+        const item = itemsById.get(itemId);
+        return item ? sum + priceOfVariant(item, variantId) * qty : sum;
       }, 0),
     [cart, itemsById],
   );
   const cartCount = Object.values(cart).reduce((a, b) => a + b, 0);
 
-  const orderingBlocked = branch.ordering_paused || table.ordering_disabled;
+  /**
+   * Whether the kitchen is shut, re-read while the page is open.
+   *
+   * The server works out the first value, because reading a clock during a
+   * client render is impure and the compiler says so. From then on this is
+   * a minute timer: the guest who sits down at ten to closing should find
+   * ordering closed at closing, not at the reload they will never do.
+   *
+   * A branch with no hours filled in is never closed by this. isOpenNow
+   * answers false for an empty list, and "we have not said" is not "we are
+   * shut" — taking it that way would close every restaurant on its first
+   * day on the platform, before anyone had typed an hour in.
+   */
+  const [closedNow, setClosedNow] = useState(closedAtLoad);
+  useEffect(() => {
+    const hours = branch.operating_hours;
+    if (!hours?.length) return;
+    const id = setInterval(() => setClosedNow(!isOpenNow(hours, branch.timezone)), 60_000);
+    return () => clearInterval(id);
+  }, [branch.operating_hours, branch.timezone]);
+
+  const orderingBlocked = branch.ordering_paused || table.ordering_disabled || closedNow;
 
   const reviewLines = useMemo<ReviewLine[]>(
     () =>
-      Object.entries(cart).flatMap(([id, quantity]) => {
-        const item = itemsById.get(id);
+      Object.entries(cart).flatMap(([key, quantity]) => {
+        const { itemId, variantId } = readKey(key);
+        const item = itemsById.get(itemId);
         if (!item) return [];
-        const unitPaise = priceOf(item);
-        const variant = item.menu_item_variants.find((v) => v.is_default);
+        const unitPaise = priceOfVariant(item, variantId);
+        const variant = variantId
+          ? item.menu_item_variants.find((v) => v.id === variantId)
+          : item.menu_item_variants.find((v) => v.is_default);
         return [
           {
             itemId: item.id,
             name: own(item.name, item.name_translations),
             imageUrl: photoFor(item),
-            // No variant is sent to the server: place_order resolves the
-            // default itself, from the live menu. Naming it here would be a
-            // second source of truth for the same decision.
+            // The chosen portion travels to the server now. place_order
+            // still resolves the default when none is named — a dish sold
+            // one way sends null and is priced from the live menu, which
+            // keeps that decision in one place. What changed is that a
+            // dish sold two ways is no longer decided for the guest.
+            variantId,
             variantName: variant ? variant.name : null,
             quantity,
             unitPaise,
@@ -746,6 +813,7 @@ function GuestAppBody({
       setBusyTypeId(type.id);
       try {
         await createServiceRequest(client, sessionId, type.id, note.trim() || undefined);
+        toast(t('toastWaiterCalled'), 'good');
         await refreshAll();
       } catch (error) {
         setServiceError(
@@ -774,6 +842,7 @@ function GuestAppBody({
     setRequestingBill(true);
     try {
       await requestBill(client, sessionId);
+      toast(t('toastBillReady'), 'good');
       await refreshAll();
     } catch (error) {
       setBillError(
@@ -806,6 +875,8 @@ function GuestAppBody({
       setPayBusy(label);
       try {
         await work();
+        // One place for all three payment paths — UPI, cash and the claim.
+        toast(t('toastPaymentSent'), 'good');
         await refreshAll();
       } catch (error) {
         setPayError(error instanceof RpcError ? error.message : fallback);
@@ -813,7 +884,7 @@ function GuestAppBody({
         setPayBusy(null);
       }
     },
-    [client, payBusy, refreshAll],
+    [client, payBusy, refreshAll, t],
   );
 
   const payByUpi = useCallback(() => {
@@ -873,7 +944,11 @@ function GuestAppBody({
         const result = await placeOrder(client, {
           sessionId,
           clientRequestId: requestId.current,
-          items: reviewLines.map((line) => ({ item_id: line.itemId, quantity: line.quantity })),
+          items: reviewLines.map((line) => ({
+            item_id: line.itemId,
+            variant_id: line.variantId,
+            quantity: line.quantity,
+          })),
           latitude: coords?.latitude ?? null,
           longitude: coords?.longitude ?? null,
           accuracy: coords?.accuracy ?? null,
@@ -886,6 +961,7 @@ function GuestAppBody({
         setCart({});
         setReviewing(false);
         setConfirmation(result);
+        toast(t('toastOrderSent'), 'good');
         void refreshAll();
       } catch (error) {
         // A network failure is the one case where we genuinely do not know
@@ -997,27 +1073,24 @@ function GuestAppBody({
               className="size-10 rounded-lg object-cover"
             />
           )}
-          <div>
-            <h1 className="text-[22px] font-bold tracking-tight">{restaurant.name}</h1>
+          <div className="min-w-0">
+            <h1 className="truncate text-[22px] font-bold tracking-tight">{restaurant.name}</h1>
             <p className="text-xs text-ink-500">{t('table')} {table.label}</p>
           </div>
-        </div>
-        {restaurant.welcome_message && <p className="mt-3 text-sm text-ink-600">{restaurant.welcome_message}</p>}
 
-        {/* First visit: the language comes before anything else, because
-            every word below it is in a language the guest may not read.
-            Afterwards it shrinks into the header, still one tap away —
-            a choice you cannot change is a trap, and somebody will hand
-            this phone to the person across the table. */}
-        {ready && !chosen ? (
-          <div className="mt-4">
-            <LanguagePicker variant="welcome" />
+          {/* The name, the table and the way to change language. Nothing
+              else: the welcome message, the address and the hours all had
+              their moment on the screen before this one, and repeating
+              them above every screen pushes the menu down the page on the
+              device with the least of it to spare.
+
+              A choice you cannot change is a trap — somebody will hand
+              this phone across the table — so the picker stays, as a
+              corner control rather than a question. */}
+          <div className="ml-auto">
+            <LanguagePicker variant="dropdown" />
           </div>
-        ) : (
-          <div className="mt-3 flex justify-end">
-            <LanguagePicker variant="header" />
-          </div>
-        )}
+        </div>
       </header>
 
       <div role="tablist" aria-label={t('menuTab')} className="mt-4 flex gap-2 px-5">
@@ -1051,7 +1124,9 @@ function GuestAppBody({
         <p className="mx-5 mt-4 rounded-lg bg-ink-100 px-3 py-2 text-sm text-ink-700">
           {branch.ordering_paused
             ? branch.ordering_paused_reason ?? t('orderingPaused')
-            : t('orderingUnavailableTable')}
+            : closedNow
+              ? t('closedForOrders')
+              : t('orderingUnavailableTable')}
         </p>
       )}
 
@@ -1230,7 +1305,17 @@ function GuestAppBody({
 
               <ul className="mt-3 space-y-3">
                 {rows.map((item) => {
-                  const qty = cart[item.id] ?? 0;
+                  // Across every portion of it: two sizes of the same
+                  // biryani is still "3 biryani" to the person who ordered.
+                  const qty = Object.entries(cart).reduce(
+                    (n, [key, q]) => (readKey(key).itemId === item.id ? n + q : n),
+                    0,
+                  );
+                  const choices = item.menu_item_variants.filter((v) => v.is_available);
+                  // A dish sold two ways cannot be added without asking
+                  // which, so for those the button opens the dish instead
+                  // of guessing. One way, or none, adds as it always did.
+                  const needsChoice = choices.length > 1;
                   const available = item.is_available && !category.is_paused && !orderingBlocked;
                   return (
                     <li
@@ -1246,7 +1331,17 @@ function GuestAppBody({
                     >
                       <ItemPhoto item={item} />
 
-                      <div className="min-w-0 flex-1">
+                      {/* The whole row opens the dish. The buttons inside
+                          it stop the event, so Add still only adds. */}
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setDetail(item)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetail(item); }
+                        }}
+                        className="min-w-0 flex-1 cursor-pointer text-left"
+                      >
                         {/* wrap, not truncate: the photo takes 100px of a
                             375px phone, and "Paneer Tikka" next to a
                             Bestseller pill does not fit on one line. A dish
@@ -1283,11 +1378,28 @@ function GuestAppBody({
                         (qty === 0 ? (
                           <button
                             type="button"
-                            onClick={() => { setCart((c) => ({ ...c, [item.id]: 1 })); toast(t('addedToCart')); }}
+                            onClick={() => {
+                              if (needsChoice) { setDetail(item); return; }
+                              const key = cartKey(item.id, null);
+                              setCart((c) => ({ ...c, [key]: 1 }));
+                              toast(t('addedToCart'));
+                            }}
                             className="pressable h-fit shrink-0 self-center rounded-lg px-3 py-1.5 text-sm font-semibold"
                             style={{ background: 'var(--action)', color: 'var(--on-action)' }}
                           >
                             {t('add')}
+                          </button>
+                        ) : needsChoice ? (
+                          /* Several portions of this dish may be in the
+                             cart at once, and a single pair of arrows on
+                             the row cannot say which one it would change.
+                             The count, and a tap back into the dish. */
+                          <button
+                            type="button"
+                            onClick={() => setDetail(item)}
+                            className="pressable h-fit shrink-0 self-center rounded-lg px-3 text-sm font-semibold ring-1 ring-ink-300"
+                          >
+                            {qty} ·&nbsp;{t('add')}
                           </button>
                         ) : (
                           <div className="flex h-fit shrink-0 items-center gap-2 self-center rounded-lg ring-1 ring-ink-300">
@@ -1296,9 +1408,10 @@ function GuestAppBody({
                               aria-label={`${t('oneFewer')} ${own(item.name, item.name_translations)}`}
                               onClick={() =>
                                 setCart((c) => {
+                                  const key = cartKey(item.id, null);
                                   const next = { ...c };
-                                  if ((next[item.id] ?? 0) <= 1) delete next[item.id];
-                                  else next[item.id] = next[item.id]! - 1;
+                                  if ((next[key] ?? 0) <= 1) delete next[key];
+                                  else next[key] = next[key]! - 1;
                                   return next;
                                 })
                               }
@@ -1310,7 +1423,12 @@ function GuestAppBody({
                             <button
                               type="button"
                               aria-label={`${t('oneMore')} ${own(item.name, item.name_translations)}`}
-                              onClick={() => setCart((c) => ({ ...c, [item.id]: (c[item.id] ?? 0) + 1 }))}
+                              onClick={() =>
+                                setCart((c) => {
+                                  const key = cartKey(item.id, null);
+                                  return { ...c, [key]: (c[key] ?? 0) + 1 };
+                                })
+                              }
                               className="px-2.5 py-1.5 text-sm font-semibold text-ink-700"
                             >
                               +
@@ -1400,11 +1518,42 @@ function GuestAppBody({
         />
       )}
 
+      {detail && (
+        <DishSheet
+          name={own(detail.name, detail.name_translations)}
+          description={
+            detail.short_description
+              ? own(detail.short_description, detail.description_translations)
+              : null
+          }
+          imageUrl={photoFor(detail)}
+          nonVeg={detail.diet === 'non_veg'}
+          bestseller={detail.is_bestseller}
+          recommended={detail.is_recommended}
+          basePaise={priceOf(detail)}
+          compareAtPaise={detail.compare_at_paise}
+          variants={detail.menu_item_variants}
+          onClose={() => setDetail(null)}
+          onAdd={(variantId, quantity) => {
+            const key = cartKey(detail.id, variantId);
+            setCart((c) => ({ ...c, [key]: (c[key] ?? 0) + quantity }));
+            setDetail(null);
+            toast(t('addedToCart'));
+          }}
+        />
+      )}
+
       {reviewing && (
         <ReviewSheet
           suggestions={suggestions}
           inCart={cart}
-          onAddSuggestion={(id) => { setCart((c) => ({ ...c, [id]: (c[id] ?? 0) + 1 })); toast(t('addedToCart')); }}
+          onAddSuggestion={(id) => {
+                setCart((c) => {
+                  const key = cartKey(id, null);
+                  return { ...c, [key]: (c[key] ?? 0) + 1 };
+                });
+                toast(t('addedToCart'));
+              }}
           lines={reviewLines}
           totalPaise={cartTotal}
           pricesIncludeTax={branch.prices_include_tax}

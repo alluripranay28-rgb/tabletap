@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { createServiceClient } from '@/lib/supabase/service';
+import { isOpenNow } from '@tabletap/shared';
 import { GuestApp } from './guest-app';
 
 export const dynamic = 'force-dynamic';
@@ -130,6 +131,21 @@ export default async function TablePage({ params }: { params: Promise<{ code: st
       categories={categories ?? []}
       items={items ?? []}
       requestTypes={dedupeByKey(requestTypes ?? [])}
+      /* Worked out here, where reading a clock during render is what a
+         server component is for. The client re-checks it on a timer: a
+         table that sat down at ten to closing should stop being able to
+         order at closing, not at their next reload.
+
+         Only when hours have actually been set. isOpenNow answers false
+         for a branch with no rows, and a restaurant that has not filled
+         in its hours yet means "we did not say", not "we are shut" —
+         defaulting to shut would silently close every new restaurant on
+         the platform the day it onboards. */
+      closedAtLoad={
+        branch!.operating_hours?.length
+          ? !isOpenNow(branch!.operating_hours, branch!.timezone)
+          : false
+      }
     />
   );
 }

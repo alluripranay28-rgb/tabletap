@@ -6,6 +6,7 @@ import { AppearanceChoice } from '@/components/appearance';
 import { ChangePasswordForm } from '@/app/account/form';
 import { SoundSettings } from '@/app/account/sound';
 import { SignOut } from '@/app/account/sign-out';
+import { PushToggle } from '@/components/push-toggle';
 
 /**
  * Your own account, without leaving the screen you are on.
@@ -101,7 +102,15 @@ export function AccountCard({
           <div className="[&_section]:mt-0 [&_section]:rounded-none [&_section]:border-0 [&_section]:p-0 [&_section]:pt-0">
             {tab === 'password' && <ChangePasswordForm email={email} />}
             {tab === 'alerts' && (
-              <SoundSettings staffId={staffId} enabled={soundEnabled} language={soundLanguage} />
+              <div className="grid gap-4">
+                {/* Both kinds of alert in one place. The push switch used to
+                    sit in the header, where it said "Alerts blocked" at
+                    everyone all day and could not say anything more. Here
+                    it has room to explain itself, next to the other switch
+                    that decides whether this device tells you things. */}
+                <PushToggle />
+                <SoundSettings staffId={staffId} enabled={soundEnabled} language={soundLanguage} />
+              </div>
             )}
             {tab === 'appearance' && (
               <div>

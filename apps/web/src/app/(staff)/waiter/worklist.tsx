@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { formatPaise, parseRupeesToPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
@@ -105,6 +105,36 @@ export function Worklist({
     return () => clearInterval(timer);
   }, []);
 
+  /**
+   * The row leaves on the tap, not on the round trip.
+   *
+   * Marking an item served is the heaviest RPC on the staff side: it takes
+   * two row locks, consumes stock against the recipe — one stock_movements
+   * row per ingredient — rolls the parent order up and re-checks whether
+   * the session can be billed. Then the screen was refetching two views,
+   * one a four-branch UNION and the other three lateral joins per table.
+   * Then the branch channel echoed item.served back and refetched both
+   * again. The waiter stood at the table holding a plate watching a
+   * disabled button, and every other button on the screen was disabled
+   * too, so they could not even get on with the next one.
+   *
+   * None of that work got faster here. What changed is that the waiter
+   * stopped waiting to see it: the task is removed from the list in the
+   * same render as the tap, and the server catches up underneath. If it
+   * fails, the refresh in the error path puts the row back and the message
+   * says so — which is the honest order of events, because the row really
+   * is gone from this waiter's work either way.
+   *
+   * The kitchen has done this since it was written; the waiter screen was
+   * simply never given the same treatment.
+   */
+  const [optimistic, applyOptimistic] = useOptimistic(
+    tasks,
+    (rows: Task[], doneKey: string) => rows.filter((r) => r.task_id !== doneKey),
+  );
+
+  const [, startTransition] = useTransition();
+
   const seq = useRef(0);
   const refresh = useCallback(async () => {
     const mine = ++seq.current;
@@ -146,27 +176,32 @@ export function Worklist({
     },
   });
 
-  async function run(key: string, work: () => Promise<unknown>) {
-    if (busyId) return;
+  function run(key: string, work: () => Promise<unknown>) {
+    if (busyId === key) return;
     setErrors((e) => {
       const next = { ...e };
       delete next[key];
       return next;
     });
     setBusyId(key);
-    try {
-      await work();
-      await refresh();
-    } catch (error) {
-      const message = error instanceof RpcError ? error.message : 'That did not go through. Nothing was changed.';
-      setErrors((e) => ({ ...e, [key]: message }));
-    } finally {
-      setBusyId(null);
-    }
+    startTransition(async () => {
+      applyOptimistic(key);
+      try {
+        await work();
+        await refresh();
+      } catch (error) {
+        const message = error instanceof RpcError ? error.message : 'That did not go through. Nothing was changed.';
+        setErrors((e) => ({ ...e, [key]: message }));
+        // Put it back: the optimistic removal was a guess, and it was wrong.
+        await refresh();
+      } finally {
+        setBusyId(null);
+      }
+    });
   }
 
-  const mine = tasks.filter((t) => t.waiter_id === staffId || t.waiter_id === null);
-  const others = tasks.filter((t) => t.waiter_id !== staffId && t.waiter_id !== null);
+  const mine = optimistic.filter((t) => t.waiter_id === staffId || t.waiter_id === null);
+  const others = optimistic.filter((t) => t.waiter_id !== staffId && t.waiter_id !== null);
   const shown = wholeFloor ? [...mine, ...others] : mine;
 
   const myTables = tables.filter((t) => t.waiter_id === staffId);
@@ -277,7 +312,7 @@ export function Worklist({
                       ) : task.task_kind === 'food_ready' ? (
                         <button
                           type="button"
-                          disabled={busyId !== null}
+                          disabled={busyId === key}
                           onClick={() => void run(key, () => markItemServed(supabase, task.task_id))}
                           className="pressable rounded-lg bg-ok px-4 py-1.5 text-sm font-semibold text-ink-50 disabled:opacity-40"
                         >
@@ -287,7 +322,7 @@ export function Worklist({
                         <>
                           <button
                             type="button"
-                            disabled={busyId !== null}
+                            disabled={busyId === key}
                             onClick={() =>
                               void run(key, () => resolveServiceRequest(supabase, task.task_id, 'acknowledge'))
                             }
@@ -297,7 +332,7 @@ export function Worklist({
                           </button>
                           <button
                             type="button"
-                            disabled={busyId !== null}
+                            disabled={busyId === key}
                             onClick={() =>
                               void run(key, () => resolveServiceRequest(supabase, task.task_id, 'complete'))
                             }
@@ -309,7 +344,7 @@ export function Worklist({
                       ) : task.task_kind === 'table_cleaning' ? (
                         <button
                           type="button"
-                          disabled={busyId !== null}
+                          disabled={busyId === key}
                           onClick={() => void run(key, () => completeTableCleaning(supabase, task.task_id))}
                           className="pressable rounded-lg bg-[var(--action)] px-4 py-1.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40"
                         >

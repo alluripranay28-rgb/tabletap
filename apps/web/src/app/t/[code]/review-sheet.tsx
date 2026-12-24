@@ -11,6 +11,8 @@ export type ReviewLine = {
   name: string;
   /** Resolved by the caller: the restaurant's own photo, else the library's. */
   imageUrl: string | null;
+  /** Null when the dish is sold one way; place_order resolves that itself. */
+  variantId: string | null;
   variantName: string | null;
   quantity: number;
   unitPaise: number;
