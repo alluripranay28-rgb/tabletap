@@ -23,7 +23,8 @@ toggle does not appear.
 
 **This schema now runs on a live Supabase project**: `TableTap`,
 `jpqdsybyovomkaisrlmp`, in `ap-south-1` (Mumbai), Postgres 17.12. All 79
-migrations are applied and recorded. It currently holds 114 tables, 30 views,
+migrations are applied **and recorded** — those are two different facts, and
+they came apart here once; see below. It currently holds 114 tables, 30 views,
 440 policies, 76 triggers, 327 indexes and 190 functions of our own, 111 of
 them callable by a client and 13 of those reachable by a guest.
 
@@ -119,6 +120,32 @@ select has_column_privilege('authenticated', 'staff', 'full_name', 'update');   
 **Do not apply `supabase/seed.sql` to production.** It creates a restaurant,
 staff and a dinner service. There is nothing in the file that stops you, so
 this is the warning.
+
+### Applied is not the same as recorded
+
+`supabase_migrations.schema_migrations` is what the CLI consults to decide
+what still needs running. A migration applied over a direct connection —
+`psql`, a one-off script, anything that is not `supabase db push` or the
+MCP's apply — changes the schema and writes nothing there. The database is
+then correct and its ledger is not, and the next `supabase db push` tries to
+re-run work that is already done.
+
+That had happened here: 60 rows against 79 files. Nineteen migrations were
+applied directly, and three more were recorded by the MCP under a timestamp
+version (`20261223171505`) while their file is named `0058_…`, which the CLI
+does not match to the file either. Both are now recorded under the version
+their filename carries, one row per file, `0001` through `0079`.
+
+Check it before every deploy, because it fails silently in the direction that
+looks fine:
+
+```sql
+select count(*) from supabase_migrations.schema_migrations;
+```
+
+against `ls supabase/migrations/*.sql | wc -l`. If the ledger is short, find
+which files are missing from it and insert a row per file — `version` being
+the filename's leading digits — rather than re-running the SQL.
 
 ## 2 · Auth
 
