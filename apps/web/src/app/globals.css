@@ -248,6 +248,9 @@ body {
 /* A thing arriving with weight: a badge, a count, a tick on a served item.
    Scale from small rather than sliding, because these have no direction to
    come from — they simply were not there a moment ago. */
+@keyframes up {
+  from { opacity: 0; transform: translateY(14px); }
+}
 @keyframes popIn {
   from { opacity: 0; transform: scale(0.4); }
   to   { opacity: 1; transform: none; }
@@ -286,6 +289,15 @@ body {
 .animate-glow   { animation: glowRing 2s ease-in-out 3; }
 .animate-nudge  { animation: nudge 300ms ease-out; }
 
+/* The welcome screen's own entrance, and only its own: the reference runs
+   `up .6s ease-out backwards` on every child of .wbody, 100ms apart. It is
+   deliberately not .animate-rise — that is 6px over 220ms, for a row that
+   changes while you are looking at it. This is 14px over 600ms, for a
+   screen opening for the first time after a scan. `backwards` holds each
+   child at its start until its delay elapses, so nothing flashes into
+   place and then animates. The reference uses `up` nowhere else. */
+.animate-up     { animation: up 600ms ease-out backwards; }
+
 /* A live list that fills in rather than appearing all at once. Capped at
    six: past that the last row waits long enough to feel like a bug, and a
    kitchen list can be forty rows long. */
@@ -310,6 +322,7 @@ body {
   .animate-toast,
   .animate-glow,
   .animate-nudge,
+  .animate-up,
   .animate-steam,
   .animate-sway,
   .animate-zoom,

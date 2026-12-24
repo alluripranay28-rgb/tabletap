@@ -70,11 +70,17 @@ export function WelcomeScreen({
       ? t('closedToday')
       : null;
 
+  // The band's own height, not padding's idea of it. The reference fixes
+  // .banner at 190px and lets the drawing cover it; ours was 203px because
+  // it grew to whatever its contents needed, which meant the illustration
+  // was cropped differently on every phone.
+  const initial = restaurantName.trim().charAt(0).toUpperCase() || '?';
+
   return (
-    <div className="min-h-dvh pb-10" style={{ background: 'var(--bg)' }}>
-      {/* ---- the band: who and where ---------------------------------- */}
+    <div className="min-h-dvh pb-10 text-center" style={{ background: 'var(--bg)' }}>
+      {/* ---- the band: 190px, as .banner ------------------------------ */}
       <header
-        className="relative overflow-hidden px-6 pb-8 pt-7"
+        className="relative h-[190px] overflow-hidden"
         style={{ background: 'var(--action)', color: 'var(--on-action)' }}
       >
         {/* The restaurant's own photograph where it has one, as the
@@ -92,15 +98,15 @@ export function WelcomeScreen({
               aria-hidden
               className="animate-zoom pointer-events-none absolute inset-0 size-full object-cover"
             />
-            {/* The name and pills sit on top, and a photograph is not a
-                background colour: without this the text lands on whatever
-                the picture happens to be and some of it becomes unreadable. */}
+            {/* The name sits on top, and a photograph is not a background
+                colour: without this the text lands on whatever the picture
+                happens to be and some of it becomes unreadable. */}
             <div
               aria-hidden
               className="pointer-events-none absolute inset-0"
               style={{
                 background:
-                  'linear-gradient(to bottom, color-mix(in srgb, var(--action) 55%, transparent), color-mix(in srgb, var(--action) 88%, transparent))',
+                  'linear-gradient(to bottom, color-mix(in srgb, var(--action) 45%, transparent), color-mix(in srgb, var(--action) 88%, transparent))',
               }}
             />
           </>
@@ -119,48 +125,66 @@ export function WelcomeScreen({
           </>
         )}
 
+        {/* .bopen: the open/closed word is a tag pinned to the band's own
+            top-right corner, white on the picture, not a pill in a row
+            below the name. It is the first thing a guest checks and the
+            reference puts it where the eye already is. */}
+        <span
+          className="absolute right-2.5 top-2.5 rounded-full border px-2 py-px text-[11px] font-bold"
+          style={{ background: '#FFFFFF', color: '#292524', borderColor: '#FFFFFF' }}
+        >
+          {open ? t('openNow') : t('closedNow')}
+        </span>
+
         {/* Only once a language has been chosen. On a first visit the full
             picker sits below, under the greeting, and showing both put the
             same three buttons on the screen twice. */}
-        <div className="relative flex min-h-[1.75rem] justify-end">
-          {ready && chosen && <LanguagePicker variant="header" />}
-        </div>
-
-        <div className="relative mt-2 flex flex-col items-center text-center">
-          {logoUrl && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={logoUrl}
-              alt=""
-              width={64}
-              height={64}
-              className="mb-3 size-16 rounded-2xl object-cover ring-2 ring-white/40"
-            />
-          )}
-          <h1 className="text-[1.75rem] font-bold leading-tight tracking-tight">
-            {restaurantName}
-          </h1>
-          {tagline && <p className="mt-1 text-sm opacity-90">{tagline}</p>}
-
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            <span className="rounded-full bg-white/20 px-3.5 py-1.5 text-sm font-medium">
-              {t('table')} {tableLabel}
-            </span>
-            {hoursLine && (
-              <span className="rounded-full bg-white/20 px-3.5 py-1.5 text-sm font-medium">
-                {open ? hoursLine : t('closedNow')}
-              </span>
-            )}
+        {ready && chosen && (
+          <div className="absolute left-2.5 top-2.5">
+            <LanguagePicker variant="header" />
           </div>
+        )}
+
+        {/* The name stays on the band, where the owner's own reference
+            screenshot puts it. The prototype carries it below, in the h1,
+            but that was settled earlier against a picture they supplied
+            and is not a measurement to be corrected. */}
+        {/* 40px of floor, not 20: the logo straddles the band's bottom
+            edge by 34, and at 20 it sat across the tagline's last line.
+            Measured, not guessed — the overlap was 14px. */}
+        <div className="absolute inset-x-0 bottom-0 px-6 pb-10">
+          <p className="text-[26px] font-bold leading-tight tracking-tight">{restaurantName}</p>
+          {tagline && <p className="mt-1 text-sm opacity-90">{tagline}</p>}
         </div>
       </header>
 
-      {/* ---- the greeting --------------------------------------------- */}
-      <section className="px-6 pt-6">
-        <h2 className="text-xl font-semibold" style={{ color: 'var(--text)' }}>
+      {/* ---- .wbody: 0 18px 22px, 10px between children ---------------- */}
+      <div className="grid gap-2.5 px-[18px] pb-[22px]">
+        {/* .wlogo: 68px, pulled up 34 so it straddles the band's edge, with
+            a 4px ring in the page's own card colour so it reads as cut out
+            of the band rather than laid on it. The initial stands in where
+            a restaurant has uploaded nothing, which on day one is all of
+            them — a grey circle would say the same thing worse. */}
+        <span
+          className="animate-pop z-10 -mt-[34px] grid size-[68px] shrink-0 justify-self-center place-items-center overflow-hidden rounded-full border-4"
+          style={{ background: 'var(--accent)', color: '#292524', borderColor: 'var(--surface)' }}
+        >
+          {logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logoUrl} alt="" width={68} height={68} className="size-full object-cover" />
+          ) : (
+            <b className="text-2xl font-extrabold leading-none">{initial}</b>
+          )}
+        </span>
+
+        <h1 className="animate-up text-[22px] font-bold leading-tight" style={{ color: 'var(--text)' }}>
           {f('welcomeToTable', { table: tableLabel })}
-        </h2>
-        <p className="mt-2 text-sm leading-relaxed" style={{ color: 'var(--muted)' }}>
+        </h1>
+
+        <p
+          className="animate-up text-sm leading-relaxed [animation-delay:100ms]"
+          style={{ color: 'var(--muted)' }}
+        >
           {/* The restaurant's own words where it has written any. Ours is the
               floor, not the default. */}
           {welcomeMessage ?? t('welcomeBlurb')}
@@ -170,18 +194,18 @@ export function WelcomeScreen({
             matters most: the first, before any of the words below have been
             read. It shrinks into the band above once a choice is made. */}
         {ready && !chosen && (
-          <div className="mt-5">
+          <div className="animate-up [animation-delay:200ms]">
             <LanguagePicker variant="welcome" />
           </div>
         )}
-      </section>
 
-      {/* ---- the facts a guest looks for ------------------------------- */}
-      {(hoursLine || address || phone) && (
-        <section className="mt-6 px-6">
+        {/* .info: a two-column description list on the soft tint, left
+            aligned inside a centred card, 10px corners and 12px of padding.
+            Ours was a divided white list that looked like a settings page. */}
+        {(hoursLine || address || phone) && (
           <dl
-            className="divide-y rounded-2xl px-4"
-            style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
+            className="animate-up m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-[10px] p-3 text-left text-sm [animation-delay:300ms]"
+            style={{ background: 'var(--color-soft)' }}
           >
             {hoursLine && <Fact label={t('hours')} value={hoursLine} />}
             {address && <Fact label={t('address')} value={address} />}
@@ -198,19 +222,21 @@ export function WelcomeScreen({
               />
             )}
           </dl>
-        </section>
-      )}
+        )}
 
-      {/* ---- the two ways on ------------------------------------------- */}
-      <div className="mt-7 space-y-3 px-6">
+        {/* .go: 54px tall, 16px type, and the glow the reference runs three
+            times a second and a half after the screen settles — late enough
+            that it reads as an invitation rather than as the page still
+            loading. */}
         <button
           type="button"
           onClick={onViewMenu}
-          className="w-full rounded-2xl py-4 text-base font-semibold transition active:scale-[0.99]"
+          className="animate-up pressable mt-1 min-h-[54px] w-full rounded-xl text-[16px] font-bold [animation-delay:400ms]"
           style={{ background: 'var(--action)', color: 'var(--on-action)' }}
         >
           {t('viewMenu')}
         </button>
+
         {/* Offered only when there is something to track. A button that leads
             to an empty list is a button that teaches people not to trust
             buttons. */}
@@ -218,7 +244,7 @@ export function WelcomeScreen({
           <button
             type="button"
             onClick={onTrackOrders}
-            className="w-full rounded-2xl py-4 text-base font-semibold transition active:scale-[0.99]"
+            className="animate-up pressable min-h-[54px] w-full rounded-xl text-[16px] font-semibold [animation-delay:500ms]"
             style={{
               background: 'transparent',
               color: 'var(--text)',
@@ -233,19 +259,23 @@ export function WelcomeScreen({
   );
 }
 
+
+/**
+ * One row of .info — and deliberately not a wrapper element.
+ *
+ * The reference's panel is `grid-template-columns:auto 1fr`, which only
+ * works if the dt and dd are children of the dl itself. Wrapping each pair
+ * in a div, as this did, made every row its own grid item and the labels
+ * stopped lining up with each other.
+ */
 function Fact({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div
-      className="flex items-start justify-between gap-6 py-3"
-      style={{ borderColor: 'var(--border)' }}
-    >
-      <dt className="shrink-0 text-sm" style={{ color: 'var(--muted)' }}>
-        {label}
-      </dt>
-      <dd className="text-right text-sm font-medium" style={{ color: 'var(--text)' }}>
+    <>
+      <dt style={{ color: 'var(--muted)' }}>{label}</dt>
+      <dd className="m-0 font-medium" style={{ color: 'var(--text)' }}>
         {value}
       </dd>
-    </div>
+    </>
   );
 }
 
