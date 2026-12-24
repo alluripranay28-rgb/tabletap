@@ -403,6 +403,7 @@ const STRINGS = {
   closedNow: { en: 'Closed right now', te: 'ప్రస్తుతం మూసి ఉంది', hi: 'अभी बंद है' },
   // Its opposite, for the tag on the band. The reference says "Open now";
   // the other two say the same in the register the rest of this file uses.
+  addedToCart: { en: 'Added to cart', te: 'కార్టులో చేర్చాం', hi: 'कार्ट में जोड़ा' },
   openNow: { en: 'Open now', te: 'ఇప్పుడు తెరిచి ఉంది', hi: 'अभी खुला है' },
   closedToday: { en: 'Closed today', te: 'ఈ రోజు సెలవు', hi: 'आज बंद' },
   hours: { en: 'Hours', te: 'వేళలు', hi: 'समय' },

@@ -6,6 +6,7 @@ import { formatPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
 import { placeOrder, RpcError, type CartLine } from '@/lib/rpc';
 import { EmptyState } from '@/components/ui';
+import { Sheet } from '@/components/sheet';
 
 // --- the shapes PostgREST returns ------------------------------------
 
@@ -625,18 +626,7 @@ function OptionSheet({
     addons.reduce((n, a) => n + a.price_paise, 0);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-ink-900/40 sm:items-center">
-      <div className="animate-sheet surface max-h-[85vh] w-full overflow-y-auto rounded-t-2xl p-5 sm:max-w-md sm:rounded-2xl">
-        <div className="flex items-start justify-between gap-3">
-          <h2 className="text-base font-semibold text-ink-900">{item.name}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg px-2 py-1 text-sm text-ink-500 hover:bg-ink-100"
-          >
-            Close
-          </button>
-        </div>
+    <Sheet title={item.name} onClose={onClose}>
 
         {variants.length > 0 && (
           <fieldset className="mt-4">
@@ -727,8 +717,8 @@ function OptionSheet({
               ? 'Choose a size'
               : `Add · ${formatPaise(unit)}`}
         </button>
-      </div>
-    </div>
+      
+    </Sheet>
   );
 }
 
@@ -761,20 +751,11 @@ function Pad({
   onSend: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-ink-900/40">
-      <div className="animate-sheet surface max-h-[85vh] w-full overflow-y-auto rounded-t-2xl p-5 sm:max-w-lg sm:rounded-2xl">
-        <div className="flex items-start justify-between gap-3">
-          <h2 className="text-base font-semibold text-ink-900">
-            Table {tableLabel} · {lines.length} {lines.length === 1 ? 'line' : 'lines'}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg px-2 py-1 text-sm text-ink-500 hover:bg-ink-100"
-          >
-            Keep adding
-          </button>
-        </div>
+    <Sheet
+      title={`Table ${tableLabel} · ${lines.length} ${lines.length === 1 ? 'line' : 'lines'}`}
+      closeLabel="Keep adding"
+      onClose={onClose}
+    >
 
         <ul className="mt-4 divide-y divide-ink-100">
           {lines.map((l) => (
@@ -839,7 +820,7 @@ function Pad({
         >
           {busy ? 'Sending…' : `Place order · ${formatPaise(total)}`}
         </button>
-      </div>
-    </div>
+      
+    </Sheet>
   );
 }

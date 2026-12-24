@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { formatPaise, parseRupeesToPaise } from '@tabletap/shared';
 import type { BillLine, BillRow } from './types';
+import { Sheet } from '@/components/sheet';
 
 type Mode = 'menu' | 'reopen' | 'void' | 'correct' | 'refund' | 'discount' | 'comp' | 'code' | 'points';
 
@@ -131,16 +132,15 @@ export function BillPanel({
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-      <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-ink-900/50" />
-
-      <div className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-2xl surface p-5 shadow-xl">
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 className="text-base font-semibold text-ink-900">{bill.invoice_number}</h2>
-          <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${STATUS_TONE[bill.status] ?? STATUS_TONE.draft}`}>
-            {bill.status.replace(/_/g, ' ')}
-          </span>
-        </div>
+    <Sheet
+      title={bill.invoice_number}
+      onClose={onClose}
+      aside={
+        <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${STATUS_TONE[bill.status] ?? STATUS_TONE.draft}`}>
+          {bill.status.replace(/_/g, ' ')}
+        </span>
+      }
+    >
         <p className="text-sm text-ink-500">Table {bill.table_label}</p>
 
         <dl className="mt-3 space-y-1 text-sm">
@@ -581,8 +581,8 @@ export function BillPanel({
         >
           Close
         </button>
-      </div>
-    </div>
+      
+    </Sheet>
   );
 }
 

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { formatPaise } from '@tabletap/shared';
 import type { FloorRow, WaiterOption } from './types';
+import { Sheet } from '@/components/sheet';
 
 type Action = 'transfer' | 'merge' | 'assign';
 
@@ -64,14 +65,11 @@ export function TableActions({
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-      <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-ink-900/50" />
-
-      <div className="relative max-h-[88dvh] w-full max-w-sm overflow-y-auto rounded-2xl surface p-5 shadow-xl">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-base font-semibold text-ink-900">Table {table.label}</h2>
-          <span className="text-xs capitalize text-ink-500">{table.state.replace(/_/g, ' ')}</span>
-        </div>
+    <Sheet
+      title={`Table ${table.label}`}
+      onClose={onClose}
+      aside={<span className="text-xs capitalize text-ink-500">{table.state.replace(/_/g, ' ')}</span>}
+    >
 
         <dl className="mt-2 space-y-0.5 text-sm text-ink-600">
           {table.session_id && (
@@ -251,14 +249,6 @@ export function TableActions({
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="mt-3 w-full rounded-lg px-4 py-2 text-sm font-medium text-ink-600"
-        >
-          Close
-        </button>
-      </div>
-    </div>
+    </Sheet>
   );
 }

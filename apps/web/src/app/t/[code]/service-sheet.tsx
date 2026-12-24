@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useLocale } from './locale';
 import type { GuestStringKey } from '@tabletap/shared';
+import { Sheet } from '@/components/sheet';
 
 export type RequestType = {
   id: string;
@@ -55,17 +56,10 @@ export function ServiceSheet({
   const [note, setNote] = useState('');
 
   return (
-    <div className="fixed inset-0 z-30 flex items-end justify-center" role="dialog" aria-modal="true" aria-label="Ask for something">
-      <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/50" />
-
-      <div className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-2xl surface pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl">
-        <div className="sticky top-0 flex items-center justify-between border-b border-ink-200 surface px-5 py-3">
-          <h2 className="text-base font-semibold text-ink-900">{t('askForSomething')}</h2>
-          <button type="button" onClick={onClose} className="rounded-lg px-2 py-1 text-sm font-medium text-ink-600">{t('back')}</button>
-        </div>
+    <Sheet title={t('askForSomething')} closeLabel={t('back')} onClose={onClose} error={error}>
 
         {open.length > 0 && (
-          <ul className="border-b border-ink-100 px-5 py-3">
+          <ul className="border-b border-ink-100 pb-3">
             {open.map((request) => (
               <li key={request.id} className="flex items-baseline justify-between gap-3 py-1 text-sm">
                 <span className="min-w-0 flex-1 truncate text-ink-800">{request.type_label}</span>
@@ -77,7 +71,7 @@ export function ServiceSheet({
           </ul>
         )}
 
-        <div className="px-5 pt-3">
+        <div>
           <label htmlFor="service-note" className="text-xs font-medium text-ink-700">{t('anythingToAdd')}</label>
           <input
             id="service-note"
@@ -89,13 +83,7 @@ export function ServiceSheet({
           />
         </div>
 
-        {error && (
-          <p role="alert" className="mx-5 mt-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">
-            {error}
-          </p>
-        )}
-
-        <ul className="grid grid-cols-2 gap-2 px-5 py-4">
+        <ul className="grid grid-cols-2 gap-2">
           {types.map((type) => (
             <li key={type.id}>
               <button
@@ -111,12 +99,12 @@ export function ServiceSheet({
         </ul>
 
         {!types.length && (
-          <p className="px-5 pb-5 text-sm text-ink-500">
+          <p className="text-sm text-ink-500">
             This restaurant has not set up table requests. Please catch your server&rsquo;s eye.
           </p>
         )}
-      </div>
-    </div>
+      
+    </Sheet>
   );
 }
 

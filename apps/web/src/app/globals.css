@@ -297,9 +297,16 @@ body {
    through the animation or it lands off to one side. The overshoot in the
    easing is the reference's: a toast that settles back is read as having
    arrived, which matters when it is the only confirmation a waiter gets. */
+/* The reference writes this as translate(-50%, 24px), because it centres
+   the toast with left:50% and a transform, and an animation on the same
+   property simply wins. Tailwind v4 compiles -translate-x-1/2 to the
+   standalone `translate` property instead, so the two composed rather
+   than replaced each other and the toast sat half its width to the left.
+   The centring is done by a flex wrapper now, so this moves it on Y
+   only — the same 24px rise and 0.9 scale the reference has. */
 @keyframes toastIn {
-  from { opacity: 0; transform: translate(-50%, 24px) scale(0.9); }
-  to   { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  from { opacity: 0; transform: translateY(24px) scale(0.9); }
+  to   { opacity: 1; transform: none; }
 }
 
 /* A ring that breathes once or twice around something that has just become

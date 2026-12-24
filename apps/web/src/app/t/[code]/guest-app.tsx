@@ -28,6 +28,7 @@ import { OrderTracker, type TrackedOrder } from './order-tracker';
 import { ServiceSheet, type RequestType, type OpenRequest } from './service-sheet';
 import { BillPanel, type BillPreview } from './bill-panel';
 import { PaymentPanel, type GuestPayment } from './payment-panel';
+import { toast } from '@/components/toast';
 
 type Variant = { id: string; name: string; price_paise: number; is_default: boolean; is_available: boolean };
 type Item = {
@@ -1194,7 +1195,7 @@ function GuestAppBody({
                         (qty === 0 ? (
                           <button
                             type="button"
-                            onClick={() => setCart((c) => ({ ...c, [item.id]: 1 }))}
+                            onClick={() => { setCart((c) => ({ ...c, [item.id]: 1 })); toast(t('addedToCart')); }}
                             className="pressable h-fit shrink-0 self-center rounded-lg px-3 py-1.5 text-sm font-semibold"
                             style={{ background: 'var(--action)', color: 'var(--on-action)' }}
                           >
@@ -1313,7 +1314,7 @@ function GuestAppBody({
         <ReviewSheet
           suggestions={suggestions}
           inCart={cart}
-          onAddSuggestion={(id) => setCart((c) => ({ ...c, [id]: (c[id] ?? 0) + 1 }))}
+          onAddSuggestion={(id) => { setCart((c) => ({ ...c, [id]: (c[id] ?? 0) + 1 })); toast(t('addedToCart')); }}
           lines={reviewLines}
           totalPaise={cartTotal}
           pricesIncludeTax={branch.prices_include_tax}

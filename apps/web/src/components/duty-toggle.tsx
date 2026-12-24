@@ -3,6 +3,8 @@
 import { useCallback, useState, useTransition } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { RpcError, setDutyStatus } from '@/lib/rpc';
+import { Sheet } from '@/components/sheet';
+import { toast } from '@/components/toast';
 
 type Candidate = { id: string; full_name: string };
 
@@ -62,6 +64,7 @@ export function DutyToggle({
       try {
         const result = await setDutyStatus(createClient(), !onDuty, handoverTo, handoverNote);
         setOnDuty(result.is_on_duty);
+        toast(result.is_on_duty ? 'You are on duty' : 'You are off duty');
         setHandoverPrompt(null);
         setCandidates(null);
         setChosen('');
@@ -100,18 +103,14 @@ export function DutyToggle({
       {error && <p className="max-w-xs text-right text-xs text-err">{error}</p>}
 
       {handoverPrompt && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <button
-            type="button"
-            aria-label="Stay on duty"
-            onClick={() => {
-              setHandoverPrompt(null);
-              setCandidates(null);
-            }}
-            className="absolute inset-0 bg-ink-900/50"
-          />
-          <div className="relative w-full max-w-sm rounded-2xl surface p-5 text-left shadow-xl">
-            <h2 className="text-base font-semibold text-ink-900">Hand your tables over</h2>
+        <Sheet
+          title="Hand your tables over"
+          closeLabel="Stay on duty"
+          onClose={() => {
+            setHandoverPrompt(null);
+            setCandidates(null);
+          }}
+        >
             <p className="mt-1 text-sm text-ink-600">{handoverPrompt}</p>
 
             {candidates === null ? (
@@ -172,8 +171,8 @@ export function DutyToggle({
             >
               Stay on duty
             </button>
-          </div>
-        </div>
+          
+        </Sheet>
       )}
     </div>
   );
