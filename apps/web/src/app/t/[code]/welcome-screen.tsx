@@ -92,8 +92,11 @@ export function WelcomeScreen({
           style={{ background: '#ffffff', opacity: 0.08 }}
         />
 
-        <div className="relative flex justify-end">
-          <LanguagePicker variant="header" />
+        {/* Only once a language has been chosen. On a first visit the full
+            picker sits below, under the greeting, and showing both put the
+            same three buttons on the screen twice. */}
+        <div className="relative flex min-h-[1.75rem] justify-end">
+          {ready && chosen && <LanguagePicker variant="header" />}
         </div>
 
         <div className="relative mt-2 flex flex-col items-center text-center">
@@ -186,7 +189,7 @@ export function WelcomeScreen({
             {address && <Fact label={t('address')} value={address} />}
             {phone && (
               <Fact
-                label="Phone"
+                label={t('phone')}
                 value={
                   // A phone number on a phone should dial. Nothing else on
                   // this screen leaves the app, so it is the one link.

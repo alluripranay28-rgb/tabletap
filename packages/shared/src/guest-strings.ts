@@ -396,6 +396,7 @@ const STRINGS = {
   closedNow: { en: 'Closed right now', te: 'ప్రస్తుతం మూసి ఉంది', hi: 'अभी बंद है' },
   closedToday: { en: 'Closed today', te: 'ఈ రోజు సెలవు', hi: 'आज बंद' },
   hours: { en: 'Hours', te: 'వేళలు', hi: 'समय' },
+  phone: { en: 'Phone', te: 'ఫోను', hi: 'फ़ोन' },
   address: { en: 'Address', te: 'చిరునామా', hi: 'पता' },
   viewMenu: { en: 'View menu', te: 'మెనూ చూడండి', hi: 'मेन्यू देखें' },
   trackMyOrders: { en: 'Track my orders', te: 'నా ఆర్డర్లు చూడండి', hi: 'मेरे ऑर्डर देखें' },
