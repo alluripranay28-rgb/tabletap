@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server';
 import { can, getStaffIdentity } from '@/lib/auth';
-import { Card, EmptyState, Money, NotBuiltYet, Pill } from '@/components/ui';
+import { Card, EmptyState, Money, Pill } from '@/components/ui';
 import { FloorBoard } from './floor-board';
 import { BillsBoard } from './bills-board';
 import { Complaints, type ComplaintRow } from './complaints';
@@ -154,12 +154,6 @@ export default async function ManagerPage() {
           canResolve={can(identity, 'ops.resolve_complaints')}
         />
       </div>
-
-      <NotBuiltYet
-        what="The drag-and-drop floor-plan editor — tables sit in a grid, not at their stored pos_x/pos_y"
-        modules="16"
-        calls={[]}
-      />
     </div>
   );
 }

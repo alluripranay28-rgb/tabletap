@@ -22,10 +22,10 @@ toggle does not appear.
 ## Before anything else
 
 **This schema now runs on a live Supabase project**: `TableTap`,
-`jpqdsybyovomkaisrlmp`, in `ap-south-1` (Mumbai), Postgres 17.12. All 72
-migrations are applied and recorded. It currently holds 114 tables, 27 views,
-434 policies, 76 triggers, 325 indexes and 189 functions of our own, 111 of
-them callable by a client.
+`jpqdsybyovomkaisrlmp`, in `ap-south-1` (Mumbai), Postgres 17.12. All 79
+migrations are applied and recorded. It currently holds 114 tables, 30 views,
+440 policies, 76 triggers, 327 indexes and 190 functions of our own, 111 of
+them callable by a client and 13 of those reachable by a guest.
 
 At the first live apply, when there were 53 migrations, the project was
 checked against the PGlite build object by object — 114 tables, 23 views, 434
@@ -60,7 +60,7 @@ a property of the schema — they are properties of the platform:
    only thing between a guest key and an empty `invoices` table was that
    PostgREST exposes no TRUNCATE verb. 0043 takes those back.
 4. **The same default applies to functions.** 277 of the functions in
-   `public` were callable by `anon`, against a design that grants 9. Each
+   `public` were callable by `anon`, against a design that grants 13. Each
    fails closed on its own authorisation check, which is why this was
    hardening and not an incident — but 0045 restores the grant list, so that
    claim does not have to hold for all 277 forever.
@@ -71,8 +71,7 @@ Supabase's own linter then reported one view running as its owner
 why the remaining three findings were deliberately left. Neither role holds
 `CREATE` on any schema, so the unpinned paths were never exploitable.
 
-Expect the first deployExpect the first deploy
-to surface environment problems the test suite structurally cannot:
+Expect the first deploy to surface environment problems the test suite structurally cannot:
 connection limits, cold starts, the real cost of Realtime, and whatever your
 provider does to long-lived WebSocket connections.
 
@@ -143,6 +142,7 @@ docker build \
   --build-arg NEXT_PUBLIC_SUPABASE_URL=https://<ref>.supabase.co \
   --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon key> \
   --build-arg NEXT_PUBLIC_APP_URL=https://order.example.com \
+  --build-arg NEXT_PUBLIC_VAPID_PUBLIC_KEY=<vapid public key> \
   -t tabletap-web .
 ```
 
@@ -167,21 +167,100 @@ when it cannot, which is correct for "should this container get a guest".
 docker build -f Dockerfile.worker -t tabletap-worker .
 ```
 
-Needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. **Run exactly one.** The
-sweeps are idempotent, so a second is harmless to the data, but it would
-double every WhatsApp send attempt.
+### The worker's names are not the web app's
 
-Without it, five modules look complete in the database and do nothing:
-reminders and escalation (15), WhatsApp (33, 34), event retention (7),
-subscription lifecycle and billing (58, 59), low-stock alerts (50) — plus
-expired approvals (47). The admin console's "Scheduled work" panel reads
-`job_runs` and says "No job has ever run" when this is not deployed, which is
-the one place that failure is visible.
+`SUPABASE_URL`, **not** `NEXT_PUBLIC_SUPABASE_URL`. This is the single most
+likely thing to go wrong, because the two values are identical and the names
+are not: an environment that already runs the web app looks complete and the
+worker will not start in it.
+
+It fails loudly, which is the one mercy here:
+
+```
+Error: SUPABASE_URL is not set — see apps/worker/.env.example
+```
+
+That is this repository's own `.env.local` as it stands: it carries
+`NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, so the worker
+refuses to start locally until `SUPABASE_URL` is added with the same value.
+
+`apps/worker/.env.example` is the full list and is kept current. Only the
+first row below is required; everything else degrades rather than fails:
+
+| Variable | Without it |
+|---|---|
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | the worker will not start |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | push is skipped each pass; queued notifications simply sit |
+| `WHATSAPP_API_BASE`, `WHATSAPP_ACCESS_TOKEN` | WhatsApp is skipped and says so on startup |
+| `PUSH_BATCH`, `WHATSAPP_BATCH` | sensible defaults (50, 25) |
+
+The VAPID pair must be **the same pair** the web app was built with. The
+worker signs with the private key, the browser subscribed with the public
+one, and a mismatch is rejected by the push service per message — visible
+only in `notification_deliveries.error_code`.
+
+**Run exactly one.** The sweeps are idempotent, so a second is harmless to
+the data, but it would double every WhatsApp send attempt.
+
+Without it, several modules look complete in the database and do nothing:
+reminders and escalation (15), WhatsApp (33, 34), push (62), event retention
+(7), subscription lifecycle and billing (58, 59), low-stock alerts (50),
+expired approvals (47), integration health (61) and the duty-session sweep
+(48). The admin console's "Scheduled work" panel reads `job_runs` and says
+"No job has ever run" when this is not deployed, which is the one place that
+failure is visible.
 
 `npm run worker:once` is a single pass of every sweep, for a cron entry or a
-Supabase scheduled function instead of a resident process.
+Supabase scheduled function instead of a resident process. It is also how to
+check the worker before leaving it running:
 
-## 5 · Realtime
+```bash
+npm run worker:once   # exit 0, and a line per job
+```
+
+A healthy pass names every job on startup, says whether the optional senders
+are on, and records one `job_runs` row per sweep:
+
+```sql
+select job_name, outcome, affected from job_runs order by id desc limit 10;
+```
+
+Every row should read `ok`. A pass verified against the live project this way
+ran all nine jobs at `ok` with exit 0, `integration_health` the only one with
+work to do. `outcome = 'failed'` carries the reason in `error_message`; the
+worker records it and keeps going rather than exiting, so a failing sweep is
+visible only here and in the admin console.
+
+A pass is safe to run against a quiet system, but it is not inert: it can
+send push and WhatsApp. Before running one anywhere real, check there is
+nothing queued you did not mean to release:
+
+```sql
+select (select count(*) from notification_deliveries
+         where channel = 'web_push' and status in ('queued','sending')) as push,
+       (select count(*) from whatsapp_messages
+         where status in ('queued','pending'))                          as whatsapp;
+```
+
+## 5 · The installable staff app
+
+The staff screens register `/sw.js` and ship a manifest, so a tablet can
+install TableTap to its home screen. Two things this needs from a
+deployment:
+
+- **HTTPS.** A service worker is refused on plain HTTP everywhere but
+  `localhost`, and with it go push and installability. Nothing errors
+  visibly: the Alerts toggle and the Install button simply never appear.
+- **`public/` must be served.** The Dockerfile copies it; a different
+  deployment that serves only `.next` would 404 `/sw.js` and every icon.
+
+The worker caches build assets and an offline notice, and deliberately
+caches no page, no API response and no Supabase read — a kitchen screen
+showing a stale order is worse than one that says it is offline. So there is
+nothing to purge on deploy; a version bump in `sw.js` drops the old caches on
+activate.
+
+## 6 · Realtime
 
 The staff screens subscribe to Postgres changes. In the Supabase dashboard,
 enable Realtime on at least `orders`, `order_items`, `service_requests`,
@@ -189,29 +268,75 @@ enable Realtime on at least `orders`, `order_items`, `service_requests`,
 `realtime_events`. **Without this the screens still work and simply never
 update** — the most confusing possible failure, because nothing errors.
 
+## What the Supabase linters will say
+
+Run them after deploying; these are the findings to expect and not chase:
+
+- **13 `SECURITY DEFINER` functions callable by `anon`.** This is the guest
+  API — `open_table_session`, `place_order`, `request_bill`,
+  `receipt_by_token` and nine more. A guest has no account by design, and
+  each function authorises inside its own body. Anything beyond those 13
+  would be a real finding; the list is worth diffing after a schema change.
+- **~106 the same, for `authenticated`.** The staff API.
+- **1695 `multiple_permissive_policies`.** Inherent: most tables carry a
+  separate staff, guest and service-role policy, and the linter counts every
+  table × role × command combination.
+- **275 unindexed foreign keys and 59 unused indexes.** On a database with no
+  production traffic, "unused" means nothing yet. Revisit once there is real
+  load rather than adding 275 indexes that slow every write.
+- **`app.document_counters` has no primary key.** It has a unique index, but
+  on an expression — `coalesce(branch_id, …)`, because a restaurant-wide
+  counter has no branch — and the linter does not count that as a key. The
+  table is in `app`, which PostgREST does not expose.
+- **`pg_trgm` and `btree_gist` in `public`.** Moving them means dropping and
+  rebuilding the indexes that depend on them. Left deliberately.
+
+One finding **is** worth acting on, and is a dashboard setting rather than
+anything in this repository: **leaked password protection is off**. Turning
+it on checks new staff passwords against HaveIBeenPwned. Authentication →
+Policies.
+
 ## What is deliberately not here
 
 - **No CDN or image hosting.** Menu images are URLs; nothing uploads.
 - **No payment gateway.** UPI verification is manual by design (requirement
   25): the cashier confirms the UTR against their own bank app. There is no
   automatic settlement, and the system never claims a payment arrived.
-- **No printer bridge.** `print_jobs` fills up and nothing drains it until the
-  desktop agent of requirements 29–30 exists.
-- **No push sender.** `push_subscriptions` is populated and nothing sends.
+- **No printer agent program.** The server half of requirements 29–30 is
+  built: `register_print_agent()` issues a key, and an agent claims and
+  reports jobs over its own endpoints. What does not exist is the small
+  program that runs on a PC in the restaurant and talks to the printer. Until
+  somebody runs one, `print_jobs` fills up.
+- **No payment gateway**, still, and deliberately — see above.
 - **No backups configured here.** Supabase's own backups are the answer, and
   the retention your plan gives you is the retention you have. Check it before
   taking real orders.
 
 ## A sensible first-day order
 
-1. Apply migrations; run the three privilege checks above.
-2. Enable Realtime on the tables listed.
-3. Onboard one restaurant, create the owner's auth user, link it.
-4. Sign in as the owner. Add a menu category and two items (`/menu`), one
-   waiter (`/staff`), the UPI account (`/settings`).
-5. Print one QR for one table and scan it with a real phone, standing in the
+1. Generate the VAPID pair. The public half is a **build** argument for the
+   web image; both halves are runtime environment for the worker. Getting
+   this wrong is silent — see §4.
+2. Apply migrations; run the three privilege checks above.
+3. Enable Realtime on the tables listed.
+4. Turn on leaked password protection (Authentication → Policies).
+5. Onboard one restaurant, create the owner's auth user, link it.
+6. Sign in as the owner. Add a menu category and two items (`/menu`), one
+   waiter (`/staff`), the UPI account (`/settings`), and — if the restaurant
+   wants review prompts — the Google review link (`/settings`).
+7. Print one QR for one table and scan it with a real phone, standing in the
    restaurant — this exercises the geofence, the token exchange and the
-   policies in one go, and it is the single most informative thing you can do.
-6. Place an order, cook it, serve it, bill it, pay it.
-7. Start the worker and confirm the admin console's "Scheduled work" panel
-   shows runs.
+   policies in one go, and it is still the single most informative thing you
+   can do.
+8. Place an order, cook it, serve it, bill it, pay it. Open the receipt link
+   the guest gets.
+9. Run `npm run worker:once` and confirm exit 0 with a `job_runs` row per
+   job, then start the resident worker and confirm the admin console's
+   "Scheduled work" panel shows runs.
+10. On a staff tablet, over HTTPS, check that **Install** and **Alerts**
+    appear in the header. If either is missing, the service worker did not
+    register — the usual cause is HTTP, the other is `public/` not being
+    served.
+11. Open the drawer at the end of the night (`/closing`) and close the day.
+    This is the first thing that will be done wrong in production if nobody
+    has done it once in practice.

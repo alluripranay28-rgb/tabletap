@@ -26,14 +26,24 @@ COPY --from=deps /repo/apps/web/node_modules ./apps/web/node_modules
 COPY . .
 
 # Next inlines NEXT_PUBLIC_* at build time, so they have to be present here
-# and not only at runtime. These two are not secrets — the anon key is
-# designed to ship to browsers, and RLS is what protects the data behind it.
+# and not only at runtime. None of these is a secret — the anon key is
+# designed to ship to browsers and RLS is what protects the data behind it,
+# and the VAPID public key is what a browser needs in order to subscribe at
+# all.
+#
+# The VAPID key was missing from this list until the deployment walkthrough:
+# push-toggle.tsx reads it, so an image built without it would have shipped
+# with the Alerts toggle permanently inert, and nothing would have errored.
+# That is the failure mode of every build-time variable, which is why they
+# are listed together here rather than discovered one at a time.
 ARG NEXT_PUBLIC_SUPABASE_URL
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
 ARG NEXT_PUBLIC_APP_URL
+ARG NEXT_PUBLIC_VAPID_PUBLIC_KEY
 ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
     NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY \
-    NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
+    NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
+    NEXT_PUBLIC_VAPID_PUBLIC_KEY=$NEXT_PUBLIC_VAPID_PUBLIC_KEY
 
 RUN npm run build --workspace @tabletap/web
 
