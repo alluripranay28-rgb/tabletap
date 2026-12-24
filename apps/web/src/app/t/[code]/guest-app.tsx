@@ -249,6 +249,8 @@ function GuestAppBody({
     brand_primary: string;
     brand_accent: string;
     welcome_message: string | null;
+    rating: number | null;
+    rating_count: number | null;
     default_locale: string | null;
     menu_theme_key: string | null;
   };
@@ -1037,6 +1039,8 @@ function GuestAppBody({
         <WelcomeScreen
           restaurantName={restaurant.name}
           tagline={restaurant.tagline}
+          rating={restaurant.rating}
+          ratingCount={restaurant.rating_count}
           logoUrl={restaurant.logo_url}
           bannerUrl={restaurant.banner_url}
           welcomeMessage={restaurant.welcome_message}

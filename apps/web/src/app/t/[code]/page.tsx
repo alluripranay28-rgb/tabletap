@@ -76,7 +76,7 @@ export default async function TablePage({ params }: { params: Promise<{ code: st
       // which it genuinely was while the themes were applied nowhere.
       service
         .from('restaurants')
-        .select('id, name, tagline, logo_url, banner_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale, is_active')
+        .select('id, name, tagline, logo_url, banner_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale, is_active, rating, rating_count')
         .eq('id', qr.restaurant_id)
         .single(),
       service

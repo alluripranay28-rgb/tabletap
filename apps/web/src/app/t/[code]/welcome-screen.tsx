@@ -28,6 +28,8 @@ import { WelcomeIllustration } from './welcome-illustration';
 export function WelcomeScreen({
   restaurantName,
   tagline,
+  rating,
+  ratingCount,
   logoUrl,
   bannerUrl,
   welcomeMessage,
@@ -42,6 +44,8 @@ export function WelcomeScreen({
 }: {
   restaurantName: string;
   tagline: string | null;
+  rating: number | null;
+  ratingCount: number | null;
   logoUrl: string | null;
   bannerUrl: string | null;
   welcomeMessage: string | null;
@@ -145,17 +149,11 @@ export function WelcomeScreen({
           </div>
         )}
 
-        {/* The name stays on the band, where the owner's own reference
-            screenshot puts it. The prototype carries it below, in the h1,
-            but that was settled earlier against a picture they supplied
-            and is not a measurement to be corrected. */}
-        {/* 40px of floor, not 20: the logo straddles the band's bottom
-            edge by 34, and at 20 it sat across the tagline's last line.
-            Measured, not guessed — the overlap was 14px. */}
-        <div className="absolute inset-x-0 bottom-0 px-6 pb-10">
-          <p className="text-[26px] font-bold leading-tight tracking-tight">{restaurantName}</p>
-          {tagline && <p className="mt-1 text-sm opacity-90">{tagline}</p>}
-        </div>
+        {/* The name used to sit on the band, over the photograph. It is
+            below it now, on the card's own background, where a long name
+            cannot land on a dark part of someone's banner and where the
+            tagline, the rating and the address read as one block about
+            this restaurant rather than as a caption and then a form. */}
       </header>
 
       {/* ---- .wbody: 0 18px 22px, 10px between children ---------------- */}
@@ -178,17 +176,37 @@ export function WelcomeScreen({
         </span>
 
         <h1 className="animate-up text-[22px] font-bold leading-tight" style={{ color: 'var(--text)' }}>
-          {f('welcomeToTable', { table: tableLabel })}
+          {restaurantName}
         </h1>
 
-        <p
-          className="animate-up text-sm leading-relaxed [animation-delay:100ms]"
-          style={{ color: 'var(--muted)' }}
-        >
-          {/* The restaurant's own words where it has written any. Ours is the
-              floor, not the default. */}
-          {welcomeMessage ?? t('welcomeBlurb')}
-        </p>
+        {tagline && (
+          <p
+            className="animate-up -mt-1 text-sm [animation-delay:60ms]"
+            style={{ color: 'var(--muted)' }}
+          >
+            {tagline}
+          </p>
+        )}
+
+        {/* The rating the owner typed into their own settings, shown only
+            when they have. Not fetched from any review service and not
+            invented here: a star row this app made up would be a review of
+            a restaurant by its own software. The count is shown beside it
+            so the number is read for what it is. */}
+        {rating != null && (
+          <p className="animate-up flex items-center justify-center gap-1.5 text-sm [animation-delay:100ms]">
+            <span aria-hidden className="text-base" style={{ color: 'var(--accent)' }}>
+              {'★'.repeat(Math.round(rating))}
+              <span style={{ opacity: 0.3 }}>{'★'.repeat(5 - Math.round(rating))}</span>
+            </span>
+            <b style={{ color: 'var(--text)' }}>{rating.toFixed(1)}</b>
+            {ratingCount != null && ratingCount > 0 && (
+              <span style={{ color: 'var(--muted)' }}>
+                {f('ratingsCount', { count: ratingCount.toLocaleString('en-IN') })}
+              </span>
+            )}
+          </p>
+        )}
 
         {/* A language picker large enough to find, for the one visit where it
             matters most: the first, before any of the words below have been
@@ -202,13 +220,18 @@ export function WelcomeScreen({
         {/* .info: a two-column description list on the soft tint, left
             aligned inside a centred card, 10px corners and 12px of padding.
             Ours was a divided white list that looked like a settings page. */}
-        {(hoursLine || address || phone) && (
+        {/* The table is a fact now, not a greeting. "Welcome to table 4" as
+            a heading said nothing about the restaurant and took the line a
+            guest reads first; dropped entirely, though, a guest who scanned
+            the code on the next table along would have no way to notice. */}
+        {(hoursLine || address || phone || tableLabel) && (
           <dl
             className="animate-up m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-[10px] p-3 text-left text-sm [animation-delay:300ms]"
             style={{ background: 'var(--color-soft)' }}
           >
-            {hoursLine && <Fact label={t('hours')} value={hoursLine} />}
+            <Fact label={t('table')} value={tableLabel} />
             {address && <Fact label={t('address')} value={address} />}
+            {hoursLine && <Fact label={t('hours')} value={hoursLine} />}
             {phone && (
               <Fact
                 label={t('phone')}
@@ -223,6 +246,15 @@ export function WelcomeScreen({
             )}
           </dl>
         )}
+
+        <p
+            className="animate-up text-sm leading-relaxed [animation-delay:350ms]"
+            style={{ color: 'var(--muted)' }}
+          >
+            {/* The restaurant's own words where it has written any. Ours is
+                the floor, not the default. */}
+            {welcomeMessage ?? t('welcomeBlurb')}
+          </p>
 
         {/* .go: 54px tall, 16px type, and the glow the reference runs three
             times a second and a half after the screen settles — late enough
