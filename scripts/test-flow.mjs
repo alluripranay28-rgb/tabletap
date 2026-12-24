@@ -5910,6 +5910,19 @@ await test('hours are counted inside the period asked for, not since hiring', as
                now() - make_interval(days => $4::int) + make_interval(mins => $5::int), 'self')`,
       [REST, BRANCH, STAFF.waiter1, days, mins]);
   }
+  // The wider window below has to be stated in the branch's own timezone,
+  // the way the function reads it. Built from a JS UTC date instead, it
+  // passed for most of the day and failed for the hours when the two
+  // calendars disagree: at 00:30 in a UTC+5:30 branch, `new Date()` still
+  // says yesterday, so a window ending "today" closed before the session
+  // this test had just written as today, and 120 minutes went missing.
+  // The test beside this one had already learned that lesson; this one had
+  // not been given it.
+  const span = await one(
+    `select ((now() at time zone b.timezone)::date - 60)::text as from_date,
+            (now() at time zone b.timezone)::date::text        as to_date
+       from branches b where b.id = $1`, [BRANCH]);
+
   await actAs(AUTH.manager);
   const week = await one(`select minutes_worked, days_present, sessions_count
                             from staff_attendance($1) where staff_id = $2`,
@@ -5922,8 +5935,7 @@ await test('hours are counted inside the period asked for, not since hiring', as
 
   const all = await one(`select minutes_worked from staff_attendance($1, $2, $3)
                           where staff_id = $4`,
-    [BRANCH, new Date(Date.now() - 60 * 86400e3).toISOString().slice(0, 10),
-     new Date().toISOString().slice(0, 10), STAFF.waiter1]);
+    [BRANCH, span.from_date, span.to_date, STAFF.waiter1]);
   assertEq(Number(all.minutes_worked), 900, 'and a wider window finds all three');
 });
 
