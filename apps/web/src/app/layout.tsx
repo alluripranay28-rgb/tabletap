@@ -4,6 +4,23 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'TableTap',
   description: 'Restaurant operations: QR ordering, kitchen, service, billing and payments.',
+  // Next serves app/manifest.ts at /manifest.webmanifest; naming it here is
+  // what puts the <link rel="manifest"> in the document (module 64).
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    title: 'TableTap',
+    // iOS has no theme_color: the status bar is styled here or not at all,
+    // and black-translucent lets the dark header run under it.
+    statusBarStyle: 'black-translucent',
+  },
+  icons: {
+    icon: [
+      { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: '/apple-touch-icon.png',
+  },
 };
 
 export const viewport: Viewport = {

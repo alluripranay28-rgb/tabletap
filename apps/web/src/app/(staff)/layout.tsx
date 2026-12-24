@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { themeFor } from '@tabletap/shared';
 import { StaffNav } from '@/components/staff-nav';
+import { InstallApp } from '@/components/install-app';
 import { PushToggle } from '@/components/push-toggle';
 import { redirect } from 'next/navigation';
 import { ROLE_HOME, type Permission } from '@tabletap/shared';
@@ -103,7 +104,8 @@ export default async function StaffLayout({ children }: { children: React.ReactN
             {/* Per device, so it sits with the rest of "this browser, this
                 person" rather than in settings, which is about the
                 restaurant. It renders nothing where push is unavailable. */}
-            <PushToggle />
+            <InstallApp />
+          <PushToggle />
             {/* The name was already here and already the only thing in the
                 header about who you are, so it is where someone looks for
                 their own account. A link rather than a menu: there is one

@@ -1,10 +1,25 @@
 /**
- * The service worker, for push (module 62).
+ * The service worker: push (module 62) and the offline shell (module 64).
  *
- * Deliberately only push. A service worker is also where offline caching
- * and an install prompt would live, and both belong to module 64 — caching
- * a stale order screen is a worse bug than having no cache at all, so this
- * file does not start down that road.
+ * WHAT IS NEVER CACHED, AND WHY
+ *
+ * When this file held only push, its header said: "caching a stale order
+ * screen is a worse bug than having no cache at all". That still decides
+ * everything below. A kitchen screen showing an order that was served ten
+ * minutes ago, or a floor plan showing a table as free when somebody is
+ * sitting at it, is worse than a screen that says plainly that the tablet
+ * is offline. Staff act on what they are shown.
+ *
+ * So NO response carrying data is ever stored: not a page, not an API call,
+ * not a Supabase read. The only things cached are build assets under
+ * /_next/static/, whose filenames contain a hash of their own contents and
+ * so can never go stale, and the offline notice itself.
+ *
+ * What this buys is real but modest, and it is the honest list: the app
+ * opens instantly on a tired tablet over restaurant wifi, it survives the
+ * thirty seconds when the router reboots, and it can be installed to a home
+ * screen. It does NOT let anybody keep working offline, and nothing here
+ * pretends otherwise.
  *
  * It is plain JavaScript in public/ rather than anything compiled, because
  * a service worker's scope is the directory it is served from: at /sw.js it
@@ -12,8 +27,87 @@
  * only that path.
  */
 
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+// Bump when the offline page or this file's strategy changes; old caches are
+// deleted on activate.
+const VERSION = 'tabletap-v2';
+const SHELL = `${VERSION}-shell`;
+const ASSETS = `${VERSION}-assets`;
+const OFFLINE_URL = '/offline';
+
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(SHELL);
+    // The offline notice and the icons it shows. Nothing else: see the
+    // header.
+    await cache.addAll([OFFLINE_URL, '/icon-192.png']).catch(() => {});
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    // Anything from an older VERSION is gone the moment this one takes over,
+    // so a stale asset cannot outlive a deploy.
+    for (const key of await caches.keys()) {
+      if (!key.startsWith(VERSION)) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  // Another origin is somebody else's business — Supabase above all, whose
+  // every response is data.
+  if (url.origin !== self.location.origin) return;
+
+  // Content-hashed build output: the filename changes when the bytes change,
+  // so serving it from cache forever is correct rather than merely fast.
+  if (url.pathname.startsWith('/_next/static/')) {
+    event.respondWith((async () => {
+      const hit = await caches.match(request);
+      if (hit) return hit;
+      const res = await fetch(request);
+      if (res.ok) (await caches.open(ASSETS)).put(request, res.clone());
+      return res;
+    })());
+    return;
+  }
+
+  // Precached shell assets: the offline notice and the icon on it. Served
+  // from cache first, because the one time they are needed is the one time
+  // the network cannot provide them.
+  //
+  // This branch was missing at first, and the offline page rendered with a
+  // broken image: the icon had been precached, but only navigations ever
+  // reached the cache, and an <img> is not a navigation. Found by looking at
+  // the page with the server actually stopped.
+  if (url.pathname === '/icon-192.png') {
+    event.respondWith((async () =>
+      (await caches.match(request)) ?? fetch(request))());
+    return;
+  }
+
+  // Our own API routes carry data. Network or nothing.
+  if (url.pathname.startsWith('/api/')) return;
+
+  // A page: always the network, so what staff read is what is true. The
+  // cache is reached for only when the network could not answer at all, and
+  // what it holds is a notice, never a copy of the page.
+  if (request.mode === 'navigate') {
+    event.respondWith((async () => {
+      try {
+        return await fetch(request);
+      } catch {
+        return (await caches.match(OFFLINE_URL))
+          ?? new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
+      }
+    })());
+  }
+});
 
 self.addEventListener('push', (event) => {
   // A push with no data, or data that is not ours, still has to show
