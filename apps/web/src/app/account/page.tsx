@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { ChangePasswordForm } from './form';
+import { SignOut } from './sign-out';
 import { SoundSettings } from './sound';
 
 export const dynamic = 'force-dynamic';
@@ -75,6 +76,8 @@ export default async function AccountPage() {
       )}
 
       <AndroidApp release={release} />
+
+      <SignOut />
     </main>
   );
 }
