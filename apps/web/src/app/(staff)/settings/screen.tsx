@@ -476,6 +476,7 @@ function BrandingSection({
             gstin: draft.gstin ? draft.gstin.toUpperCase() : null,
             fssai_licence_no: draft.fssai_licence_no || null,
             logo_url: draft.logo_url || null,
+            banner_url: draft.banner_url || null,
             brand_primary: draft.brand_primary,
             brand_accent: draft.brand_accent,
             welcome_message: draft.welcome_message || null,
@@ -502,6 +503,12 @@ function BrandingSection({
           />
           <Text label="FSSAI licence" value={draft.fssai_licence_no ?? ''} onChange={(v) => setDraft({ ...draft, fssai_licence_no: v })} />
           <Text label="Logo URL" value={draft.logo_url ?? ''} onChange={(v) => setDraft({ ...draft, logo_url: v })} />
+          <Text
+            label="Banner image URL"
+            value={draft.banner_url ?? ''}
+            onChange={(v) => setDraft({ ...draft, banner_url: v })}
+            hint="Across the top of the welcome screen a guest sees after scanning. A photo of the room reads better than a close-up of one dish. Left empty, the welcome screen uses your brand colours instead."
+          />
           <label className="block">
             <span className="mb-1 block text-xs text-ink-500">Default language</span>
             <select

@@ -67,14 +67,15 @@ export default async function TablePage({ params }: { params: Promise<{ code: st
       // Every column selected here crosses the wire twice — once from
       // Postgres, then again inside the RSC payload the phone downloads — so
       // these lists are the columns the guest screen actually renders and
-      // nothing else. banner_url and the branch's name were fetched and
-      // never read; add a column back when something shows it.
+      // nothing else. The branch's name is still fetched nowhere, and
+      // banner_url was in that company until the welcome screen started
+      // showing it; add a column back when something shows it.
       // menu_theme_key is here because it is now read: it drives the whole
       // palette through themeVars. It was briefly dropped as dead weight,
       // which it genuinely was while the themes were applied nowhere.
       service
         .from('restaurants')
-        .select('id, name, tagline, logo_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale, is_active')
+        .select('id, name, tagline, logo_url, banner_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale, is_active')
         .eq('id', qr.restaurant_id)
         .single(),
       service

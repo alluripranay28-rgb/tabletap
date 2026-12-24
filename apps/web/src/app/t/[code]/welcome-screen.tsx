@@ -30,6 +30,7 @@ export function WelcomeScreen({
   restaurantName,
   tagline,
   logoUrl,
+  bannerUrl,
   welcomeMessage,
   tableLabel,
   address,
@@ -44,6 +45,7 @@ export function WelcomeScreen({
   restaurantName: string;
   tagline: string | null;
   logoUrl: string | null;
+  bannerUrl: string | null;
   welcomeMessage: string | null;
   tableLabel: string;
   address: string | null;
@@ -78,19 +80,47 @@ export function WelcomeScreen({
         className="relative overflow-hidden px-6 pb-8 pt-7"
         style={{ background: 'var(--action)', color: 'var(--on-action)' }}
       >
-        {/* Two soft shapes, the warmth in the reference without needing a
-            photograph every restaurant would have to supply. Pointer events
-            off so they can never swallow a tap. */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full"
-          style={{ background: 'var(--accent)', opacity: 0.35 }}
-        />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -bottom-24 -left-10 size-48 rounded-full"
-          style={{ background: '#ffffff', opacity: 0.08 }}
-        />
+        {/* The restaurant's own photograph where it has one, as the
+            prototype has it. Where it has none — which is every restaurant
+            on its first day — two soft shapes carry the same warmth without
+            a stock photo of somebody else's food standing in for theirs.
+            Both are decoration: pointer events off, so neither can swallow
+            a tap, and aria-hidden, so neither is read aloud. */}
+        {bannerUrl ? (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={bannerUrl}
+              alt=""
+              aria-hidden
+              className="pointer-events-none absolute inset-0 size-full object-cover"
+            />
+            {/* The name and pills sit on top, and a photograph is not a
+                background colour: without this the text lands on whatever
+                the picture happens to be and some of it becomes unreadable. */}
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(to bottom, color-mix(in srgb, var(--action) 55%, transparent), color-mix(in srgb, var(--action) 88%, transparent))',
+              }}
+            />
+          </>
+        ) : (
+          <>
+            <div
+              aria-hidden
+              className="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full"
+              style={{ background: 'var(--accent)', opacity: 0.35 }}
+            />
+            <div
+              aria-hidden
+              className="pointer-events-none absolute -bottom-24 -left-10 size-48 rounded-full"
+              style={{ background: '#ffffff', opacity: 0.08 }}
+            />
+          </>
+        )}
 
         {/* Only once a language has been chosen. On a first visit the full
             picker sits below, under the greeting, and showing both put the

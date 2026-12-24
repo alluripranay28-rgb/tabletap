@@ -202,6 +202,7 @@ function GuestAppBody({
     name: string;
     tagline: string | null;
     logo_url: string | null;
+    banner_url: string | null;
     brand_primary: string;
     brand_accent: string;
     welcome_message: string | null;
@@ -835,6 +836,7 @@ function GuestAppBody({
           restaurantName={restaurant.name}
           tagline={restaurant.tagline}
           logoUrl={restaurant.logo_url}
+          bannerUrl={restaurant.banner_url}
           welcomeMessage={restaurant.welcome_message}
           tableLabel={table.label}
           address={address}
