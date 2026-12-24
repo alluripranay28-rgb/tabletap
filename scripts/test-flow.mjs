@@ -6025,6 +6025,165 @@ await test('a rival restaurant cannot read this one\u2019s attendance', async ()
     'no such staff member', 'nor one person\u2019s days');
 });
 
+
+// --- the public receipt and the review prompt (0078) ----------------------
+
+console.log('\nReceipt and reviews');
+
+// A settled session with a receipt, built the way service really gets there.
+let REVIEW_TOKEN = null;
+
+await test('a guest can open their own receipt with nothing but its token', async () => {
+  await actAsService();
+  const rc = await one(`select public_token, receipt_number, total_paise
+                          from receipts order by issued_at desc limit 1`);
+  assert(rc, 'the suite settled a session earlier, so a receipt exists');
+  REVIEW_TOKEN = rc.public_token;
+
+  // No session claim, no staff: the token is the whole of the authorisation.
+  await actAsGuest('00000000-0000-0000-0000-0000000000ff');
+  const r = await one(`select receipt_by_token($1) as r`, [REVIEW_TOKEN]);
+  assertEq(r.r.receipt_number, rc.receipt_number, 'the right receipt');
+  assertEq(Number(r.r.total_paise), Number(rc.total_paise), 'with its total');
+  assert(Array.isArray(r.r.lines) && r.r.lines.length > 0, 'and what was eaten');
+  assert(r.r.restaurant_name, 'and who to thank');
+});
+
+await test('the receipt gives away nothing that leads to another one', async () => {
+  await actAsGuest('00000000-0000-0000-0000-0000000000ff');
+  const r = await one(`select receipt_by_token($1) as r`, [REVIEW_TOKEN]);
+  // A token is a key to one receipt, not to a tenant.
+  for (const leak of ['invoice_id', 'session_id', 'branch_id', 'restaurant_id', 'public_token']) {
+    assertEq(r.r[leak], undefined, `${leak} is not projected`);
+  }
+});
+
+await test('a token that is the wrong shape is refused before the table is touched', async () => {
+  await actAsGuest('00000000-0000-0000-0000-0000000000ff');
+  for (const bad of ['short', '', "' or 1=1 --", 'a'.repeat(80)]) {
+    await expectError(() => db.query(`select receipt_by_token($1)`, [bad]),
+      'no such receipt', `refused: ${bad.slice(0, 12)}`);
+  }
+  // A well-formed token that simply is not one reads the same from outside,
+  // so guessing tells the guesser nothing.
+  await expectError(() => db.query(`select receipt_by_token($1)`, ['a'.repeat(32)]),
+    'no such receipt', 'and a plausible miss looks identical');
+});
+
+await test('opening the review link is recorded as opened, never as reviewed', async () => {
+  await actAsService();
+  // Give the branch a link and put it on this receipt, as settle_session
+  // would have if the branch had been set up first.
+  await db.query(`update branches set google_review_url = 'https://g.page/r/test/review',
+                   google_review_enabled = true where id = $1`, [BRANCH]);
+  await db.query(`update receipts set review_url_snapshot = 'https://g.page/r/test/review'
+                   where public_token = $1`, [REVIEW_TOKEN]);
+
+  await actAsGuest('00000000-0000-0000-0000-0000000000ff');
+  const r = await one(`select record_review_click($1) as r`, [REVIEW_TOKEN]);
+  assertEq(r.r.opened, true, 'it records that the button was opened');
+  // The URL comes from the server, so the button cannot be pointed elsewhere
+  // by whoever is holding the receipt.
+  assertEq(r.r.review_url, 'https://g.page/r/test/review', 'and hands back the link to follow');
+
+  await actAsService();
+  const click = await one(`select * from review_link_clicks order by clicked_at desc limit 1`);
+  assertEq(click.source, 'receipt', 'from the receipt');
+  assert(click.receipt_id, 'against the receipt it was on');
+  // 0011's comment is firm about this and it is right: Google tells us
+  // nothing about whether a review was written.
+  const cols = await db.query(
+    `select column_name from information_schema.columns
+      where table_name = 'review_link_clicks'`);
+  const names = cols.rows.map((c) => c.column_name).join(' ');
+  assert(!/rating|stars|reviewed|review_text|completed/.test(names),
+    `no column pretends to know a review happened: ${names}`);
+});
+
+await test('a receipt with no link on it has no click to record', async () => {
+  await actAsService();
+  await db.query(`update receipts set review_url_snapshot = null where public_token = $1`,
+    [REVIEW_TOKEN]);
+  await actAsGuest('00000000-0000-0000-0000-0000000000ff');
+  await expectError(() => db.query(`select record_review_click($1)`, [REVIEW_TOKEN]),
+    'carries no review link', 'recording it would record something that did not happen');
+  await actAsService();
+  await db.query(`update receipts set review_url_snapshot = 'https://g.page/r/test/review'
+                   where public_token = $1`, [REVIEW_TOKEN]);
+});
+
+await test('a made-up source is refused', async () => {
+  await actAsGuest('00000000-0000-0000-0000-0000000000ff');
+  await expectError(() => db.query(`select record_review_click($1, 'facebook')`, [REVIEW_TOKEN]),
+    'unknown source', 'rather than failing later on the CHECK');
+});
+
+await test('only a Google link can be set, and not a switch with nothing behind it', async () => {
+  await actAs(AUTH.owner);
+  await expectError(() => db.query(`select set_review_link($1, $2, true)`,
+    [BRANCH, 'https://example.com/leave-a-review']),
+    'does not look like a Google review link',
+    'a typo that quietly sends guests elsewhere is worse than a refusal');
+
+  await expectError(() => db.query(`select set_review_link($1, null, true)`, [BRANCH]),
+    'no link to show guests yet', 'and the switch needs something behind it');
+
+  const ok = await one(`select set_review_link($1, 'https://g.page/r/spicegarden/review', true) as r`,
+    [BRANCH]);
+  assertEq(ok.r.enabled, true, 'a real one is accepted');
+  const b = await one(`select google_review_url, google_review_enabled from branches where id = $1`,
+    [BRANCH]);
+  assertEq(b.google_review_url, 'https://g.page/r/spicegarden/review', 'and stored');
+  assertEq(b.google_review_enabled, true, 'and switched on');
+});
+
+await test('receipts keep the link they were issued with', async () => {
+  await actAsService();
+  const before = await one(`select review_url_snapshot from receipts where public_token = $1`,
+    [REVIEW_TOKEN]);
+  await actAs(AUTH.owner);
+  await db.query(`select set_review_link($1, 'https://g.page/r/changed/review', false)`, [BRANCH]);
+
+  await actAsGuest('00000000-0000-0000-0000-0000000000ff');
+  const r = await one(`select receipt_by_token($1) as r`, [REVIEW_TOKEN]);
+  // A receipt already in someone's hands is not rewritten by a later change.
+  assertEq(r.r.review_url, before.review_url_snapshot,
+    'the receipt shows what it was issued with');
+
+  await actAs(AUTH.owner);
+  await db.query(`select set_review_link($1, 'https://g.page/r/spicegarden/review', true)`, [BRANCH]);
+});
+
+await test('a waiter cannot change the review link', async () => {
+  await actAs(AUTH.waiter1);
+  await expectError(() => db.query(
+    `select set_review_link($1, 'https://g.page/r/x/review', true)`, [BRANCH]),
+    'not allowed to change the review link', 'config.branding is not a waiter\u2019s');
+});
+
+await test('the summary counts openings, and says so in those words', async () => {
+  await actAs(AUTH.manager);
+  const r = await one(`select review_click_summary($1) as r`, [BRANCH]);
+  assert(Number(r.r.opened) >= 1, 'it counted the opening');
+  assertEq(r.r.enabled, true, 'and reports the switch');
+  // Grouped before aggregating: an earlier version aggregated one row per
+  // click, so every source came back as exactly 1.
+  assertEq(Number(r.r.by_source.receipt), Number(r.r.opened),
+    'with a real count per source');
+  for (const k of Object.keys(r.r)) {
+    assert(!/review_count|reviews|rating/.test(k), `no key claims a review: ${k}`);
+  }
+});
+
+await test('a rival restaurant cannot read or set any of it', async () => {
+  await actAs(RIVAL_AUTH);
+  await expectError(() => db.query(`select review_click_summary($1)`, [BRANCH]),
+    'no such branch', 'not the figures');
+  await expectError(() => db.query(
+    `select set_review_link($1, 'https://g.page/r/x/review', true)`, [BRANCH]),
+    'no such branch', 'nor the link');
+});
+
 // --- summary --------------------------------------------------------------
 await db.exec('reset role');
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);

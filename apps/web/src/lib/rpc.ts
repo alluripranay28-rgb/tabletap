@@ -175,6 +175,21 @@ export const splitInvoice = (
 export const clearInvoiceSplits = (client: SupabaseClient, invoiceId: string) =>
   call<{ cleared: number }>(client, 'clear_invoice_splits', { p_invoice_id: invoiceId });
 
+// --- the review link (module 28) --------------------------------------
+
+export const setReviewLink = (client: SupabaseClient, branchId: string, url: string, enabled: boolean) =>
+  call<{ review_url: string | null; enabled: boolean }>(client, 'set_review_link', {
+    p_branch_id: branchId, p_url: url, p_enabled: enabled,
+  });
+
+export const reviewClickSummary = (client: SupabaseClient, branchId: string, from?: string, to?: string) =>
+  call<{
+    enabled: boolean; has_link: boolean; from: string; to: string;
+    opened: number; receipts_with_link: number; by_source: Record<string, number>;
+  }>(client, 'review_click_summary', {
+    p_branch_id: branchId, p_from: from ?? null, p_to: to ?? null,
+  });
+
 // --- attendance and performance (module 48) --------------------------
 
 export type AttendanceRow = {

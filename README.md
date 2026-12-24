@@ -7,7 +7,7 @@ This repository currently holds **the complete data model and the transactional
 core, with working screens over most of it**. The database is the finished
 part: 114 tables, 434 row-level security policies, 68 migrations and 87
 client-callable entry points over 153 functions of our own, exercised end to
-end by 337 tests. The whole service
+end by 348 tests. The whole service
 loop works: a guest can scan, order, track, ask for
 things, request the bill and pay; a kitchen can cook; a waiter can serve, answer,
 collect and hand over; a cashier can issue, charge, verify and collect; a

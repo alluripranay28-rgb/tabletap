@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { AppearanceSection } from './appearance';
+import { ReviewsSection } from './reviews';
 import { Pos, type PosRow } from './pos';
 import { Printers, type AgentRow, type PrinterRow } from './printers';
 import { QrDesigner, type QrRow, type TemplateRow } from './qr-designer';
@@ -152,6 +153,10 @@ export function SettingsScreen({ allowed, restaurant, branches, upi, whatsapp, r
             )
           }
         />
+      ) : null}
+
+      {allowed.branding && branches.length > 0 ? (
+        <ReviewsSection branches={branches} onChanged={() => router.refresh()} />
       ) : null}
 
       {allowed.qr ? (

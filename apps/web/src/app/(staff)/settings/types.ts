@@ -25,6 +25,8 @@ export type BranchRow = {
   geofence_radius_m: number;
   geofence_enabled: boolean;
   geofence_max_accuracy_m: number;
+  google_review_url: string | null;
+  google_review_enabled: boolean;
 };
 
 export type UpiRow = {
