@@ -10,7 +10,7 @@ export default async function LoginPage({
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-6">
-      <h1 className="text-xl font-semibold tracking-tight text-ink-900">Staff sign in</h1>
+      <h1 className="text-[22px] font-bold tracking-tight text-ink-900">Staff sign in</h1>
       <p className="mt-1 text-sm text-ink-500">
         Use the phone number or email your restaurant registered for you.
       </p>

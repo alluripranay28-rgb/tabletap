@@ -69,7 +69,7 @@ export function SettingsScreen({ allowed, restaurant, branches, upi, whatsapp, r
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Settings</h1>
+      <h1 className="text-[22px] font-bold">Settings</h1>
 
       {saved ? (
         <p role="status" className="rounded-md bg-ok-tint px-3 py-2 text-sm text-ok">

@@ -101,7 +101,7 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-xl font-semibold">Staff</h1>
+        <h1 className="text-[22px] font-bold">Staff</h1>
         <p className="text-sm text-ink-500">
           {rows.filter((r) => r.is_active).length} active · {onDuty} on duty
         </p>

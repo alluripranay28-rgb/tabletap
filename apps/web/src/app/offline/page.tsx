@@ -13,7 +13,7 @@ export default function Offline() {
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col items-center justify-center gap-4 p-8 text-center">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/icon-192.png" alt="" className="h-16 w-16 rounded-2xl" />
-      <h1 className="text-lg font-semibold text-ink-900">No connection</h1>
+      <h1 className="text-[22px] font-bold text-ink-900">No connection</h1>
       <p className="text-sm text-ink-600">
         This device cannot reach TableTap right now. Orders, tables and bills
         are deliberately not stored on the device — what you would be shown

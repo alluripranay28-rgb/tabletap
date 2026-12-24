@@ -5,16 +5,29 @@ export function Money({ paise, className = '' }: { paise: number | null | undefi
   return <span className={`tabular ${className}`}>{formatPaise(paise ?? 0)}</span>;
 }
 
+/**
+ * The reference calls this `.tag`, and it has no `.pill` at all — checked:
+ * the string does not appear once in the file.
+ *
+ * Its tag is an outline, not a fill: `border:1px solid currentColor` over a
+ * transparent background, so the word and its ring are one colour and the
+ * card's own surface shows through. Ours were filled chips, which on a
+ * dense screen read as five different backgrounds competing with the card.
+ * The two filled kinds below are the reference's own exceptions —
+ * `.tag.gold`, which is the merchandising badge, and `.tag.chef`.
+ */
 const TONES = {
-  neutral: 'bg-ink-100 text-ink-700 ring-ink-200',
-  info: 'bg-sky-50 text-sky-800 ring-sky-200',
-  warn: 'bg-warn-tint text-warn ring-warn-soft',
-  /* Bestseller, chef's pick — a merchandising badge, in the restaurant's
-     own badge colour. Distinct from `warn`, which means something is wrong
-     and is read that way on the staff screens. */
-  badge: 'bg-[var(--accent)] text-[var(--on-accent)] ring-transparent',
-  danger: 'bg-err-tint text-err ring-err-soft',
-  success: 'bg-ok-tint text-ok ring-ok-soft',
+  neutral: 'text-ink-600',
+  info: 'text-sky-700',
+  warn: 'text-warn',
+  /* .tag.gold — bestseller, chef's pick. A merchandising badge in the
+     restaurant's own badge colour, and one of the two the reference fills.
+     Distinct from `warn`, which means something is wrong. */
+  badge: 'bg-[var(--accent)] text-[var(--on-accent)] border-transparent',
+  /* .tag.chef — the kitchen's own note, on the soft tint. */
+  chef: 'bg-soft text-chef border-[var(--accent)]',
+  danger: 'text-err',
+  success: 'text-ok',
 } as const;
 
 export function Pill({
@@ -25,7 +38,7 @@ export function Pill({
   tone?: keyof typeof TONES;
 }) {
   return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${TONES[tone]}`}>
+    <span className={`inline-block rounded-full border border-current px-2 py-px text-[13px] font-bold ${TONES[tone]}`}>
       {children}
     </span>
   );
@@ -54,23 +67,31 @@ export function Card({
   className?: string;
 }) {
   return (
-    <section className={`rounded-xl border border-ink-200 surface shadow-sm ${className}`}>
+    // .card: a 16px corner and 14px of padding. Ours was 12 and 16 — a
+    // tighter corner and a looser inside, on every card of every staff
+    // screen at once. The heading is the reference's own h2 at 18/700,
+    // which ours had at 14/600: a card title that read as a label.
+    <section className={`rounded-2xl border border-ink-200 surface shadow-sm ${className}`}>
       {(title || action) && (
-        <header className="flex items-center justify-between gap-3 border-b border-ink-100 px-4 py-3">
-          <h2 className="text-sm font-semibold text-ink-800">{title}</h2>
+        <header className="flex items-center justify-between gap-3 border-b border-ink-100 px-[14px] py-2.5">
+          <h2 className="text-[18px] font-bold text-ink-800">{title}</h2>
           {action}
         </header>
       )}
-      <div className="p-4">{children}</div>
+      <div className="p-[14px]">{children}</div>
     </section>
   );
 }
 
 export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
   return (
-    <div className="rounded-xl border border-ink-200 surface px-4 py-3 shadow-sm">
-      <div className="text-xs font-medium uppercase tracking-wide text-ink-500">{label}</div>
-      <div className="mt-1 text-2xl font-semibold text-ink-900">{value}</div>
+    // .stat is a .card, so the same 16/14. Its value is 800 at 22px with
+    // tabular figures — ours was 600 at 24, heavier-looking but lighter,
+    // and the figures shifted as they changed. The label is 13px plain:
+    // the uppercase and letter-spacing were ours, not the reference's.
+    <div className="rounded-2xl border border-ink-200 surface p-[14px] shadow-sm">
+      <div className="text-[13px] font-medium text-ink-500">{label}</div>
+      <div className="mt-1 text-[22px] font-extrabold tabular text-ink-900">{value}</div>
       {hint && <div className="mt-0.5 text-xs text-ink-500">{hint}</div>}
     </div>
   );

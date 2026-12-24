@@ -12,7 +12,7 @@ import { NewPasswordForm } from './form';
 export default function ConfirmResetPage() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-6">
-      <h1 className="text-xl font-semibold tracking-tight text-ink-900">Choose a new password</h1>
+      <h1 className="text-[22px] font-bold tracking-tight text-ink-900">Choose a new password</h1>
       <p className="mt-1 text-sm text-ink-500">
         At least ten characters. Longer beats complicated.
       </p>

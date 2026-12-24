@@ -211,7 +211,7 @@ export function ReportsScreen({
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold text-ink-900">Reports</h1>
+      <h1 className="text-[22px] font-bold text-ink-900">Reports</h1>
 
       <Card title="Period">
         <div className="flex flex-wrap items-end gap-2">

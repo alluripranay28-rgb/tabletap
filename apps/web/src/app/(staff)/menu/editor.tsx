@@ -82,7 +82,7 @@ export function MenuEditor({
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-xl font-semibold">Menu</h1>
+        <h1 className="text-[22px] font-bold">Menu</h1>
         <p className="text-sm text-ink-500">
           {categories.length} categories · {items.length} items ·{' '}
           {items.filter((i) => !i.is_available).length} sold out

@@ -61,7 +61,7 @@ export function AttendanceScreen({
   return (
     <main className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold text-ink-900">Attendance — {branchName}</h1>
+        <h1 className="text-[22px] font-bold text-ink-900">Attendance — {branchName}</h1>
         <div className="ml-auto flex gap-1 rounded-lg border border-ink-200 p-1 text-sm">
           {(['today', 'week', 'month'] as const).map((p) => (
             <button

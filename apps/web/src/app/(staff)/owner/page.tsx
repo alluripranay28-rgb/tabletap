@@ -44,7 +44,7 @@ export default async function OwnerPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-lg font-semibold text-ink-900">Today</h1>
+      <h1 className="text-[22px] font-bold text-ink-900">Today</h1>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Sales" value={<Money paise={Number(sales?.total_paise ?? 0)} />} hint={`${sales?.invoices ?? 0} bills`} />

@@ -533,7 +533,7 @@ function Header({ branchId }: { branchId: string }) {
   return (
     <header className="flex items-center justify-between gap-3">
       <div>
-        <h1 className="text-lg font-semibold text-ink-900">Take an order</h1>
+        <h1 className="text-[22px] font-bold text-ink-900">Take an order</h1>
         <p className="text-sm text-ink-500">Tap to add. It goes to the kitchen the same way a guest&rsquo;s does.</p>
       </div>
       <Link

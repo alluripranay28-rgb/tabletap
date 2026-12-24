@@ -17,7 +17,7 @@ import { ResetRequestForm } from './form';
 export default function ResetPage() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-6">
-      <h1 className="text-xl font-semibold tracking-tight text-ink-900">Reset your password</h1>
+      <h1 className="text-[22px] font-bold tracking-tight text-ink-900">Reset your password</h1>
       <p className="mt-1 text-sm text-ink-500">
         We will email you a link. It works once, and expires in an hour.
       </p>

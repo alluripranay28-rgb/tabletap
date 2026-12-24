@@ -57,7 +57,7 @@ export function Diary({ initialRows, tables, branchId }: Props) {
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-xl font-semibold">Bookings</h1>
+        <h1 className="text-[22px] font-bold">Bookings</h1>
         <p className="text-sm text-ink-500">
           {upcoming.length} expected · today and tomorrow
         </p>

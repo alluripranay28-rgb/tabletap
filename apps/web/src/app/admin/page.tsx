@@ -125,7 +125,7 @@ export default async function AdminPage() {
   return (
     <main className="mx-auto max-w-7xl px-4 py-6">
       <div className="flex items-baseline justify-between gap-3">
-        <h1 className="text-lg font-semibold text-ink-900">Platform</h1>
+        <h1 className="text-[22px] font-bold text-ink-900">Platform</h1>
         {/* The console has no header of its own, and an administrator needs
             the same account page as everyone else — not least to change a
             password nobody else in this system is allowed to change for

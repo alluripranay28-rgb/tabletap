@@ -59,7 +59,7 @@ export default async function AccountPage() {
         Back
       </Link>
 
-      <h1 className="mt-4 text-xl font-semibold tracking-tight text-ink-900">Your account</h1>
+      <h1 className="mt-4 text-[22px] font-bold tracking-tight text-ink-900">Your account</h1>
       <p className="mt-1 text-sm text-ink-500">{who}</p>
       <p className="mt-0.5 text-sm text-ink-400">{data.user.email}</p>
 

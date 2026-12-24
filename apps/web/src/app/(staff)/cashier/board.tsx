@@ -164,7 +164,7 @@ export function CashierBoard({
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold text-ink-900">Billing</h1>
+        <h1 className="text-[22px] font-bold text-ink-900">Billing</h1>
         <ConnectionBadge state={state} />
       </div>
 

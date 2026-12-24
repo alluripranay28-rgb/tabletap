@@ -33,7 +33,7 @@ export default async function FloorLayoutPage({
   if (!branchId) {
     return (
       <main className="space-y-4">
-        <h1 className="text-xl font-semibold text-ink-900">Floor plan</h1>
+        <h1 className="text-[22px] font-bold text-ink-900">Floor plan</h1>
         <p className="text-sm text-ink-600">Which branch are you laying out?</p>
         <ul className="space-y-2">
           {all.map((b) => (
@@ -56,7 +56,7 @@ export default async function FloorLayoutPage({
   return (
     <main className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-ink-900">Floor plan</h1>
+        <h1 className="text-[22px] font-bold text-ink-900">Floor plan</h1>
         <Link href="/manager" className="text-sm underline">Back to the floor</Link>
       </div>
       <LayoutEditor

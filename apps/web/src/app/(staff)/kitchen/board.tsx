@@ -183,7 +183,7 @@ export function KitchenBoard({
   return (
     <div className="no-select">
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <h1 className="text-lg font-semibold text-ink-900">Kitchen</h1>
+        <h1 className="text-[22px] font-bold text-ink-900">Kitchen</h1>
         <ConnectionBadge state={state} />
         <div className="ml-auto flex gap-1 overflow-x-auto">
           <StationTab active={station === 'all'} onClick={() => setStation('all')}>

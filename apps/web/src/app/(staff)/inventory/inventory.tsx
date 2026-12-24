@@ -140,7 +140,7 @@ export function Inventory({
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Stock and spending</h1>
+      <h1 className="text-[22px] font-bold">Stock and spending</h1>
 
       {error ? (
         <p role="alert" className="rounded-md bg-err-tint px-3 py-2 text-sm text-err">

@@ -156,7 +156,7 @@ export function FloorBoard({
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold text-ink-900">Floor</h1>
+        <h1 className="text-[22px] font-bold text-ink-900">Floor</h1>
         <div className="flex items-center gap-3">
           {can.transfer && (
             <Link href="/manager/layout" className="text-sm text-ink-600 underline">

@@ -89,7 +89,7 @@ export function Receipt({ token, data }: { token: string; data: ReceiptData }) {
             // eslint-disable-next-line @next/next/no-img-element
             <img src={data.logo_url} alt="" className="mx-auto mb-3 h-14 w-14 rounded-full object-cover" />
           ) : null}
-          <h1 className="text-lg font-semibold text-ink-900">{data.restaurant_name}</h1>
+          <h1 className="text-[22px] font-bold text-ink-900">{data.restaurant_name}</h1>
           {data.branch_address && (
             <p className="mt-1 text-xs text-ink-500">{data.branch_address}</p>
           )}

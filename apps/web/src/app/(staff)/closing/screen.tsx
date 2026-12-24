@@ -85,7 +85,7 @@ export function ClosingScreen({
 
   return (
     <main className="space-y-4">
-      <h1 className="text-xl font-semibold text-ink-900">Closing — {branchName}</h1>
+      <h1 className="text-[22px] font-bold text-ink-900">Closing — {branchName}</h1>
 
       {error && <p role="alert" className="rounded-lg bg-err-tint px-3 py-2 text-sm text-err">{error}</p>}
       {note && <p className="rounded-lg bg-ok-tint px-3 py-2 text-sm text-ok">{note}</p>}

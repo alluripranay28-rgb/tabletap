@@ -102,7 +102,7 @@ export function SupportScreen({ initialTickets, canRaise, asPlatform }: Props) {
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-xl font-semibold">{asPlatform ? 'Support queue' : 'Support'}</h1>
+        <h1 className="text-[22px] font-bold">{asPlatform ? 'Support queue' : 'Support'}</h1>
         <p className="text-sm text-ink-500">
           {open.length} open
           {asPlatform && unanswered.length > 0 ? ` · ${unanswered.length} never answered` : ''}

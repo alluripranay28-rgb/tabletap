@@ -940,7 +940,7 @@ function GuestAppBody({
             />
           )}
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">{restaurant.name}</h1>
+            <h1 className="text-[22px] font-bold tracking-tight">{restaurant.name}</h1>
             <p className="text-xs text-ink-500">{t('table')} {table.label}</p>
           </div>
         </div>
