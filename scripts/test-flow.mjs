@@ -1143,6 +1143,77 @@ await test('a handover moves the tables and the open requests to the successor',
   assertEq(duty.measured, true, 'hours worked computed');
 });
 
+/**
+ * The drift that stranded a cashier on the live database (0084).
+ *
+ * Duty is written twice: the row in staff_duty_sessions, and the copy on
+ * staff that screens read. These tests put the two out of step on purpose -
+ * which is the one thing no screen could do and reality did anyway - and
+ * check that a press of the toggle brings them back rather than hitting
+ * duty_sessions_one_open_idx.
+ */
+await test('an open duty row with the flag cleared is adopted, not duplicated', async () => {
+  await actAs(AUTH.waiter1);
+  await db.query(`select set_duty_status(true)`);
+
+  // The drift: the row stays open, the copy says off duty and points nowhere.
+  // 0024's off-duty path produced exactly this whenever the pointer was stale,
+  // and staff_current_duty_fkey's ON DELETE SET NULL arms it.
+  await actAsService();
+  await db.query(`update staff set is_on_duty = false, duty_started_at = null,
+                                   current_duty_session_id = null where id = $1`, [STAFF.waiter1]);
+
+  await actAs(AUTH.waiter1);
+  const r = await one(`select set_duty_status(true) as r`);
+  assertEq(r.r.already, true, 'the open row is recognised rather than inserted over');
+
+  await actAsService();
+  const n = await one(`select count(*)::int as n from staff_duty_sessions
+                        where staff_id = $1 and ended_at is null`, [STAFF.waiter1]);
+  assertEq(n.n, 1, 'still exactly one open row');
+  const s2 = await one(`select is_on_duty, current_duty_session_id is not null as points
+                          from staff where id = $1`, [STAFF.waiter1]);
+  assertEq(s2.is_on_duty, true, 'and the copy now agrees with it');
+  assertEq(s2.points, true, 'pointer restored');
+});
+
+await test('going off duty closes the open row even when the pointer was lost', async () => {
+  await actAsService();
+  await db.query(`update staff set current_duty_session_id = null where id = $1`, [STAFF.waiter1]);
+
+  await actAs(AUTH.waiter1);
+  await db.query(`select set_duty_status(false)`);
+
+  await actAsService();
+  const n = await one(`select count(*)::int as n from staff_duty_sessions
+                        where staff_id = $1 and ended_at is null`, [STAFF.waiter1]);
+  assertEq(n.n, 0, 'the row was closed by staff_id, not by the pointer');
+});
+
+await test('going off duty twice is harmless', async () => {
+  await actAs(AUTH.waiter1);
+  const r = await one(`select set_duty_status(false) as r`);
+  assertEq(r.r.already, true, 'nothing open, nothing to close');
+});
+
+await test('a flag left on with no open row is corrected on the next press', async () => {
+  await actAsService();
+  await db.query(`update staff set is_on_duty = true where id = $1`, [STAFF.waiter1]);
+
+  await actAs(AUTH.waiter1);
+  const r = await one(`select set_duty_status(true) as r`);
+  assertEq(r.r.already, false, 'a real shift is started, since no row was open');
+
+  await actAsService();
+  const n = await one(`select count(*)::int as n from staff_duty_sessions
+                        where staff_id = $1 and ended_at is null`, [STAFF.waiter1]);
+  assertEq(n.n, 1, 'exactly one open row now backs the flag');
+
+  // Leave the fixture as the rest of the file expects to find it.
+  await actAs(AUTH.waiter1);
+  await db.query(`select set_duty_status(false)`);
+});
+
 // --- corrections ------------------------------------------------------------
 console.log('\nCorrections');
 
