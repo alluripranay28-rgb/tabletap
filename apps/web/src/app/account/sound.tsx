@@ -58,7 +58,7 @@ export function SoundSettings({
   );
 
   return (
-    <section className="rounded-xl border border-ink-200 bg-white p-5">
+    <section className="surface rounded-xl border border-ink-200 p-5">
       <h2 className="text-base font-semibold text-ink-900">Spoken alerts</h2>
       <p className="mt-1 text-sm text-ink-600">
         Your screens can say what happened out loud — &ldquo;table four, food is ready&rdquo; — so you do
@@ -95,7 +95,7 @@ export function SoundSettings({
               aria-pressed={l.code === language}
               className={`rounded-lg px-3 py-1.5 text-sm transition-colors disabled:opacity-40 ${
                 l.code === language
-                  ? 'bg-ink-900 text-white'
+                  ? 'bg-ink-900 text-ink-50'
                   : 'bg-ink-100 text-ink-700 hover:bg-ink-150'
               }`}
             >

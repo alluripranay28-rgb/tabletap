@@ -141,7 +141,7 @@ export function AppReleases({ releases, adminId }: { releases: ReleaseRow[]; adm
   }
 
   return (
-    <section className="mt-6 rounded-xl border border-ink-200 bg-white p-5">
+    <section className="surface mt-6 rounded-xl border border-ink-200 p-5">
       <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-ink-900">Staff Android app</h2>
@@ -280,7 +280,7 @@ export function AppReleases({ releases, adminId }: { releases: ReleaseRow[]; adm
                 className={`rounded-lg px-3 py-1.5 text-xs transition-colors disabled:opacity-50 ${
                   r.is_published
                     ? 'border border-ink-300 hover:bg-ink-50'
-                    : 'bg-ink-900 text-white hover:bg-ink-800'
+                    : 'bg-ink-900 text-ink-50 hover:bg-ink-800'
                 }`}
               >
                 {busy === r.id ? '…' : r.is_published ? 'Unpublish' : 'Publish'}

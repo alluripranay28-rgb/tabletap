@@ -47,7 +47,7 @@ export function EmergencyControls({
               type="button"
               disabled={busy}
               onClick={() => onPause(false, '')}
-              className="mt-3 rounded-lg bg-err px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="mt-3 rounded-lg bg-err px-4 py-2 text-sm font-semibold text-ink-50 disabled:opacity-50"
             >
               {busy ? 'Resuming…' : 'Resume ordering'}
             </button>
@@ -75,7 +75,7 @@ export function EmergencyControls({
                 type="button"
                 disabled={busy || reason.trim().length < 5}
                 onClick={() => onPause(true, reason.trim())}
-                className="shrink-0 rounded-lg bg-err px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+                className="shrink-0 rounded-lg bg-err px-4 py-2 text-sm font-semibold text-ink-50 disabled:opacity-40"
               >
                 {busy ? 'Pausing…' : 'Pause'}
               </button>

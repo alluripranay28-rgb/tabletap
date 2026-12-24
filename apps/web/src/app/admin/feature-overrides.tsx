@@ -200,7 +200,7 @@ function OverrideForm({
 
   return (
     <form
-      className="mt-2 space-y-2 rounded-md border border-ink-200 bg-white p-2"
+      className="surface mt-2 space-y-2 rounded-md border border-ink-200 p-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (!reason.trim()) {
@@ -222,7 +222,7 @@ function OverrideForm({
           type="button"
           onClick={() => setEnabled(true)}
           className={`rounded-md px-2 py-1 text-xs ${
-            enabled ? 'bg-ink-900 text-white' : 'border border-ink-300'
+            enabled ? 'bg-ink-900 text-ink-50' : 'border border-ink-300'
           }`}
         >
           Give it to them
@@ -231,7 +231,7 @@ function OverrideForm({
           type="button"
           onClick={() => setEnabled(false)}
           className={`rounded-md px-2 py-1 text-xs ${
-            !enabled ? 'bg-ink-900 text-white' : 'border border-ink-300'
+            !enabled ? 'bg-ink-900 text-ink-50' : 'border border-ink-300'
           }`}
         >
           Withhold it

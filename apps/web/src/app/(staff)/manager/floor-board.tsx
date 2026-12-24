@@ -183,7 +183,7 @@ export function FloorBoard({
           <button
             type="button"
             className={`rounded-lg border px-3 py-1.5 text-sm ${
-              view === 'plan' ? 'border-ink-900 bg-ink-900 text-white' : 'border-ink-300'}`}
+              view === 'plan' ? 'border-ink-900 bg-ink-900 text-ink-50' : 'border-ink-300'}`}
             onClick={() => setView('plan')}
           >
             Plan
@@ -191,7 +191,7 @@ export function FloorBoard({
           <button
             type="button"
             className={`rounded-lg border px-3 py-1.5 text-sm ${
-              view === 'grid' ? 'border-ink-900 bg-ink-900 text-white' : 'border-ink-300'}`}
+              view === 'grid' ? 'border-ink-900 bg-ink-900 text-ink-50' : 'border-ink-300'}`}
             onClick={() => setView('grid')}
           >
             Grid

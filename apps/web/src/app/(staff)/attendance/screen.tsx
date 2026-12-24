@@ -67,7 +67,7 @@ export function AttendanceScreen({
             <button
               key={p} type="button" onClick={() => setPeriod(p)}
               className={`rounded-md px-3 py-1 ${
-                period === p ? 'bg-ink-900 text-white' : 'text-ink-600 hover:bg-ink-50'}`}
+                period === p ? 'bg-ink-900 text-ink-50' : 'text-ink-600 hover:bg-ink-50'}`}
             >{p === 'today' ? 'Today' : p === 'week' ? 'Last 7 days' : 'Last 30 days'}</button>
           ))}
         </div>
@@ -257,7 +257,7 @@ function DayList({
             <button
               type="button"
               disabled={busy || !fixing || !endAt || reason.trim() === ''}
-              className="rounded-lg bg-ink-900 px-3 py-2 text-sm text-white disabled:opacity-40"
+              className="rounded-lg bg-ink-900 px-3 py-2 text-sm text-ink-50 disabled:opacity-40"
               onClick={() => void (async () => {
                 setBusy(true); setError(null);
                 try {

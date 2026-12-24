@@ -38,7 +38,7 @@ export default async function HomePage() {
 
       <Link
         href="/login"
-        className="mt-8 inline-flex w-fit rounded-lg bg-ink-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-ink-700"
+        className="mt-8 inline-flex w-fit rounded-lg bg-ink-900 px-4 py-2 text-sm font-medium text-ink-50 transition hover:bg-ink-700"
       >
         Staff sign in
       </Link>

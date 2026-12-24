@@ -475,7 +475,7 @@ function PermissionGrid({
                           )
                         }
                         className={`h-5 w-5 shrink-0 rounded border text-xs disabled:opacity-30 ${
-                          on ? 'border-ink-900 bg-ink-900 text-white' : 'border-ink-300'
+                          on ? 'border-ink-900 bg-ink-900 text-ink-50' : 'border-ink-300'
                         }`}
                         aria-label={`${on ? 'Revoke' : 'Grant'} ${p.label}`}
                       >

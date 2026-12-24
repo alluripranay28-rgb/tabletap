@@ -92,7 +92,7 @@ export function DutyToggle({
         onClick={() => toggle()}
         className={`no-select inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium transition
           ${onDuty
-            ? 'bg-ok text-white hover:bg-ok'
+            ? 'bg-ok text-ink-50 hover:bg-ok'
             : 'bg-ink-200 text-ink-700 hover:bg-ink-300'}
           disabled:opacity-60`}
       >

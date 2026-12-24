@@ -262,7 +262,7 @@ export function BillPanel({
                   onClick={() => setDiscountKind(k)}
                   className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium ${
                     discountKind === k
-                      ? 'bg-ink-900 text-white'
+                      ? 'bg-ink-900 text-ink-50'
                       : 'border border-ink-300 text-ink-800'
                   }`}
                 >

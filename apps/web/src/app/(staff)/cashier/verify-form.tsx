@@ -75,7 +75,7 @@ export function VerifyForm({
               type="button"
               disabled={busy || reason.trim().length < 3}
               onClick={() => onReject(reason)}
-              className="pressable rounded-lg bg-err px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="pressable rounded-lg bg-err px-4 py-2 text-sm font-semibold text-ink-50 disabled:opacity-50"
             >
               {busy ? 'Rejecting…' : 'Reject payment'}
             </button>
@@ -122,7 +122,7 @@ export function VerifyForm({
               type="button"
               disabled={busy || !referenceOk}
               onClick={() => onApprove(reference, note)}
-              className="pressable rounded-lg bg-ok px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="pressable rounded-lg bg-ok px-4 py-2 text-sm font-semibold text-ink-50 disabled:opacity-50"
             >
               {busy ? 'Verifying…' : 'Credit received — settle'}
             </button>

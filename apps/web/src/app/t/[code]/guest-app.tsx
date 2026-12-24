@@ -1064,7 +1064,7 @@ function GuestAppBody({
             onClick={() => setVegOnly((v) => !v)}
             aria-pressed={vegOnly}
             className={`pressable flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold uppercase tracking-wide ring-1 transition ${
-              vegOnly ? 'bg-ok text-white ring-ok' : 'surface text-ink-700 ring-ink-300'
+              vegOnly ? 'bg-ok text-ink-50 ring-ok' : 'surface text-ink-700 ring-ink-300'
             }`}
           >
             {/* The mark stays green on the green pressed state too: it is a

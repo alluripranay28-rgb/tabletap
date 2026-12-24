@@ -264,7 +264,7 @@ function PaymentBranch({
             disabled={busy}
             onClick={() => onToggle(current.id, { upi_enabled: !current.upi_enabled })}
             className={`rounded-md px-2 py-1 text-xs ${
-              current.upi_enabled ? 'bg-ink-900 text-white' : 'border border-ink-300'
+              current.upi_enabled ? 'bg-ink-900 text-ink-50' : 'border border-ink-300'
             }`}
           >
             UPI {current.upi_enabled ? 'on' : 'off'}
@@ -274,7 +274,7 @@ function PaymentBranch({
             disabled={busy}
             onClick={() => onToggle(current.id, { cash_enabled: !current.cash_enabled })}
             className={`rounded-md px-2 py-1 text-xs ${
-              current.cash_enabled ? 'bg-ink-900 text-white' : 'border border-ink-300'
+              current.cash_enabled ? 'bg-ink-900 text-ink-50' : 'border border-ink-300'
             }`}
           >
             Cash {current.cash_enabled ? 'on' : 'off'}
@@ -371,7 +371,7 @@ function WhatsAppSection({
           disabled={busy}
           onClick={() => onPatch({ automation_enabled: !(s?.automation_enabled ?? false) })}
           className={`rounded-md px-3 py-1.5 text-sm ${
-            s?.automation_enabled ? 'bg-ink-900 text-white' : 'border border-ink-300'
+            s?.automation_enabled ? 'bg-ink-900 text-ink-50' : 'border border-ink-300'
           }`}
         >
           {s?.automation_enabled ? 'Messages are on' : 'Messages are off'}
@@ -416,7 +416,7 @@ function WhatsAppSection({
             disabled={busy}
             onClick={() => onPatch({ send_promotions: !(s?.send_promotions ?? false) })}
             className={`rounded-md px-3 py-1.5 text-sm ${
-              s?.send_promotions ? 'bg-ink-900 text-white' : 'border border-ink-300'
+              s?.send_promotions ? 'bg-ink-900 text-ink-50' : 'border border-ink-300'
             }`}
           >
             {s?.send_promotions ? 'Promotions on' : 'Promotions off'}
@@ -592,7 +592,7 @@ function GeofenceSection({
                 disabled={busy}
                 onClick={() => onPatch(branch.id, { geofence_enabled: !branch.geofence_enabled })}
                 className={`rounded-md px-3 py-1.5 text-sm ${
-                  branch.geofence_enabled ? 'bg-ink-900 text-white' : 'border border-ink-300'
+                  branch.geofence_enabled ? 'bg-ink-900 text-ink-50' : 'border border-ink-300'
                 }`}
               >
                 {branch.geofence_enabled ? 'Checking location' : 'Not checking'}

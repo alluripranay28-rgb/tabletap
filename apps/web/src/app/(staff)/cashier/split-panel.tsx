@@ -167,7 +167,7 @@ export function SplitPanel({
             key={m} type="button"
             onClick={() => setMode(m)}
             className={`rounded px-2 py-1 text-[11px] ${
-              mode === m ? 'bg-ink-900 text-white' : 'border border-ink-300 text-ink-600'}`}
+              mode === m ? 'bg-ink-900 text-ink-50' : 'border border-ink-300 text-ink-600'}`}
           >
             {m === 'equal' ? 'Equally' : m === 'by_items' ? 'By dish' : 'Set amounts'}
           </button>
@@ -190,7 +190,7 @@ export function SplitPanel({
           </span>
           <button
             type="button" disabled={busy}
-            className="btn-s ml-auto rounded-lg bg-ink-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
+            className="btn-s ml-auto rounded-lg bg-ink-900 px-3 py-1.5 text-xs text-ink-50 disabled:opacity-40"
             onClick={() => void run(() => splitInvoice(supabase, invoiceId, 'equal', ways))}
           >Split</button>
         </div>
@@ -209,7 +209,7 @@ export function SplitPanel({
                     key={i} type="button"
                     onClick={() => setAssign((a) => ({ ...a, [l.id]: i }))}
                     className={`h-6 w-6 rounded text-[11px] ${
-                      assign[l.id] === i ? 'bg-ink-900 text-white' : 'border border-ink-300 text-ink-500'}`}
+                      assign[l.id] === i ? 'bg-ink-900 text-ink-50' : 'border border-ink-300 text-ink-500'}`}
                   >{i + 1}</button>
                 ))}
               </span>
@@ -231,7 +231,7 @@ export function SplitPanel({
             )}
             <button
               type="button" disabled={busy || !everyLineAssigned}
-              className="btn-s ml-auto rounded-lg bg-ink-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
+              className="btn-s ml-auto rounded-lg bg-ink-900 px-3 py-1.5 text-xs text-ink-50 disabled:opacity-40"
               onClick={() => void run(() => splitInvoice(supabase, invoiceId, 'by_items', undefined,
                 Array.from({ length: ways }, (_, i) => ({
                   label: `Guest ${i + 1}`,
@@ -264,7 +264,7 @@ export function SplitPanel({
             </span>
             <button
               type="button" disabled={busy || customTotal !== totalPaise}
-              className="btn-s ml-auto rounded-lg bg-ink-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
+              className="btn-s ml-auto rounded-lg bg-ink-900 px-3 py-1.5 text-xs text-ink-50 disabled:opacity-40"
               onClick={() => void run(() => splitInvoice(supabase, invoiceId, 'custom', undefined,
                 custom.map((v, i) => ({
                   label: `Guest ${i + 1}`,

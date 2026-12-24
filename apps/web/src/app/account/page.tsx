@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { ChangePasswordForm } from './form';
 import { SignOut } from './sign-out';
 import { SoundSettings } from './sound';
+import { AppearanceChoice } from '@/components/appearance';
 
 export const dynamic = 'force-dynamic';
 
@@ -81,6 +82,18 @@ export default async function AccountPage() {
         />
       )}
 
+      {/* A per-device setting, which is why it sits down here with the
+          sound switch rather than up with the password: it belongs to the
+          tablet on the counter, not to the person signed into it. */}
+      <section className="mt-10 rounded-2xl border border-ink-200 surface p-5">
+        <h2 className="text-base font-semibold text-ink-900">Appearance</h2>
+        <p className="mt-1 mb-3 text-sm text-ink-500">
+          For this device. The guest menu always keeps the restaurant&rsquo;s own
+          colours.
+        </p>
+        <AppearanceChoice />
+      </section>
+
       <AndroidApp release={release} />
     </main>
   );
@@ -116,7 +129,7 @@ function AndroidApp({
     : null;
 
   return (
-    <section className="mt-10 rounded-2xl border border-ink-200 bg-white p-5">
+    <section className="surface mt-10 rounded-2xl border border-ink-200 p-5">
       <h2 className="text-base font-semibold text-ink-900">Staff app for Android</h2>
       <p className="mt-1 text-sm leading-relaxed text-ink-500">
         {release

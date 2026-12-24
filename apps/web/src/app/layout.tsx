@@ -36,6 +36,21 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
+      <head>
+        {/* Before the first paint, not after it. Read in an effect this
+            would repaint a light page dark a frame later, which is the
+            white flash every retrofitted dark mode is known for — and it
+            is worst exactly where it matters, on a phone opened in a dark
+            room. No storage entry means no attribute, which leaves the
+            media query in globals.css to follow the device. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{var c=localStorage.getItem('tabletap-colour-scheme');" +
+              "if(c==='light'||c==='dark')document.documentElement.dataset.theme=c}catch(e){}",
+          }}
+        />
+      </head>
       <body>
         {children}
         {/* One host for the whole app: a toast raised on any screen, staff

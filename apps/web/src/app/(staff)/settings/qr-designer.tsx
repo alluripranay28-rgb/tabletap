@@ -219,7 +219,7 @@ export function QrDesigner({
           <button
             type="button"
             disabled={busy || !branch}
-            className="mt-3 rounded-lg bg-ink-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            className="mt-3 rounded-lg bg-ink-900 px-4 py-2 text-sm font-medium text-ink-50 disabled:opacity-50"
             onClick={() =>
               run(() => supabase.rpc('ensure_table_qr_codes', { p_branch_id: branch }),
                 'Created a code for every table that was missing one.')}
@@ -283,7 +283,7 @@ export function QrDesigner({
                       <button
                         type="button"
                         disabled={busy}
-                        className="rounded-lg bg-ink-900 px-3 py-1.5 text-white disabled:opacity-50"
+                        className="rounded-lg bg-ink-900 px-3 py-1.5 text-ink-50 disabled:opacity-50"
                         onClick={() =>
                           run(() => supabase.rpc('mark_qr_printed', { p_qr_ids: [current.id] }),
                             `Table ${current.table_label} is marked as printed.`)}
@@ -373,7 +373,7 @@ export function QrDesigner({
                           <button
                             type="button"
                             disabled={busy || !rotateReason.trim()}
-                            className="btn-s rounded-lg bg-err px-3 py-1.5 text-xs text-white disabled:opacity-50"
+                            className="btn-s rounded-lg bg-err px-3 py-1.5 text-xs text-ink-50 disabled:opacity-50"
                             onClick={async () => {
                               const reason = rotateReason;
                               setRotating(null);
@@ -438,7 +438,7 @@ export function QrDesigner({
                 <button
                   type="button"
                   disabled={busy || !branch}
-                  className="mt-2 w-full rounded-lg bg-ink-900 px-3 py-2 text-sm text-white disabled:opacity-50"
+                  className="mt-2 w-full rounded-lg bg-ink-900 px-3 py-2 text-sm text-ink-50 disabled:opacity-50"
                   onClick={() =>
                     run(() => supabase.rpc('apply_qr_design', {
                       p_branch_id: branch,

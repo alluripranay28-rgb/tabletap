@@ -201,7 +201,7 @@ export function ExpenseForm({
             type="button"
             onClick={() => setRecurring((v) => !v)}
             className={`rounded-md px-3 py-1.5 text-xs ${
-              recurring ? 'bg-ink-900 text-white' : 'border border-ink-300 text-ink-600'
+              recurring ? 'bg-ink-900 text-ink-50' : 'border border-ink-300 text-ink-600'
             }`}
           >
             {recurring ? 'Recurring' : 'One-off'}

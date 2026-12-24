@@ -194,7 +194,7 @@ export function LayoutEditor({
         <button
           type="button"
           disabled={busy || !dirty}
-          className="rounded-lg bg-ink-900 px-3 py-1.5 text-white disabled:opacity-50"
+          className="rounded-lg bg-ink-900 px-3 py-1.5 text-ink-50 disabled:opacity-50"
           onClick={save}
         >
           {dirty ? 'Save plan' : 'Saved'}

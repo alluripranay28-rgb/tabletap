@@ -108,7 +108,7 @@ export function ClosingScreen({
                 </label>
                 <button
                   type="button" disabled={busy}
-                  className="rounded-lg bg-ink-900 px-3 py-2 text-sm text-white disabled:opacity-40"
+                  className="rounded-lg bg-ink-900 px-3 py-2 text-sm text-ink-50 disabled:opacity-40"
                   onClick={() => void run(
                     () => openShift(supabase, branchId, 'Shift', rupees(float)),
                     'Shift open. Cash taken from now on belongs to it.')}
@@ -202,7 +202,7 @@ export function ClosingScreen({
                     type="button"
                     disabled={busy || countedPaise === null
                       || (variance !== 0 && reason.trim() === '')}
-                    className="rounded-lg bg-ink-900 px-3 py-2 text-sm text-white disabled:opacity-40"
+                    className="rounded-lg bg-ink-900 px-3 py-2 text-sm text-ink-50 disabled:opacity-40"
                     onClick={() => void run(async () => {
                       const r = await closeShift(supabase, shift.shift_id, countedPaise!, reason);
                       setCounted(''); setReason('');
@@ -284,7 +284,7 @@ export function ClosingScreen({
                 <button
                   type="button"
                   disabled={busy || (blocked && forceReason.trim() === '')}
-                  className="rounded-lg bg-ink-900 px-3 py-2 text-sm text-white disabled:opacity-40"
+                  className="rounded-lg bg-ink-900 px-3 py-2 text-sm text-ink-50 disabled:opacity-40"
                   onClick={() => void run(async () => {
                     const r = await closeDay(supabase, branchId, undefined,
                       blocked ? forceReason : undefined);

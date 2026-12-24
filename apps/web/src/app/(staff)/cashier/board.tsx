@@ -265,7 +265,7 @@ export function CashierBoard({
                               setOverrideFor(null);
                             })
                           }
-                          className="rounded-lg bg-warn px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                          className="rounded-lg bg-warn px-4 py-2 text-sm font-semibold text-ink-50 disabled:opacity-50"
                         >
                           Issue with override
                         </button>
@@ -446,7 +446,7 @@ export function CashierBoard({
                             setReceived((r) => ({ ...r, [row.id]: '' }));
                           })
                         }
-                        className="pressable rounded-lg bg-ok px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+                        className="pressable rounded-lg bg-ok px-4 py-1.5 text-sm font-semibold text-ink-50 disabled:opacity-40"
                       >
                         {busyId === key ? 'Recording…' : 'Collected'}
                       </button>

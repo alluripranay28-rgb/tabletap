@@ -326,7 +326,7 @@ function TicketCard({
                       onClick={() => setInternal((v) => !v)}
                       className={`rounded-md px-3 py-1.5 text-xs ${
                         internal
-                          ? 'bg-warn text-white'
+                          ? 'bg-warn text-ink-50'
                           : 'border border-ink-300 text-ink-600'
                       }`}
                     >

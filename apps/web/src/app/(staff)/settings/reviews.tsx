@@ -83,7 +83,7 @@ export function ReviewsSection({
                 type="button"
                 disabled={busy === b.id || (draft[b.id] ?? '').trim() === ''}
                 onClick={() => void save(b, true)}
-                className="rounded-lg bg-ink-900 px-3 py-2 text-sm text-white disabled:opacity-40"
+                className="rounded-lg bg-ink-900 px-3 py-2 text-sm text-ink-50 disabled:opacity-40"
               >{b.google_review_enabled ? 'Save' : 'Save and show on receipts'}</button>
               {b.google_review_enabled && (
                 <button

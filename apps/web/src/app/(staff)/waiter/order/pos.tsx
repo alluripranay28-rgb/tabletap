@@ -450,7 +450,7 @@ export function Pos({
                         </span>
                       )}
                       {!item.is_available && (
-                        <span className="absolute right-2 top-2 rounded-md bg-ink-900/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                        <span className="absolute right-2 top-2 rounded-md bg-ink-900/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
                           Off menu
                         </span>
                       )}

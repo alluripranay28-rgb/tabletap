@@ -230,7 +230,7 @@ export function BillsBoard({
                           note: `${formatPaise(r.amount_paise)} marked as handed back.`,
                         })
                       }
-                      className="ml-auto rounded-md bg-warn px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50"
+                      className="ml-auto rounded-md bg-warn px-2.5 py-1 text-xs font-semibold text-ink-50 disabled:opacity-50"
                     >
                       Handed over
                     </button>

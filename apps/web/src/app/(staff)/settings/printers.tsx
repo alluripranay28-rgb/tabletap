@@ -87,7 +87,7 @@ export function Printers({
             Paste it into the print agent on <strong>{freshKey.name}</strong>. We keep only a
             one-way hash of it, so it cannot be looked up later; if it is lost, make a new agent.
           </p>
-          <code className="mt-2 block select-all break-all rounded bg-white px-2 py-1.5 font-mono text-sm text-ink-900">
+          <code className="mt-2 block select-all break-all surface rounded px-2 py-1.5 font-mono text-sm text-ink-900">
             {freshKey.key}
           </code>
           <button

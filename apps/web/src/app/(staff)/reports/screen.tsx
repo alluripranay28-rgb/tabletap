@@ -222,7 +222,7 @@ export function ReportsScreen({
                 key={p.label}
                 type="button"
                 className={`rounded-lg border px-3 py-1.5 text-sm ${
-                  active ? 'border-ink-900 bg-ink-900 text-white' : 'border-ink-300'
+                  active ? 'border-ink-900 bg-ink-900 text-ink-50' : 'border-ink-300'
                 }`}
                 onClick={() => { setFrom(p.from()); setTo(p.to()); }}
               >

@@ -150,6 +150,147 @@
   --line: #fed7aa;
 }
 
+/* DARK MODE — the reference's, including where it stops
+   ------------------------------------------------------
+   Two selectors, as the reference has them: follow the device unless the
+   person has said otherwise, and obey them when they have.
+
+   Where this deliberately stops is the interesting part. In the
+   reference, `.themed` redeclares --bg, --card, --fg and the rest from
+   the restaurant's own theme, and a declaration on a wrapper beats one
+   on :root for everything inside it. So a themed surface keeps its
+   theme in dark mode, and that is not an oversight to correct: the
+   guest menu is the restaurant's room, chosen by its owner, and a phone
+   set to dark should not repaint someone's brand at midnight.
+
+   In this app the guest menu and the receipt carry `.themed`, and the
+   staff screens deliberately do not — they take only --action and
+   --accent from the restaurant. So dark mode lands on exactly the
+   screens a cook, a cashier and a waiter stare at through a whole
+   evening shift, and leaves the guest's screen alone.
+
+   The restaurant's --action keeps its own colour here. The reference
+   lightens its one brand orange by hand; we have five brands an owner
+   chose, and lightening each by a formula would be inventing a dark
+   brand for them. It is drawn as a fill with its own on-colour in all
+   but four places in this app, and a fill reads fine on a dark page;
+   the four that draw it as text use --action-text, which is set below. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+  /* The reference's dark palette, value for value: bg #1C1917, card
+     #292524, text #FAF5EF, muted #A8A29E, line #44403C, and the four
+     status colours lifted to their 300/400 weights so they read on a
+     dark card instead of disappearing into it. */
+  --page:    #1C1917;
+  --line:    #44403C;
+  --surface: #292524;
+
+  /* The same ten steps .themed derives, with the dark five in place of
+     the light five. The ramp inverts on its own: ink-50 is the page and
+     ink-900 is the text, so when the page is darkest and the text
+     lightest the scale runs the other way without a second set of rules. */
+  /* Not the page colour. In light, --page is warm paper and ink-50 is a
+     hair darker, so a bg-ink-50 panel sits visibly on the page. Setting
+     both to #1C1917 here made every such panel vanish — the approvals
+     block on the owner's screen read as bare text on the background.
+     Lifted a little toward the card instead, so the same panels lift off
+     the page in dark exactly as they do in light. */
+  --color-ink-50:  color-mix(in oklab, #292524 55%, #1C1917);
+  --color-ink-100: color-mix(in oklab, #44403C 35%, #1C1917);
+  --color-ink-200: #44403C;
+  --color-ink-300: color-mix(in oklab, #A8A29E 35%, #44403C);
+  --color-ink-400: color-mix(in oklab, #A8A29E 70%, #44403C);
+  --color-ink-500: #A8A29E;
+  --color-ink-600: color-mix(in oklab, #FAF5EF 35%, #A8A29E);
+  --color-ink-700: color-mix(in oklab, #FAF5EF 55%, #A8A29E);
+  --color-ink-800: color-mix(in oklab, #FAF5EF 78%, #A8A29E);
+  --color-ink-900: #FAF5EF;
+
+  --color-ok:   #4ADE80;
+  --color-warn: #FBBF24;
+  --color-err:  #F87171;
+  --color-chef: #FCD34D;
+  --color-soft: #3B2A14;
+
+  /* Tints mix toward the card, not toward white. Left as they are they
+     would be near-white blocks on a dark screen — the one mistake that
+     makes a retrofitted dark mode obvious at a glance. */
+  --color-ok-tint:   color-mix(in srgb, #4ADE80 14%, #292524);
+  --color-warn-tint: color-mix(in srgb, #FBBF24 14%, #292524);
+  --color-err-tint:  color-mix(in srgb, #F87171 14%, #292524);
+  --color-ok-soft:   color-mix(in srgb, #4ADE80 28%, #292524);
+  --color-warn-soft: color-mix(in srgb, #FBBF24 28%, #292524);
+  --color-err-soft:  color-mix(in srgb, #F87171 28%, #292524);
+
+  /* Where the brand colour is drawn as text rather than as a fill, the
+     light-mode darkened versions are unreadable here; these are the
+     reference's own dark --pri and --warn. */
+  --action-text: #FB923C;
+  --accent-text: #FBBF24;
+
+  /* Scrollbars, form controls and the caret follow this. Without it the
+     browser keeps drawing light-mode widgets on a dark page. */
+  color-scheme: dark;
+  }
+}
+
+[data-theme='dark'] {
+  /* The reference's dark palette, value for value: bg #1C1917, card
+     #292524, text #FAF5EF, muted #A8A29E, line #44403C, and the four
+     status colours lifted to their 300/400 weights so they read on a
+     dark card instead of disappearing into it. */
+  --page:    #1C1917;
+  --line:    #44403C;
+  --surface: #292524;
+
+  /* The same ten steps .themed derives, with the dark five in place of
+     the light five. The ramp inverts on its own: ink-50 is the page and
+     ink-900 is the text, so when the page is darkest and the text
+     lightest the scale runs the other way without a second set of rules. */
+  /* Not the page colour. In light, --page is warm paper and ink-50 is a
+     hair darker, so a bg-ink-50 panel sits visibly on the page. Setting
+     both to #1C1917 here made every such panel vanish — the approvals
+     block on the owner's screen read as bare text on the background.
+     Lifted a little toward the card instead, so the same panels lift off
+     the page in dark exactly as they do in light. */
+  --color-ink-50:  color-mix(in oklab, #292524 55%, #1C1917);
+  --color-ink-100: color-mix(in oklab, #44403C 35%, #1C1917);
+  --color-ink-200: #44403C;
+  --color-ink-300: color-mix(in oklab, #A8A29E 35%, #44403C);
+  --color-ink-400: color-mix(in oklab, #A8A29E 70%, #44403C);
+  --color-ink-500: #A8A29E;
+  --color-ink-600: color-mix(in oklab, #FAF5EF 35%, #A8A29E);
+  --color-ink-700: color-mix(in oklab, #FAF5EF 55%, #A8A29E);
+  --color-ink-800: color-mix(in oklab, #FAF5EF 78%, #A8A29E);
+  --color-ink-900: #FAF5EF;
+
+  --color-ok:   #4ADE80;
+  --color-warn: #FBBF24;
+  --color-err:  #F87171;
+  --color-chef: #FCD34D;
+  --color-soft: #3B2A14;
+
+  /* Tints mix toward the card, not toward white. Left as they are they
+     would be near-white blocks on a dark screen — the one mistake that
+     makes a retrofitted dark mode obvious at a glance. */
+  --color-ok-tint:   color-mix(in srgb, #4ADE80 14%, #292524);
+  --color-warn-tint: color-mix(in srgb, #FBBF24 14%, #292524);
+  --color-err-tint:  color-mix(in srgb, #F87171 14%, #292524);
+  --color-ok-soft:   color-mix(in srgb, #4ADE80 28%, #292524);
+  --color-warn-soft: color-mix(in srgb, #FBBF24 28%, #292524);
+  --color-err-soft:  color-mix(in srgb, #F87171 28%, #292524);
+
+  /* Where the brand colour is drawn as text rather than as a fill, the
+     light-mode darkened versions are unreadable here; these are the
+     reference's own dark --pri and --warn. */
+  --action-text: #FB923C;
+  --accent-text: #FBBF24;
+
+  /* Scrollbars, form controls and the caret follow this. Without it the
+     browser keeps drawing light-mode widgets on a dark page. */
+  color-scheme: dark;
+}
+
 /* Put `.themed` on a wrapper that also sets the theme tokens (--bg,
    --surface, --text, --muted, --border from themeVars) and the grey scale
    inside it is derived from them.

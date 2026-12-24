@@ -218,7 +218,7 @@ function CategoryList({
                 type="button"
                 onClick={() => onSelect(c.id)}
                 className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm ${
-                  selected === c.id ? 'bg-ink-900 text-white' : 'hover:bg-ink-100'
+                  selected === c.id ? 'bg-ink-900 text-ink-50' : 'hover:bg-ink-100'
                 }`}
               >
                 <span className="truncate">
@@ -563,7 +563,7 @@ function ItemRow({
                 disabled={working}
                 onClick={() => onPatch({ [key]: !value } as Partial<Item>)}
                 className={`rounded-md px-3 py-1.5 text-xs ${
-                  value ? 'bg-ink-900 text-white' : 'border border-ink-300 text-ink-600'
+                  value ? 'bg-ink-900 text-ink-50' : 'border border-ink-300 text-ink-600'
                 }`}
               >
                 {value ? on : off}

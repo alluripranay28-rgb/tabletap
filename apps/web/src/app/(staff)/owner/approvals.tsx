@@ -185,7 +185,7 @@ export function Approvals({
                       type="button"
                       disabled={busyId === r.request_id || reason.trim().length < 3}
                       onClick={() => void decide(r, false, reason.trim())}
-                      className="rounded-lg bg-err px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+                      className="rounded-lg bg-err px-4 py-2 text-sm font-semibold text-ink-50 disabled:opacity-40"
                     >
                       {busyId === r.request_id ? 'Sending…' : 'Reject it'}
                     </button>

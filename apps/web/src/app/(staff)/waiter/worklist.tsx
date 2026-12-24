@@ -182,7 +182,7 @@ export function Worklist({
             onClick={() => setWholeFloor((w) => !w)}
             aria-pressed={wholeFloor}
             className={`rounded-lg px-3 py-1.5 text-sm font-medium ring-1 transition ${
-              wholeFloor ? 'bg-ink-900 text-white ring-ink-900' : 'surface text-ink-700 ring-ink-300'
+              wholeFloor ? 'bg-ink-900 text-ink-50 ring-ink-900' : 'surface text-ink-700 ring-ink-300'
             }`}
           >
             Whole floor
@@ -279,7 +279,7 @@ export function Worklist({
                           type="button"
                           disabled={busyId !== null}
                           onClick={() => void run(key, () => markItemServed(supabase, task.task_id))}
-                          className="pressable rounded-lg bg-ok px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+                          className="pressable rounded-lg bg-ok px-4 py-1.5 text-sm font-semibold text-ink-50 disabled:opacity-40"
                         >
                           {busyId === key ? 'Serving…' : 'Served'}
                         </button>
@@ -337,7 +337,7 @@ export function Worklist({
                                 setReceived((r) => ({ ...r, [task.task_id]: '' }));
                               })
                             }
-                            className="pressable rounded-lg bg-ok px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+                            className="pressable rounded-lg bg-ok px-4 py-1.5 text-sm font-semibold text-ink-50 disabled:opacity-40"
                           >
                             {busyId === key ? 'Recording…' : 'Collected'}
                           </button>

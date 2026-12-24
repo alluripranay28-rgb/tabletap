@@ -101,7 +101,7 @@ export function SignOut() {
               type="button"
               onClick={signOut}
               disabled={going}
-              className="rounded-lg bg-err px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-err disabled:opacity-60"
+              className="rounded-lg bg-err px-3 py-2 text-sm font-medium text-ink-50 transition-colors hover:bg-err disabled:opacity-60"
             >
               {going ? 'Signing out…' : 'Yes, sign out'}
             </button>

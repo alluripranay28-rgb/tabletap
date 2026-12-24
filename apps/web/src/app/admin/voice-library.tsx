@@ -159,7 +159,7 @@ export function VoiceLibrary({ clips, adminId }: { clips: ClipRow[]; adminId: st
   }, {});
 
   return (
-    <section className="rounded-xl border border-ink-200 bg-white p-5">
+    <section className="surface rounded-xl border border-ink-200 p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-base font-semibold text-ink-900">Voice clips</h2>
         <p className="text-xs text-ink-500">
@@ -254,7 +254,7 @@ export function VoiceLibrary({ clips, adminId }: { clips: ClipRow[]; adminId: st
               type="button"
               onClick={() => setLanguage('all')}
               className={`rounded-md px-2 py-1 text-xs ${
-                language === 'all' ? 'bg-ink-900 text-white' : 'bg-ink-100 text-ink-700'
+                language === 'all' ? 'bg-ink-900 text-ink-50' : 'bg-ink-100 text-ink-700'
               }`}
             >
               All
@@ -265,7 +265,7 @@ export function VoiceLibrary({ clips, adminId }: { clips: ClipRow[]; adminId: st
                 type="button"
                 onClick={() => setLanguage(code)}
                 className={`rounded-md px-2 py-1 text-xs ${
-                  language === code ? 'bg-ink-900 text-white' : 'bg-ink-100 text-ink-700'
+                  language === code ? 'bg-ink-900 text-ink-50' : 'bg-ink-100 text-ink-700'
                 }`}
               >
                 {code}
