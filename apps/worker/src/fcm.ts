@@ -33,7 +33,7 @@ export async function sendAndroidPush(token:string, payload:{title:string;body:s
     method:'POST', headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},
     body:JSON.stringify({message:{token,notification:{title:payload.title,body:payload.body},
       data:{url:payload.url,tag:payload.tag},
-      android:{priority:payload.priority<=1?'HIGH':'NORMAL',ttl:'600s',notification:{channel_id:'tabletap_staff',tag:payload.tag,sound:'default'}}}}),
+      android:{priority:'HIGH',ttl:'600s',notification:{channel_id:'tabletap_staff',tag:payload.tag,sound:'default',default_vibrate_timings:true,notification_priority:'PRIORITY_HIGH'}}}}),
     signal:AbortSignal.timeout(15000)
   });
   if(res.ok) return 'ok';
