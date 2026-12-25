@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatPaise, parseRupeesToPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeFeed } from '@/lib/realtime';
+import { useRefreshQueue } from '@/lib/use-refresh-queue';
 import {
   issueInvoice,
   createUpiPaymentRequest,
@@ -83,7 +84,7 @@ export function CashierBoard({
    * in the same transaction, so they are never refreshed independently.
    */
   const seq = useRef(0);
-  const refresh = useCallback(async () => {
+  const readSnapshot = useCallback(async () => {
     const mine = ++seq.current;
     const [q, a, p, c] = await Promise.all([
       supabase.from('v_cashier_queue').select('*').order('bill_requested_at', { ascending: true }),
@@ -119,11 +120,15 @@ export function CashierBoard({
     if (c.data) setCash(c.data as CashRow[]);
   }, [supabase]);
 
+  const refresh = useRefreshQueue(readSnapshot);
+
   const { state } = useRealtimeFeed({
     scope: 'branch',
     scopeId: branchId,
     enabled: Boolean(branchId),
-    onEvent: (event) => {
+    onRecover: refresh,
+    onEvent: (event, replayed) => {
+      if (replayed) return;
       const key = event.event_key;
       if (
         key.startsWith('bill.') ||

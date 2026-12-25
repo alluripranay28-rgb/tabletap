@@ -1,0 +1,74 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRefreshQueue } from '../apps/web/src/lib/refresh-queue.ts';
+import { replayPages } from '../apps/web/src/lib/replay-pages.ts';
+
+test('500 simultaneous refresh signals produce one read', async () => {
+  let calls = 0;
+  const refresh = createRefreshQueue(async () => { calls++; }, 0);
+  await Promise.all(Array.from({ length: 500 }, () => refresh()));
+  assert.equal(calls, 1);
+});
+
+test('events during a request cause one trailing read, with no overlap', async () => {
+  let calls = 0, active = 0, peak = 0;
+  let release, started;
+  const begin = new Promise((r) => { started = r; });
+  const gate = new Promise((r) => { release = r; });
+  const refresh = createRefreshQueue(async () => {
+    calls++;
+    active++;
+    peak = Math.max(peak, active);
+    if (calls === 1) { started(); await gate; }
+    active--;
+  }, 0);
+  const first = refresh();
+  await begin;
+  const burst = Array.from({ length: 500 }, () => refresh());
+  release();
+  await Promise.all([first, ...burst]);
+  assert.equal(calls, 2);
+  assert.equal(peak, 1);
+});
+
+test('replay handles 1,201 rows across 3 pages without skipping a checkpoint', async () => {
+  const rows = Array.from({ length: 1201 }, (_, i) => ({ id: i + 1 }));
+  const cursor = { current: 0 }, delivered = [], queries = [];
+  await replayPages(cursor, async (after) => {
+    queries.push(after);
+    return rows.filter((r) => r.id > after).slice(0, 500);
+  }, (r) => delivered.push(r.id), () => false);
+  assert.deepEqual(queries, [0, 500, 1000]);
+  assert.deepEqual(delivered, rows.map((r) => r.id));
+  assert.equal(cursor.current, 1201);
+});
+
+test('failed page and cancellation do not advance the checkpoint', async () => {
+  const cursor = { current: 0 }, delivered = [];
+  const rows = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  await replayPages(cursor, async (after) => after ? null : rows.slice(0, 2),
+    (r) => delivered.push(r.id), () => false, 2);
+  assert.equal(cursor.current, 2);
+  await replayPages(cursor, async () => [rows[2]], (r) => delivered.push(r.id), () => true, 2);
+  assert.equal(cursor.current, 2);
+  await replayPages(cursor, async () => [rows[2]], (r) => delivered.push(r.id), () => false, 2);
+  assert.deepEqual(delivered, [1, 2, 3]);
+});
+
+import { createVersionedCache } from '../apps/web/src/lib/versioned-cache.ts';
+
+test('menu cache deduplicates same version and separates restaurants and revisions', async () => {
+  let calls = 0;
+  const cache = createVersionedCache(128, 1000);
+  const loader = async () => ++calls;
+  assert.deepEqual(await Promise.all([cache('A', '1', loader), cache('A', '1', loader)]), [1, 1]);
+  assert.equal(await cache('B', '1', loader), 2);
+  assert.equal(await cache('A', '2', loader), 3);
+  assert.equal(await cache('A', '2', loader), 3);
+});
+
+test('failed menu reads are never cached', async () => {
+  const cache = createVersionedCache();
+  await assert.rejects(cache('A', '1', async () => { throw new Error('offline'); }), /offline/);
+  assert.equal(await cache('A', '1', async () => 'fresh'), 'fresh');
+});

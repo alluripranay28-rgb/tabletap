@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { createServiceClient } from '@/lib/supabase/service';
+import { createVersionedCache } from '@/lib/versioned-cache';
 import { isOpenNow } from '@tabletap/shared';
 import { GuestApp } from './guest-app';
 
@@ -44,6 +45,48 @@ function dedupeByKey(rows: RequestTypeRow[]): RequestTypeRow[] {
   return [...byKey.values()].sort((a, b) => a.sort_order - b.sort_order);
 }
 
+// Only public menu fields are reused. Keep the QR, active restaurant,
+// branch flags, opening hours and table state on their original live reads.
+async function queryMenu(service: ReturnType<typeof createServiceClient>, restaurantId: string, allowPartial = false) {
+  const [categories, items] = await Promise.all([
+      service
+        .from('menu_categories')
+        .select('id, name, name_translations, description, is_paused')
+        .eq('restaurant_id', restaurantId)
+        .eq('is_active', true)
+        .order('sort_order'),
+      // The longest list on the page, and the one the guest waits for. Order
+      // still happens on sort_order; PostgREST sorts on a column whether or
+      // not it is returned, so it does not have to be carried to the phone.
+      service
+        .from('menu_items')
+        .select(
+          'id, category_id, name, name_translations, short_description, description_translations, image_url, base_price_paise, compare_at_paise, diet, is_available, is_bestseller, is_recommended, menu_item_variants(id, name, price_paise, is_default, is_available), dish_images!menu_items_dish_image_id_fkey(image_url)',
+        )
+        .eq('restaurant_id', restaurantId)
+        .eq('is_active', true)
+        .order('sort_order')
+  ]);
+  if (!allowPartial && (categories.error || items.error)) throw new Error('Public menu read failed');
+  return { categories: categories.data ?? [], items: items.data ?? [] };
+}
+
+const cachedMenu = createVersionedCache<Awaited<ReturnType<typeof queryMenu>>>();
+
+async function readPublicMenu(service: ReturnType<typeof createServiceClient>, restaurantId: string) {
+  const { data: version, error } = await service.rpc('public_menu_cache_version', {
+    p_restaurant_id: restaurantId,
+  });
+  // A version lookup failure must never serve stale pricing/availability.
+  try {
+    if (error || typeof version !== 'string') return await queryMenu(service, restaurantId, true);
+    return await cachedMenu(restaurantId, version, () => queryMenu(service, restaurantId));
+  } catch {
+    // No partial/stale result goes into the cache.
+    return queryMenu(service, restaurantId, true);
+  }
+}
+
 export default async function TablePage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const service = createServiceClient();
@@ -62,8 +105,7 @@ export default async function TablePage({ params }: { params: Promise<{ code: st
     { data: branch },
     { data: table },
     { data: requestTypes },
-    { data: categories },
-    { data: items },
+    { categories, items },
   ] = await Promise.all([
       // Every column selected here crosses the wire twice — once from
       // Postgres, then again inside the RSC payload the phone downloads — so
@@ -101,23 +143,7 @@ export default async function TablePage({ params }: { params: Promise<{ code: st
         .eq('is_active', true)
         .or(`branch_id.eq.${qr.branch_id},branch_id.is.null`)
         .order('sort_order'),
-      service
-        .from('menu_categories')
-        .select('id, name, name_translations, description, is_paused')
-        .eq('restaurant_id', qr.restaurant_id)
-        .eq('is_active', true)
-        .order('sort_order'),
-      // The longest list on the page, and the one the guest waits for. Order
-      // still happens on sort_order; PostgREST sorts on a column whether or
-      // not it is returned, so it does not have to be carried to the phone.
-      service
-        .from('menu_items')
-        .select(
-          'id, category_id, name, name_translations, short_description, description_translations, image_url, base_price_paise, compare_at_paise, diet, is_available, is_bestseller, is_recommended, menu_item_variants(id, name, price_paise, is_default, is_available), dish_images!menu_items_dish_image_id_fkey(image_url)',
-        )
-        .eq('restaurant_id', qr.restaurant_id)
-        .eq('is_active', true)
-        .order('sort_order'),
+      readPublicMenu(service, qr.restaurant_id),
     ]);
 
   if (!restaurant?.is_active) notFound();

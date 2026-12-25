@@ -34,6 +34,8 @@ jobs:
       - name: Behaviour
         run: npm run db:test
 
+      - run: npm run test:units
+      - run: npm run test:performance
       - run: npm run lint
       - run: npm run typecheck
 

@@ -1,0 +1,67 @@
+# Scalability branch — staging verification and rollout
+
+Base: 97d2d48. This branch changes no layout, theme, order-write RPC,
+payment-write RPC or live configuration. Do not apply migrations or deploy
+to production without explicit approval.
+
+## Changes
+- One guest snapshot RPC (security invoker, JWT-derived scope, exact selected
+  fields, same RLS including merged bill groups).
+- 40 ms burst coalescing and single-flight reads for guest, kitchen, waiter,
+  cashier. One trailing read if a change arrives mid-read.
+- Cursor-based, paginated ledger recovery, with one snapshot after recovery
+  for the four operational screens; guest uses authoritative snapshots only.
+  Existing private topics and staff voice dispatch remain intact. A snapshot
+  repairs screen state even where a delayed transaction commits a lower
+  sequence ID after a replay checkpoint; historical voice delivery is not
+  an exactly-once guarantee.
+- Idle guest sockets deferred until order tracking or live table work. A
+  visible idle guest checks the snapshot every 15 seconds, with wake/online
+  checks; another phone's first activity may take up to that interval to
+  be discovered. Active table work remains realtime.
+- Public menu categories/items/variants and shared image URLs cached in
+  process (128 version-keyed entries, 5 min eviction). Every QR scan checks
+  the database revision; failed reads are not cached. QR validity, branding,
+  hours, ordering pause and all operational data remain uncached. Server-side
+  pricing/availability checks are unchanged. A warm scan performs six reads
+  instead of seven; a cold scan performs eight.
+- Push fallback and live worker drain share one in-flight operation, with
+  duration logging; outbound WhatsApp sender defaults off unless an explicit
+  WHATSAPP_ENABLED=true is supplied. Do NOT supply it for staging or production
+  while messaging is disabled.
+
+## Staging only
+1. Use a separate Supabase project or local database; do not reuse production
+   secrets, tenants, payment accounts, or messaging connections.
+2. Run npm ci, npm run db:check, npm run typecheck, npm run lint and npm run build
+   with staging/placeholder public variables. Apply 0098 and 0099 only to the
+   isolated test database before deploying the branch to staging.
+3. Verify guest welcome, menu, cart, simultaneous scans, order, order progress,
+   request service, kitchen, waiter, cashier, bill, mock payment (no real
+   money), reconnect after >500 events, two independent tenants and merged
+   tables. Confirm no deliveries go to live WhatsApp.
+4. Run progressive read-pressure stages via scripts/load/staging-read.js (k6
+   installed separately, free). The fixture is never committed: JSON with
+   environment="staging", appOrigin, supabaseOrigin, anonKey and restaurants
+   array of 45 guest {jwt, code} and 10 staff {jwt, role} objects each.
+   Role is kitchen/waiter/cashier/owner. Use isolated signed identities;
+   do not use service-role keys. Set STAGING_APP_ORIGIN,
+   STAGING_SUPABASE_ORIGIN, APPROVED_STAGING_ONLY=YES, FIXTURE and RESTAURANTS
+   (10, 25, 50, 100, 130), explicitly one stage at a time. Verify the origins
+   independently before every run. These are read-only HTTP pressure tests,
+   not a websocket/concurrent order/payment simulation.
+5. Full scenario validation still needs staging seeded fixtures and actual
+   browser/realtime workload. Track p95 API <500 ms, realtime <1s, errors
+   <0.1%, sustained CPU <70%, no lost/duplicate orders or payments. Stop
+   on any tenant breach, duplicate write or sustained threshold failure.
+   Capacity and savings remain estimates until measured.
+6. Role-specific server broadcast topics, CDN/image transcoding, historical
+   report aggregation and full end-to-end distributed flow benchmarks are
+   follow-up work; do not change private authorization or paid service plans
+   for them without verified constraints.
+
+## Rollback
+Revert the application commit on the development branch. The additive SQL
+functions/triggers are not required by main; only remove them using a separate
+reviewed migration after all clients on the new code are off. Do not
+automatically roll back schema in a live service.

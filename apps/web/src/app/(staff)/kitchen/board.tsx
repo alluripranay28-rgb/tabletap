@@ -5,6 +5,7 @@ import type { RealtimeEvent } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
 import { updateKitchenItemStatus } from '@/lib/rpc';
 import { useRealtimeFeed } from '@/lib/realtime';
+import { useRefreshQueue } from '@/lib/use-refresh-queue';
 import { useVoiceAnnouncer } from '@/lib/voice';
 import { ConnectionBadge } from '@/components/connection-badge';
 import { EmptyState, Pill } from '@/components/ui';
@@ -115,7 +116,7 @@ export function KitchenBoard({
       rows.map((r) => (r.order_item_id === change.id ? { ...r, status: change.status } : r)),
   );
 
-  const refresh = useCallback(async () => {
+  const readSnapshot = useCallback(async () => {
     const { data } = await createClient()
       .from('v_kitchen_queue')
       .select('*')
@@ -124,11 +125,13 @@ export function KitchenBoard({
     if (data) setQueue(data as QueueRow[]);
   }, []);
 
+  const refresh = useRefreshQueue(readSnapshot);
+
   const onEvent = useCallback(
-    (event: RealtimeEvent) => {
+    (event: RealtimeEvent, replayed?: boolean) => {
       // Anything that changes what the kitchen must cook: a new order, a
       // modification, a cancellation, or another station moving an item.
-      if (event.event_key.startsWith('order.') || event.event_key.startsWith('item.')) {
+      if (!replayed && (event.event_key.startsWith('order.') || event.event_key.startsWith('item.'))) {
         void refresh();
       }
       void announce(event);
@@ -136,7 +139,7 @@ export function KitchenBoard({
     [refresh, announce],
   );
 
-  const { state } = useRealtimeFeed({ scope: 'branch', scopeId: branchId, onEvent, enabled: !!branchId });
+  const { state } = useRealtimeFeed({ scope: 'branch', scopeId: branchId, onEvent, onRecover: refresh, enabled: !!branchId });
 
   const visible = useMemo(
     () => (station === 'all' ? optimistic : optimistic.filter((r) => r.station_id === station)),
