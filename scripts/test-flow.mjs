@@ -6655,16 +6655,37 @@ await test('a waiter cannot rewrite the restaurant’s hours or tagline', async 
 // 0087 — the realtime feed reaches the guest, and only their own
 // ---------------------------------------------------------------------
 
-await test('realtime_events is published, or nothing is ever broadcast', async () => {
-  // The whole of module 7 was correct except this. A table outside the
-  // publication still accepts a subscription and reports SUBSCRIBED; it
-  // simply never sends a row. That is why the screens said "live" while
-  // updating only on refresh.
-  const pub = await one(`select count(*)::int as n from pg_publication_tables
+await test('the event path is the broadcast one, and only that one', async () => {
+  // This test used to assert the opposite, and was right to: until 0095
+  // every event travelled by postgres_changes, and the whole of module 7
+  // was correct except that realtime_events had been left out of the
+  // publication — a table outside it still accepts a subscription and
+  // reports SUBSCRIBED, it simply never sends a row, which is why the
+  // screens said "live" while updating only on refresh.
+  //
+  // 0095 moved events onto realtime.send and 0097 withdrew the old path,
+  // so the assertion turns over. Streaming the table now would mean the
+  // write-ahead log being decoded and its RLS re-evaluated once per
+  // subscriber for work nobody reads: a measured median of 648 ms against
+  // 192, paid for and thrown away.
+  const old = await one(`select count(*)::int as n from pg_publication_tables
                           where pubname = 'supabase_realtime'
                             and schemaname = 'public'
                             and tablename = 'realtime_events'`);
-  assertEq(pub.n, 1, 'realtime_events is in the supabase_realtime publication');
+  assertEq(old.n, 0, 'realtime_events is no longer streamed row by row');
+
+  // The table is not what went — only the streaming of it. It is still
+  // the cursor a reconnecting screen catches up from.
+  assert(await one(`select to_regclass('public.realtime_events') as t`),
+    'and the ledger itself is still there');
+
+  // The trigger is what carries an event now, so its absence would be
+  // silence rather than slowness.
+  const trig = await one(`select count(*)::int as n from pg_trigger
+                           where tgrelid = 'public.realtime_events'::regclass
+                             and tgname = 'realtime_events_broadcast'
+                             and not tgisinternal`);
+  assertEq(trig.n, 1, 'the broadcast trigger is what replaced it');
 });
 
 await test('a guest is shown their own session’s events', async () => {
