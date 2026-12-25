@@ -24,6 +24,7 @@ import {
   type PlaceOrderResult,
 } from '@/lib/rpc';
 import { useRealtimeFeed } from '@/lib/realtime';
+import { useRefreshQueue } from '@/lib/use-refresh-queue';
 import { ReviewSheet, type ReviewLine } from './review-sheet';
 import type { Suggestion } from './upsell-strip';
 import { OrderTracker, type TrackedOrder } from './order-tracker';
@@ -507,7 +508,7 @@ function GuestAppBody({
    * is not available.
    */
   const refreshSeq = useRef(0);
-  const refreshAll = useCallback(async () => {
+  const readSnapshot = useCallback(async () => {
     const seq = ++refreshSeq.current;
     const [rows, bill, requests, pays] = await Promise.all([
       fetchOrders(),
@@ -522,26 +523,42 @@ function GuestAppBody({
     if (pays) setPayments(pays);
   }, [fetchOrders, fetchPreview, fetchOpenRequests, fetchPayments]);
 
+  const { flush: refreshAll, invalidate } = useRefreshQueue(readSnapshot);
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const seq = ++refreshSeq.current;
-      const [rows, bill, requests, pays] = await Promise.all([
-        fetchOrders(),
-        fetchPreview(),
-        fetchOpenRequests(),
-        fetchPayments(),
-      ]);
-      if (cancelled || seq !== refreshSeq.current) return;
-      if (rows) setOrders(rows);
-      if (bill) setPreview(bill);
-      if (requests) setOpenRequests(requests);
-      if (pays) setPayments(pays);
-    })();
+    if (client) void refreshAll().catch(() => {});
+    return () => { ++refreshSeq.current; };
+  }, [client, refreshAll]);
+
+  // A hidden, idle guest does not need a heartbeat forever. Keep active
+  // orders, service requests and all bill/payment flows connected, even in
+  // the background. The foreground always listens, including the welcome
+  // screen: a second phone on this table may place an order at any moment.
+  const [idleSuspended, setIdleSuspended] = useState(false);
+  const idle = orders.length === 0 && openRequests.length === 0 &&
+    payments.length === 0 && !preview?.invoice_id && !preview?.bill_requested_at &&
+    !confirmation && !submitting && !requestingBill && !busyTypeId && !payBusy;
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function update() {
+      if (timer) clearTimeout(timer);
+      if (!idle || document.visibilityState === 'visible') {
+        setIdleSuspended(false);
+        return;
+      }
+      timer = setTimeout(() => {
+        if (document.visibilityState === 'hidden') setIdleSuspended(true);
+      }, 15_000);
+    }
+    const initial = setTimeout(update, 0);
+    document.addEventListener('visibilitychange', update);
+    window.addEventListener('pageshow', update);
     return () => {
-      cancelled = true;
+      clearTimeout(initial);
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', update);
+      window.removeEventListener('pageshow', update);
     };
-  }, [fetchOrders, fetchPreview, fetchOpenRequests, fetchPayments]);
+  }, [idle]);
 
   // The kitchen moves items while the guest watches. Every status change is
   // already on the session channel, so re-read on anything that touches an
@@ -549,7 +566,8 @@ function GuestAppBody({
   useRealtimeFeed({
     scope: 'session',
     scopeId: sessionId ?? '',
-    enabled: Boolean(sessionId && client),
+    enabled: Boolean(sessionId && client && (!idleSuspended || !idle)),
+    onRecover: invalidate,
     client,
     onEvent: (event) => {
       const key = event.event_key;
@@ -561,7 +579,7 @@ function GuestAppBody({
         key.startsWith('invoice.') ||
         key.startsWith('payment.')
       ) {
-        void refreshAll();
+        invalidate();
       }
     },
   });

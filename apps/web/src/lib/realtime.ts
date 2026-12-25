@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import type { RealtimeEvent } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
+import { replayPages } from './realtime-replay';
 
 export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'offline';
 
@@ -104,6 +105,9 @@ const registries = new WeakMap<SupabaseClient, Map<string, Entry>>();
 
 // A WeakMap cannot be walked, and waking every subscription needs a walk.
 const living = new Set<Entry>();
+// A last-listener teardown may still be awaiting the server's leave ACK
+// when the same topic is reopened (visibility changes, Strict Mode).
+const retiring = new WeakMap<SupabaseClient, Map<string, Promise<unknown>>>();
 
 function announce(entry: Entry, next: ConnectionState) {
   entry.status = next;
@@ -150,6 +154,8 @@ async function connect(entry: Entry) {
   // connection never settles again — it churns, with a gap on every cycle.
   // That is what "it goes slow every now and then" was.
   const mine = ++entry.gen;
+  await retiring.get(entry.client)?.get(entry.topic);
+  if (entry.torn || mine !== entry.gen) return;
 
   // Drop the previous channel before making another, or the client keeps a
   // dead one under the same topic and hands it back instead of the new one.
@@ -189,6 +195,7 @@ async function connect(entry: Entry) {
     .subscribe((status) => {
       if (entry.torn || mine !== entry.gen) return;
       if (status === 'SUBSCRIBED') {
+        if (entry.timer) { clearTimeout(entry.timer); entry.timer = null; }
         entry.attempt = 0;
         announce(entry, 'live');
         return;
@@ -210,13 +217,12 @@ async function connect(entry: Entry) {
   entry.channel = channel;
 }
 
-/** Called when the device wakes or the network returns: anything not live
- *  tries again at once rather than waiting out its backoff. */
+/** Wake disconnected channels without restarting in-progress joins or
+ * bypassing jitter when a whole restaurant comes online together. */
 function reviveAll() {
   for (const entry of living) {
-    if (entry.torn || entry.status === 'live') continue;
-    entry.attempt = 0;
-    void connect(entry);
+    if (entry.torn || entry.status !== 'reconnecting') continue;
+    scheduleRetry(entry);
   }
 }
 
@@ -280,7 +286,16 @@ function subscribeShared(
     }
     living.delete(held);
     byTopic.delete(topic);
-    if (held.channel) void client.removeChannel(held.channel);
+    if (held.channel) {
+      let pending = retiring.get(client);
+      if (!pending) { pending = new Map(); retiring.set(client, pending); }
+      const heldPending = pending;
+      const removal = client.removeChannel(held.channel).catch(() => {});
+      heldPending.set(topic, removal);
+      void removal.finally(() => {
+        if (heldPending.get(topic) === removal) heldPending.delete(topic);
+      });
+    }
   };
 }
 
@@ -295,8 +310,9 @@ function subscribeShared(
  *   - recovery: on (re)connect, read realtime_events after the last id seen
  *   - de-duplication: ignore any event_uid already processed
  *
- * The cursor is the authority. A live push that arrives twice, or a replayed
- * row that was also pushed, is dropped on event_uid.
+ * The recovery cursor advances only over ledger reads, not live pushes. A
+ * later broadcast must not skip older missed rows. Event UIDs deduplicate
+ * the live and recovery paths.
  *
  * Staff screens get the cookie-authenticated client by default. A guest has
  * no cookie session, so the guest app passes its own client carrying the
@@ -307,20 +323,24 @@ export function useRealtimeFeed(opts: {
   scope: 'branch' | 'session';
   scopeId: string;
   onEvent: (event: RealtimeEvent) => void;
+  onRecover?: () => void;
   enabled?: boolean;
   client?: SupabaseClient | null;
 }) {
-  const { scope, scopeId, onEvent, enabled = true, client = null } = opts;
+  const { scope, scopeId, onEvent, onRecover, enabled = true, client = null } = opts;
   const [state, setState] = useState<ConnectionState>('connecting');
   const cursor = useRef<number>(0);
   const seen = useRef<Set<string>>(new Set());
   const handler = useRef(onEvent);
+  const recovered = useRef(onRecover);
+  const identity = useRef<{ scope: string; scopeId: string; client: SupabaseClient } | null>(null);
   // Kept in a ref so a caller passing a fresh closure each render does not
   // tear down and rebuild the channel. Assigned in an effect, not during
   // render: React may render without committing, and a ref written on a
   // discarded render would point at a handler that never mounted.
   useEffect(() => {
     handler.current = onEvent;
+    recovered.current = onRecover;
   });
 
   const dispatch = useCallback((event: RealtimeEvent) => {
@@ -331,26 +351,63 @@ export function useRealtimeFeed(opts: {
     if (seen.current.size > 2000) {
       seen.current = new Set(Array.from(seen.current).slice(-1000));
     }
-    if (event.id > cursor.current) cursor.current = event.id;
     handler.current(event);
   }, []);
 
   useEffect(() => {
     if (!enabled || !scopeId) return;
     const supabase = client ?? createClient();
+    if (identity.current?.scope !== scope || identity.current.scopeId !== scopeId ||
+        identity.current.client !== supabase) {
+      identity.current = { scope, scopeId, client: supabase };
+      cursor.current = 0;
+      seen.current.clear();
+    }
     let cancelled = false;
+    let recovering = false;
+    let again = false;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    let failures = 0;
 
     async function catchUp() {
-      const { data, error } = await supabase
-        .from('realtime_events')
-        .select('*')
-        .eq('scope', scope)
-        .eq('scope_id', scopeId)
-        .gt('id', cursor.current)
-        .order('id', { ascending: true })
-        .limit(500);
-      if (cancelled || error || !data) return;
-      for (const row of data) dispatch(row as RealtimeEvent);
+      if (cancelled) return;
+      if (recovering) { again = true; return; }
+      if (retry) { clearTimeout(retry); retry = null; }
+      recovering = true;
+      try {
+        do {
+          again = false;
+          await replayPages({
+            cursor: () => cursor.current,
+            advance: (id) => { cursor.current = id; },
+            cancelled: () => cancelled,
+            read: async (after, limit) => {
+              const { data, error } = await supabase
+                .from('realtime_events')
+                .select('*')
+                .eq('scope', scope)
+                .eq('scope_id', scopeId)
+                .gt('id', after)
+                .order('id', { ascending: true })
+                .limit(limit);
+              if (error) throw error;
+              return (data ?? []) as RealtimeEvent[];
+            },
+            dispatch,
+          });
+          if (!cancelled) recovered.current?.();
+        } while (again && !cancelled);
+        failures = 0;
+      } catch {
+        if (!cancelled) {
+          retry = setTimeout(() => {
+            retry = null;
+            void catchUp();
+          }, backoffMs(Math.min(++failures, 6)));
+        }
+      } finally {
+        recovering = false;
+      }
     }
 
     const leave = subscribeShared(supabase, scope, scopeId, {
@@ -374,11 +431,14 @@ export function useRealtimeFeed(opts: {
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onVisible);
+    window.addEventListener('pageshow', onVisible);
 
     return () => {
       cancelled = true;
+      if (retry) clearTimeout(retry);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onVisible);
+      window.removeEventListener('pageshow', onVisible);
       leave();
     };
   }, [scope, scopeId, enabled, client, dispatch]);
