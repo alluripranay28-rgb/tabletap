@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
-import { ToastHost } from '@/components/toast';
 
 export const metadata: Metadata = {
   title: 'TableTap',
@@ -53,9 +52,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         {children}
-        {/* One host for the whole app: a toast raised on any screen, staff
-            or guest, has somewhere to appear. */}
-        <ToastHost />
       </body>
     </html>
   );

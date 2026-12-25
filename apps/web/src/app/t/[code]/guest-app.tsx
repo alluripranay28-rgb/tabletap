@@ -30,7 +30,7 @@ import { OrderTracker, type TrackedOrder } from './order-tracker';
 import { ServiceSheet, type RequestType, type OpenRequest } from './service-sheet';
 import { BillPanel, type BillPreview } from './bill-panel';
 import { PaymentPanel, type GuestPayment } from './payment-panel';
-import { toast } from '@/components/toast';
+import { toast, ToastHost } from '@/components/toast';
 
 /**
  * A cart entry is a dish AND the portion of it, not a dish.
@@ -618,10 +618,12 @@ function GuestAppBody({
       toast(f('popupManyReady', { count: readyNow.length }), 'good');
       return;
     }
-    if (moved.some((m) => m.status === 'preparing')) { toast(t('popupPreparing')); return; }
-    if (moved.some((m) => m.status === 'accepted'))  { toast(t('popupAccepted'));  return; }
-    if (moved.some((m) => m.status === 'served'))    { toast(t('popupServed'));    return; }
-  }, [orders, t, f]);
+    // Accepted, preparing and served raise nothing. A guest at a table does
+    // not need their phone to interrupt them four times for one dish; the
+    // lines in "Track my orders" already carry each state, and they are
+    // there to be looked at rather than pushed. Ready is the exception,
+    // and the only one: it is the moment that asks something of them.
+  }, [orders, f]);
 
   const visibleItems = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -815,7 +817,7 @@ function GuestAppBody({
       setBusyTypeId(type.id);
       try {
         await createServiceRequest(client, sessionId, type.id, note.trim() || undefined);
-        toast(t('toastWaiterCalled'), 'good');
+        // No popup: the button itself becomes "Asked for 1".
         await refreshAll();
       } catch (error) {
         setServiceError(
@@ -844,7 +846,7 @@ function GuestAppBody({
     setRequestingBill(true);
     try {
       await requestBill(client, sessionId);
-      toast(t('toastBillReady'), 'good');
+      // No popup: the bill panel itself changes under their thumb.
       await refreshAll();
     } catch (error) {
       setBillError(
@@ -877,8 +879,8 @@ function GuestAppBody({
       setPayBusy(label);
       try {
         await work();
-        // One place for all three payment paths — UPI, cash and the claim.
-        toast(t('toastPaymentSent'), 'good');
+        // No popup: all three payment paths change the panel they were
+        // tapped in, and a guest who has just paid is looking at it.
         await refreshAll();
       } catch (error) {
         setPayError(error instanceof RpcError ? error.message : fallback);
@@ -886,7 +888,7 @@ function GuestAppBody({
         setPayBusy(null);
       }
     },
-    [client, payBusy, refreshAll, t],
+    [client, payBusy, refreshAll],
   );
 
   const payByUpi = useCallback(() => {
@@ -962,8 +964,10 @@ function GuestAppBody({
         requestId.current = newRequestId();
         setCart({});
         setReviewing(false);
+        // No popup: setConfirmation puts the green banner at the top of
+        // the screen — "#25 is with the kitchen, about 22 minutes" — which
+        // says more than a toast and stays until they dismiss it.
         setConfirmation(result);
-        toast(t('toastOrderSent'), 'good');
         void refreshAll();
       } catch (error) {
         // A network failure is the one case where we genuinely do not know
@@ -1062,6 +1066,10 @@ function GuestAppBody({
 
   return (
     <div className="themed min-h-dvh pb-28" style={palette}>
+      {/* The only screen in the app that raises a popup, so the only one
+          that mounts the host. A staff screen cannot show one by accident
+          because there is nothing there to show it with. */}
+      <ToastHost />
       <header className="px-5 pt-6" style={{ color: 'var(--action-text)' }}>
         <div className="flex items-center gap-3">
           {restaurant.logo_url && (
@@ -1386,7 +1394,6 @@ function GuestAppBody({
                               if (needsChoice) { setDetail(item); return; }
                               const key = cartKey(item.id, null);
                               setCart((c) => ({ ...c, [key]: 1 }));
-                              toast(t('addedToCart'));
                             }}
                             className="pressable h-fit shrink-0 self-center rounded-lg px-3 py-1.5 text-sm font-semibold"
                             style={{ background: 'var(--action)', color: 'var(--on-action)' }}
@@ -1542,7 +1549,6 @@ function GuestAppBody({
             const key = cartKey(detail.id, variantId);
             setCart((c) => ({ ...c, [key]: (c[key] ?? 0) + quantity }));
             setDetail(null);
-            toast(t('addedToCart'));
           }}
         />
       )}
@@ -1556,7 +1562,6 @@ function GuestAppBody({
                   const key = cartKey(id, null);
                   return { ...c, [key]: (c[key] ?? 0) + 1 };
                 });
-                toast(t('addedToCart'));
               }}
           lines={reviewLines}
           totalPaise={cartTotal}

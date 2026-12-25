@@ -403,7 +403,6 @@ const STRINGS = {
   closedNow: { en: 'Closed right now', te: 'ప్రస్తుతం మూసి ఉంది', hi: 'अभी बंद है' },
   // Its opposite, for the tag on the band. The reference says "Open now";
   // the other two say the same in the register the rest of this file uses.
-  addedToCart: { en: 'Added to cart', te: 'కార్టులో చేర్చాం', hi: 'कार्ट में जोड़ा' },
   openNow: { en: 'Open now', te: 'ఇప్పుడు తెరిచి ఉంది', hi: 'अभी खुला है' },
   closedToday: { en: 'Closed today', te: 'ఈ రోజు సెలవు', hi: 'आज बंद' },
   hours: { en: 'Hours', te: 'వేళలు', hi: 'समय' },
@@ -417,26 +416,6 @@ const STRINGS = {
     hi: 'लटकते दीपों के नीचे भाप उठते बर्तन का चित्र',
   },
   viewMenu: { en: 'View menu', te: 'మెనూ చూడండి', hi: 'मेन्यू देखें' },
-  toastOrderSent: {
-    en: 'Sent to the kitchen',
-    te: 'వంటగదికి పంపాం',
-    hi: 'रसोई को भेज दिया',
-  },
-  toastWaiterCalled: {
-    en: 'Someone is on their way',
-    te: 'ఒకరు వస్తున్నారు',
-    hi: 'कोई आ रहा है',
-  },
-  toastBillReady: {
-    en: 'Your bill is ready',
-    te: 'మీ బిల్లు సిద్ధం',
-    hi: 'आपका बिल तैयार है',
-  },
-  toastPaymentSent: {
-    en: 'Sent to the counter',
-    te: 'కౌంటర్‌కు పంపాం',
-    hi: 'काउंटर को भेज दिया',
-  },
   orScanToPay: { en: 'Or scan this from another phone', te: 'లేదా ఈ కోడ్‌ను వేరే ఫోన్‌తో స్కాన్ చేయండి', hi: 'या इसे दूसरे फ़ोन से स्कैन करें' },
   ratingsCount: { en: '{count} ratings', te: '{count} రేటింగులు', hi: '{count} रेटिंग' },
   choosePortion: { en: 'Choose a portion', te: 'పరిమాణం ఎంచుకోండి', hi: 'मात्रा चुनिए' },
@@ -446,16 +425,10 @@ const STRINGS = {
     te: 'ప్రస్తుతం వంటగది మూసి ఉంది. మెనూ చూడవచ్చు.',
     hi: 'अभी रसोई बंद है। मेन्यू देख सकते हैं।',
   },
-  popupAccepted: {
-    en: 'The kitchen has your order',
-    te: 'వంటగదికి మీ ఆర్డర్ చేరింది',
-    hi: 'रसोई को आपका ऑर्डर मिल गया',
-  },
-  popupPreparing: {
-    en: 'Your food is on the stove',
-    te: 'మీ వంటకం పొయ్యి మీద ఉంది',
-    hi: 'आपका खाना चूल्हे पर है',
-  },
+  // The only two popups the app raises, and only to a guest. Accepted,
+  // preparing and served used to have their own; they were taken out
+  // because four interruptions for one dish is three too many, and the
+  // order lines already say all four states to anyone who looks.
   popupDishReady: {
     en: '{name} is ready!',
     te: '{name} సిద్ధం!',
@@ -465,11 +438,6 @@ const STRINGS = {
     en: '{count} dishes are ready!',
     te: '{count} వంటకాలు సిద్ధం!',
     hi: '{count} व्यंजन तैयार हैं!',
-  },
-  popupServed: {
-    en: 'On your table — enjoy',
-    te: 'మీ బల్ల మీద ఉంది — ఆనందించండి',
-    hi: 'आपकी मेज़ पर — कीजिए आनंद',
   },
   nothingOrderedYet: {
     en: 'Nothing ordered yet. Open the menu and we will bring it over.',

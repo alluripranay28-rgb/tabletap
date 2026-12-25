@@ -4,7 +4,6 @@ import { useCallback, useState, useTransition } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { RpcError, setDutyStatus } from '@/lib/rpc';
 import { Sheet } from '@/components/sheet';
-import { toast } from '@/components/toast';
 
 type Candidate = { id: string; full_name: string };
 
@@ -63,8 +62,10 @@ export function DutyToggle({
     startTransition(async () => {
       try {
         const result = await setDutyStatus(createClient(), !onDuty, handoverTo, handoverNote);
+        // No popup on a staff screen. The switch they just pressed moves,
+        // which is the whole answer, and a waiter mid-service does not need
+        // a second thing to read for it.
         setOnDuty(result.is_on_duty);
-        toast(result.is_on_duty ? 'You are on duty' : 'You are off duty');
         setHandoverPrompt(null);
         setCandidates(null);
         setChosen('');
