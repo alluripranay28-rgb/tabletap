@@ -32,6 +32,7 @@ jobs:
           npm install --include=dev --workspaces=false
           test -x node_modules/.bin/cap
           if [ ! -d android ]; then ./node_modules/.bin/cap add android; fi
+          cp google-services.json android/app/google-services.json
           ./node_modules/.bin/cap sync android
       - run: |
           cd "$RUNNER_TEMP/tabletap-android/android"
