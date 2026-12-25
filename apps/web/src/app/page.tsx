@@ -391,22 +391,30 @@ function Benefits({ items, animate }: { items: SiteFeature[]; animate: boolean }
     <Band id="why" animate={animate} tone="paper" label="Why restaurants take it"
           title="What you get out of it"
           blurb="Not what the software has. What is different about the evening.">
-      <div className="mx-auto grid max-w-5xl gap-x-10 gap-y-7 sm:grid-cols-2">
+      <div className={GRID}>
         {items.map((f, i) => (
           <Stagger key={f.id} animate={animate} index={i}>
-            <div className="flex gap-4">
-              {f.icon && (
-                <span aria-hidden
-                      className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl text-base"
-                      style={{ background: 'color-mix(in oklab, var(--site-primary) 10%, transparent)' }}>
-                  {f.icon}
-                </span>
+            <article className="flex h-full flex-col overflow-hidden rounded-2xl border border-black/5 bg-white/60 shadow-sm">
+              {f.media_url && (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={f.media_url} alt="" aria-hidden="true"
+                     loading="lazy" decoding="async"
+                     className="aspect-[10/7] w-full object-cover" />
               )}
-              <div>
-                <h3 className="font-semibold">{f.title}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed opacity-75">{f.body}</p>
+              <div className="flex gap-3 p-5 sm:p-6">
+                {f.icon && (
+                  <span aria-hidden
+                        className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg text-sm"
+                        style={{ background: 'color-mix(in oklab, var(--site-primary) 10%, transparent)' }}>
+                    {f.icon}
+                  </span>
+                )}
+                <div>
+                  <h3 className="font-semibold">{f.title}</h3>
+                  <p className="mt-1.5 text-sm leading-relaxed opacity-75">{f.body}</p>
+                </div>
               </div>
-            </div>
+            </article>
           </Stagger>
         ))}
       </div>
@@ -421,7 +429,7 @@ function Journey({ steps, animate }: { steps: SiteFeature[]; animate: boolean })
   return (
     <Band id="journey" animate={animate} tone="tint" label="From the door to the bill"
           title="A guest's evening"
-          blurb="The same hour, from where the guest is sitting.">
+          blurb="The same hour, from where the guest is sitting — and the screen each step happens on.">
       <ol className="mx-auto max-w-3xl">
         {steps.map((s, i) => (
           <Stagger key={s.id} animate={animate} index={i}>
@@ -438,9 +446,22 @@ function Journey({ steps, animate }: { steps: SiteFeature[]; animate: boolean })
                     style={{ background: 'var(--site-primary)' }}>
                 {s.icon || i + 1}
               </span>
-              <div className="pt-1.5">
+              <div className="flex-1 pt-1.5">
                 <h3 className="font-semibold">{s.title}</h3>
                 <p className="mt-1.5 text-sm leading-relaxed opacity-75">{s.body}</p>
+                {s.media_url && (
+                  /* The screen this step happens on. Decorative: the step
+                     above already says what it is, and a screen reader
+                     should not be read the picture of the sentence it has
+                     just heard. */
+                  <div className="mt-4 flex max-w-xs items-center justify-center overflow-hidden rounded-xl p-2.5"
+                       style={{ background: 'color-mix(in oklab, var(--site-ink) 92%, black)' }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={s.media_url} alt="" aria-hidden="true"
+                         loading="lazy" decoding="async"
+                         className="max-h-56 w-auto max-w-full rounded-md shadow-lg" />
+                  </div>
+                )}
               </div>
             </li>
           </Stagger>
