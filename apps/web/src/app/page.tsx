@@ -6,7 +6,7 @@ import { getStaffIdentity, isPlatformAdmin } from '@/lib/auth';
 import { Reveal } from './reveal';
 import {
   flag, getPublishedSite, list, rupees, section, text,
-  type PublishedSite, type SiteDoc,
+  type PublishedSite, type SiteDoc, type SiteFeature,
 } from '@/lib/website';
 
 export const dynamic = 'force-dynamic';
@@ -80,6 +80,16 @@ function Marketing({ site }: { site: PublishedSite }) {
   const motion = section(site, 'animations');
   const animate = motion.enabled !== false;
 
+  /* One table, three groups. `benefit` is what the restaurant gets out of
+     it, `journey` is one guest's evening in order, and the rest is what the
+     software does. Anything with an unknown category falls in with the
+     third, so a row added in the editor shows up somewhere rather than
+     disappearing. */
+  const benefits = site.features.filter((f) => f.category === 'benefit');
+  const journey = site.features.filter((f) => f.category === 'journey');
+  const what = site.features.filter(
+    (f) => f.category !== 'benefit' && f.category !== 'journey');
+
   return (
     <div style={palette} className="min-h-dvh">
       <div style={{ background: 'var(--site-bg)', color: 'var(--site-ink)' }}>
@@ -87,7 +97,9 @@ function Marketing({ site }: { site: PublishedSite }) {
 
         <main>
           <Hero home={home} animate={animate} />
-          {site.features.length > 0 && <Features site={site} home={home} animate={animate} />}
+          {benefits.length > 0 && <Benefits items={benefits} animate={animate} />}
+          {what.length > 0 && <Features items={what} home={home} animate={animate} />}
+          {journey.length > 0 && <Journey steps={journey} animate={animate} />}
           {site.solutions.length > 0 && <Solutions site={site} animate={animate} />}
           {site.showcase.length > 0 && <Showcase site={site} animate={animate} />}
           {site.plans.length > 0 && <Pricing site={site} animate={animate} />}
@@ -336,15 +348,15 @@ function Stagger({ animate, index, children }: {
   return <Reveal enabled={animate} delay={Math.min(index, 5) * 70}>{children}</Reveal>;
 }
 
-function Features({ site, home, animate }: {
-  site: PublishedSite; home: SiteDoc; animate: boolean;
+function Features({ items, home, animate }: {
+  items: SiteFeature[]; home: SiteDoc; animate: boolean;
 }) {
   return (
-    <Band id="features" animate={animate} tone="paper" label="On the floor"
+    <Band id="features" animate={animate} tone="cream" label="On the floor"
           title={text(home, 'features_title') || 'What it does'}
           blurb={text(home, 'features_blurb') || undefined}>
       <div className={GRID}>
-        {site.features.map((f, i) => (
+        {items.map((f, i) => (
           <Stagger key={f.id} animate={animate} index={i}>
             <article className="flex h-full flex-col overflow-hidden rounded-2xl border border-black/5 bg-white/60 shadow-sm">
               {f.media_url ? (
@@ -370,9 +382,77 @@ function Features({ site, home, animate }: {
   );
 }
 
+/* Why it is worth having, before what it is. A restaurant does not buy a
+   kitchen display; it buys an evening that goes better. Text only, in two
+   columns: these are the claims, and a picture beside a claim only makes it
+   look like an advertisement. */
+function Benefits({ items, animate }: { items: SiteFeature[]; animate: boolean }) {
+  return (
+    <Band id="why" animate={animate} tone="paper" label="Why restaurants take it"
+          title="What you get out of it"
+          blurb="Not what the software has. What is different about the evening.">
+      <div className="mx-auto grid max-w-5xl gap-x-10 gap-y-7 sm:grid-cols-2">
+        {items.map((f, i) => (
+          <Stagger key={f.id} animate={animate} index={i}>
+            <div className="flex gap-4">
+              {f.icon && (
+                <span aria-hidden
+                      className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl text-base"
+                      style={{ background: 'color-mix(in oklab, var(--site-primary) 10%, transparent)' }}>
+                  {f.icon}
+                </span>
+              )}
+              <div>
+                <h3 className="font-semibold">{f.title}</h3>
+                <p className="mt-1.5 text-sm leading-relaxed opacity-75">{f.body}</p>
+              </div>
+            </div>
+          </Stagger>
+        ))}
+      </div>
+    </Band>
+  );
+}
+
+/* One guest's evening, in order, on a single line down the page — because
+   the point of the section is that it is a sequence, and a grid of six
+   equal cards is not a sequence. */
+function Journey({ steps, animate }: { steps: SiteFeature[]; animate: boolean }) {
+  return (
+    <Band id="journey" animate={animate} tone="tint" label="From the door to the bill"
+          title="A guest's evening"
+          blurb="The same hour, from where the guest is sitting.">
+      <ol className="mx-auto max-w-3xl">
+        {steps.map((s, i) => (
+          <Stagger key={s.id} animate={animate} index={i}>
+            <li className="relative flex gap-5 pb-8 last:pb-0">
+              {/* The thread between the steps, stopping at the last one.
+                  aria-hidden: the ordered list already says it is a
+                  sequence, and a screen reader should not meet a line. */}
+              {i < steps.length - 1 && (
+                <span aria-hidden className="absolute left-[19px] top-10 bottom-0 w-px"
+                      style={{ background: 'color-mix(in oklab, var(--site-primary) 25%, transparent)' }} />
+              )}
+              <span aria-hidden
+                    className="z-10 grid size-10 shrink-0 place-items-center rounded-full text-sm font-bold text-white"
+                    style={{ background: 'var(--site-primary)' }}>
+                {s.icon || i + 1}
+              </span>
+              <div className="pt-1.5">
+                <h3 className="font-semibold">{s.title}</h3>
+                <p className="mt-1.5 text-sm leading-relaxed opacity-75">{s.body}</p>
+              </div>
+            </li>
+          </Stagger>
+        ))}
+      </ol>
+    </Band>
+  );
+}
+
 function Solutions({ site, animate }: { site: PublishedSite; animate: boolean }) {
   return (
-    <Band id="solutions" animate={animate} tone="cream" label="Whatever kind of place it is"
+    <Band id="solutions" animate={animate} tone="paper" label="Whatever kind of place it is"
           title="Built for how you run it">
       <div className="grid gap-4 sm:grid-cols-2 sm:gap-5">
         {site.solutions.map((item, i) => (
@@ -397,7 +477,7 @@ function Solutions({ site, animate }: { site: PublishedSite; animate: boolean })
 
 function Showcase({ site, animate }: { site: PublishedSite; animate: boolean }) {
   return (
-    <Band id="showcase" animate={animate} tone="tint" label="Six chairs"
+    <Band id="showcase" animate={animate} tone="cream" label="Six chairs"
           title="What each person sees"
           blurb="One restaurant, seen from where each of them is standing.">
       <div className={GRID}>
