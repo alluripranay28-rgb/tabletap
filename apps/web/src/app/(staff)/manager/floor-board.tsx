@@ -24,9 +24,9 @@ const UNKNOWN_STATE: TableStyle = { ring: 'ring-ink-300', bg: 'bg-ink-100', labe
 
 const STATE_STYLE: Record<string, TableStyle> = {
   available:         { ring: 'ring-ok-soft', bg: 'bg-ok-tint',  label: 'Free' },
-  occupied:          { ring: 'ring-sky-300',     bg: 'bg-sky-50',      label: 'Seated' },
+  occupied:          { ring: 'ring-seated-soft',  bg: 'bg-seated-tint', label: 'Seated' },
   reserved:          { ring: 'ring-warn-soft',   bg: 'bg-warn-tint',    label: 'Held' },
-  billing_pending:   { ring: 'ring-violet-300',  bg: 'bg-violet-50',   label: 'Billing' },
+  billing_pending:   { ring: 'ring-bill-soft',    bg: 'bg-bill-tint',   label: 'Billing' },
   cleaning_required: { ring: 'ring-err-soft',    bg: 'bg-err-tint',     label: 'Clean' },
   unavailable:       { ring: 'ring-ink-300',     bg: 'bg-ink-100',     label: 'Closed' },
 };

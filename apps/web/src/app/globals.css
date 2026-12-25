@@ -117,6 +117,20 @@
   --color-ok-soft:   color-mix(in srgb, #166534 22%, #ffffff);
   --color-warn-soft: color-mix(in srgb, #B45309 22%, #ffffff);
   --color-err-soft:  color-mix(in srgb, #B91C1C 22%, #ffffff);
+
+  /* Two more states the floor needs: a table that is seated, and one whose
+     bill is being made. They used to be bg-sky-50 and bg-violet-50 — fixed
+     colours from Tailwind's own palette, which do not know about dark mode,
+     while the text on them was text-ink-900, which does. In dark mode the
+     tile stayed near-white and the text turned near-white with it, so the
+     manager's floor grid went blank. Built like the three above, so they
+     flip when everything else does. */
+  --color-seated: #0369A1;
+  --color-bill:   #6D28D9;
+  --color-seated-tint: color-mix(in srgb, #0369A1 10%, #ffffff);
+  --color-bill-tint:   color-mix(in srgb, #6D28D9 10%, #ffffff);
+  --color-seated-soft: color-mix(in srgb, #0369A1 22%, #ffffff);
+  --color-bill-soft:   color-mix(in srgb, #6D28D9 22%, #ffffff);
 }
 
 :root {
@@ -219,6 +233,12 @@
   --color-warn-tint: color-mix(in srgb, #FBBF24 14%, #292524);
   --color-err-tint:  color-mix(in srgb, #F87171 14%, #292524);
   --color-ok-soft:   color-mix(in srgb, #4ADE80 28%, #292524);
+  --color-seated: #7DD3FC;
+  --color-bill:   #C4B5FD;
+  --color-seated-tint: color-mix(in srgb, #7DD3FC 14%, #292524);
+  --color-bill-tint:   color-mix(in srgb, #C4B5FD 14%, #292524);
+  --color-seated-soft: color-mix(in srgb, #7DD3FC 28%, #292524);
+  --color-bill-soft:   color-mix(in srgb, #C4B5FD 28%, #292524);
   --color-warn-soft: color-mix(in srgb, #FBBF24 28%, #292524);
   --color-err-soft:  color-mix(in srgb, #F87171 28%, #292524);
 
@@ -277,6 +297,12 @@
   --color-warn-tint: color-mix(in srgb, #FBBF24 14%, #292524);
   --color-err-tint:  color-mix(in srgb, #F87171 14%, #292524);
   --color-ok-soft:   color-mix(in srgb, #4ADE80 28%, #292524);
+  --color-seated: #7DD3FC;
+  --color-bill:   #C4B5FD;
+  --color-seated-tint: color-mix(in srgb, #7DD3FC 14%, #292524);
+  --color-bill-tint:   color-mix(in srgb, #C4B5FD 14%, #292524);
+  --color-seated-soft: color-mix(in srgb, #7DD3FC 28%, #292524);
+  --color-bill-soft:   color-mix(in srgb, #C4B5FD 28%, #292524);
   --color-warn-soft: color-mix(in srgb, #FBBF24 28%, #292524);
   --color-err-soft:  color-mix(in srgb, #F87171 28%, #292524);
 
@@ -347,6 +373,10 @@
   --color-warn-tint: color-mix(in srgb, var(--color-warn) 10%, var(--surface));
   --color-err-tint:  color-mix(in srgb, var(--color-err) 10%, var(--surface));
   --color-ok-soft:   color-mix(in srgb, var(--color-ok) 22%, var(--surface));
+  --color-seated-tint: color-mix(in srgb, var(--color-seated) 10%, var(--surface));
+  --color-bill-tint:   color-mix(in srgb, var(--color-bill) 10%, var(--surface));
+  --color-seated-soft: color-mix(in srgb, var(--color-seated) 22%, var(--surface));
+  --color-bill-soft:   color-mix(in srgb, var(--color-bill) 22%, var(--surface));
   --color-warn-soft: color-mix(in srgb, var(--color-warn) 22%, var(--surface));
   --color-err-soft:  color-mix(in srgb, var(--color-err) 22%, var(--surface));
 

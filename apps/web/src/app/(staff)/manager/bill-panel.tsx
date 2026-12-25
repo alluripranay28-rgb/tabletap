@@ -164,7 +164,7 @@ export function BillPanel({
           </p>
         )}
         {reopened && bill.reopen_reason && (
-          <p className="mt-3 rounded-lg bg-violet-50 px-3 py-2 text-sm text-violet-900 ring-1 ring-violet-200">
+          <p className="mt-3 rounded-lg bg-bill-tint px-3 py-2 text-sm text-ink-900 ring-1 ring-bill-soft">
             Reopened — {bill.reopen_reason}. Strike off whatever is wrong, then reissue it.
           </p>
         )}

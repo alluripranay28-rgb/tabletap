@@ -228,7 +228,7 @@ function Hero({ home, animate }: { home: SiteDoc; animate: boolean }) {
         <Reveal enabled={animate} delay={120}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={art} alt="" aria-hidden="true" loading="eager" decoding="async"
-               className="mx-auto w-full max-w-lg rounded-3xl lg:max-w-none" />
+               className="mx-auto max-h-[30rem] w-auto max-w-full rounded-[28px] shadow-2xl lg:max-h-[34rem]" />
         </Reveal>
       )}
       </div>
@@ -405,10 +405,15 @@ function Showcase({ site, animate }: { site: PublishedSite; animate: boolean }) 
           <Stagger key={item.id} animate={animate} index={i}>
             <figure className="h-full overflow-hidden rounded-2xl border border-black/5 bg-white/60 shadow-sm">
               {item.media_url && (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img src={item.media_url} alt={item.media_alt ?? item.title}
-                     loading="lazy" decoding="async"
-                     className="aspect-[4/3] w-full object-cover" />
+                <div className="flex aspect-[4/3] items-center justify-center p-3"
+                     style={{ background: 'color-mix(in oklab, var(--site-ink) 92%, black)' }}>
+                  {/* object-contain, not cover: these are screens, and a
+                      phone screen cropped to 4:3 loses its own header.
+                      eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={item.media_url} alt={item.media_alt ?? item.title}
+                       loading="lazy" decoding="async"
+                       className="max-h-full w-auto max-w-full rounded-lg object-contain shadow-lg" />
+                </div>
               )}
               <figcaption className="p-5 sm:p-6">
                 <h3 className="font-semibold">{item.title}</h3>
