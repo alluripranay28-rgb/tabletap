@@ -285,6 +285,11 @@ export const closeDay = (client: SupabaseClient, branchId: string, date?: string
 
 // --- staff-facing -----------------------------------------------------
 
+export const adjustOrderEta = (client: SupabaseClient, orderId: string, remainingMinutes: number) =>
+  call<{ order_id: string; estimated_ready_at: string }>(client, 'adjust_order_eta', {
+    p_order_id: orderId, p_minutes_remaining: remainingMinutes,
+  });
+
 export const updateKitchenItemStatus = (
   client: SupabaseClient,
   orderItemId: string,

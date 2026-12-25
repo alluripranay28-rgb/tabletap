@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useOptimistic, useState, useTransition } from 'react';
 import type { RealtimeEvent } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
-import { updateKitchenItemStatus } from '@/lib/rpc';
+import { adjustOrderEta, updateKitchenItemStatus } from '@/lib/rpc';
 import { useRealtimeFeed } from '@/lib/realtime';
 import { useRefreshQueue } from '@/lib/use-refresh-queue';
 import { useVoiceAnnouncer } from '@/lib/voice';
@@ -12,6 +12,8 @@ import { EmptyState, Pill } from '@/components/ui';
 
 export type QueueRow = {
   order_item_id: string;
+  order_id: string;
+  estimated_ready_at: string | null;
   order_number: number;
   table_label: string;
   station_id: string | null;
@@ -107,6 +109,8 @@ export function KitchenBoard({
   const [station, setStation] = useState<string | 'all'>('all');
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
+  const [etaEdit, setEtaEdit] = useState<{ orderId: string; minutes: string } | null>(null);
+  const [etaBusy, setEtaBusy] = useState(false);
 
   // Optimistic status so a tap on a wall tablet feels immediate; the realtime
   // event that follows reconciles it.
@@ -207,6 +211,20 @@ export function KitchenBoard({
     });
   }
 
+  async function saveEta(orderId: string, minutes: string) {
+    const value = Number(minutes);
+    if (!Number.isInteger(value) || value < 1 || value > 360 || etaBusy) return;
+    setEtaBusy(true);
+    setError(null);
+    try {
+      await adjustOrderEta(createClient(), orderId, value);
+      setEtaEdit(null);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not adjust the estimate');
+    } finally { setEtaBusy(false); }
+  }
+
   function advance(row: QueueRow) {
     const next = NEXT_STATUS[row.status];
     if (!next) return;
@@ -288,6 +306,27 @@ export function KitchenBoard({
                             {overdue > 0 && <Pill tone="danger">{overdue}m late</Pill>}
                           </header>
 
+                          {lane.key !== 'ready' && (
+                            <div className="flex flex-wrap items-center gap-2 border-b border-ink-100 px-4 py-2 text-xs">
+                              {first.estimated_ready_at && (
+                                <span className="text-ink-600">ETA {new Date(first.estimated_ready_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+                              )}
+                              {etaEdit?.orderId === first.order_id ? (
+                                <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void saveEta(first.order_id, etaEdit.minutes); }}>
+                                  <label className="flex items-center gap-1 text-ink-600">
+                                    Minutes left
+                                    <input type="number" min={1} max={360} required value={etaEdit.minutes}
+                                      onChange={(e) => setEtaEdit({ orderId: first.order_id, minutes: e.target.value })}
+                                      className="w-20 rounded-lg border border-ink-300 surface px-2 py-1 text-ink-900" />
+                                  </label>
+                                  <button type="submit" disabled={etaBusy} className="btn-s bg-[var(--action)] text-[var(--on-action)]">Save</button>
+                                  <button type="button" disabled={etaBusy} onClick={() => setEtaEdit(null)} className="btn-s border border-ink-300 text-ink-700">Cancel</button>
+                                </form>
+                              ) : (
+                                <button type="button" className="btn-s ml-auto border border-ink-300 text-ink-700" onClick={() => setEtaEdit({ orderId: first.order_id, minutes: String(Math.max(1, Math.min(360, first.estimated_ready_at ? Math.ceil((Date.parse(first.estimated_ready_at) - Date.now()) / 60_000) : 15))) })}>Adjust ETA</button>
+                              )}
+                            </div>
+                          )}
                           <ul className="divide-y divide-ink-100">
                             {rows.map((row) => (
                               <li key={row.order_item_id} className="flex items-start gap-3 px-4 py-3">

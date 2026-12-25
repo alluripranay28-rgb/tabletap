@@ -394,6 +394,43 @@ await test('an order from inside the geofence is accepted and priced from the me
   assertEq(o.sequence, 1, 'first order of the session');
 });
 
+await test('guest estimates use server time and kitchen can adjust ETA only for its own active order', async () => {
+  await actAsService();
+  const original = await one('select id,status,promised_minutes,placed_at,subtotal_paise from orders where session_id=$1',[sessionId]);
+  await actAsGuest(sessionId);
+  const snapshot = (await one('select guest_session_snapshot() as s')).s;
+  const order = snapshot.orders.find(o=>o.id===original.id);
+  assert(snapshot.server_now,'authoritative clock present');
+  assertEq(Date.parse(order.estimated_ready_at),Date.parse(order.placed_at)+original.promised_minutes*60000,'placement promise');
+  const beforeVersion = snapshot.version;
+  await expectError(()=>db.query('select adjust_order_eta($1,15)',[original.id]),'permission denied','guest cannot adjust ETA');
+  await actAs(RIVAL_AUTH);
+  await expectError(()=>db.query('select adjust_order_eta($1,15)',[original.id]),'not permitted','cross-tenant ETA denied');
+  await actAs(AUTH.kitchen);
+  await expectError(()=>db.query('select adjust_order_eta($1,0)',[original.id]),'between 1 and 360','invalid adjustment denied');
+  await db.exec('begin');
+  try {
+    const result=(await one('select adjust_order_eta($1,22) as r',[original.id])).r;
+    await actAsGuest(sessionId);
+    const changed=(await one('select guest_session_snapshot() as s')).s;
+    const updated=changed.orders.find(o=>o.id===original.id);
+    assert(changed.version!==beforeVersion,'ETA bumps guest snapshot revision');
+    assertEq(updated.estimated_ready_at,result.estimated_ready_at,'adjusted timestamp reaches guest');
+    assertEq(updated.status,original.status,'no status change');
+    assertEq(updated.promised_minutes,original.promised_minutes,'original promise retained');
+    assert(Math.abs(Date.parse(updated.estimated_ready_at)-Date.parse(changed.server_now)-22*60000)<3000,'new estimate is relative to server time');
+    await actAs(AUTH.kitchen);
+    const kitchen=await one('select estimated_ready_at from v_kitchen_queue where order_id=$1 limit 1',[original.id]);
+    assert(Math.abs(Date.parse(kitchen.estimated_ready_at)-Date.parse(updated.estimated_ready_at))<1000,'same ETA in kitchen and guest');
+    await actAsService();
+    const events=await q("select scope,scope_id from realtime_events where subject_id=$1 and event_key='order.eta_updated'",[original.id]);
+    assertEq(events.length,2,'private session and branch events');
+    assert(events.some(e=>e.scope==='session' && e.scope_id===sessionId),'guest receives invalidation');
+    assertEq((await one('select subtotal_paise from orders where id=$1',[original.id])).subtotal_paise,original.subtotal_paise,'billing unchanged');
+    assertEq((await one("select count(*)::int as n from audit_logs where entity_id=$1 and action='order.eta_updated'",[original.id])).n,1,'recorded staff adjustment');
+  } finally { await actAsService(); await db.exec('rollback'); }
+});
+
 await test('a repeated submission returns the same order instead of a second one', async () => {
   await actAsGuest(sessionId);
   const r = await one(`select place_order($1, 'req-aaa-001', $2::jsonb, $3, $4, $5) as o`,

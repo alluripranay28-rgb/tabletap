@@ -29,6 +29,7 @@ import { useRefreshQueue } from '@/lib/use-refresh-queue';
 import { ReviewSheet, type ReviewLine } from './review-sheet';
 import type { Suggestion } from './upsell-strip';
 import { OrderTracker, type TrackedOrder } from './order-tracker';
+import { serverClockAnchor, type ClockAnchor } from '@/lib/order-tracking';
 import { ServiceSheet, type RequestType, type OpenRequest } from './service-sheet';
 import { BillPanel, type BillPreview } from './bill-panel';
 import { PaymentPanel, type GuestPayment } from './payment-panel';
@@ -308,6 +309,7 @@ function GuestAppBody({
   const [orderError, setOrderError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<PlaceOrderResult | null>(null);
   const [orders, setOrders] = useState<TrackedOrder[]>([]);
+  const [trackingClock, setTrackingClock] = useState<ClockAnchor | null>(null);
 
   /* The menu and everything about this table's orders used to be one long
      scroll: tracker, bill, payment, then the search box and the dishes. A
@@ -450,18 +452,22 @@ function GuestAppBody({
   const readSnapshot = useCallback(async () => {
     if (!client || !sessionId) return;
     const seq = ++refreshSeq.current;
+    const started = performance.now();
     const result = await client.rpc('guest_session_snapshot').then(r => r, () => null);
+    const received = performance.now();
     if (!result) return;
     const { data, error } = result;
     if (seq !== refreshSeq.current || error || !data) return;
     const snapshot = data as {
       version?: string | null;
+      server_now?: string;
       orders: TrackedOrder[];
       preview: BillPreview | null;
       requests: OpenRequest[];
       payments: GuestPayment[];
     };
     snapshotVersion.current = snapshot.version ?? null;
+    if (snapshot.server_now) setTrackingClock(serverClockAnchor(snapshot.server_now, started, received));
     setOrders(snapshot.orders);
     setPreview(snapshot.preview);
     setOpenRequests(snapshot.requests);
@@ -1234,7 +1240,7 @@ function GuestAppBody({
       {tab === 'orders' && (
         <>
       <div id="your-orders">
-        <OrderTracker orders={orders} />
+        <OrderTracker orders={orders} clock={trackingClock} timezone={branch.timezone} tableLabel={preview?.table_label ?? table.label} />
       </div>
 
       {preview && preview.total_items > 0 && (

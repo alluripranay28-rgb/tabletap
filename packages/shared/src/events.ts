@@ -3,7 +3,7 @@
  * event_key values written to `realtime_events`.
  */
 export const EVENT_KEYS = [
-  'order.placed', 'order.additional', 'order.modified', 'order.cancelled', 'order.delayed',
+  'order.placed', 'order.additional', 'order.modified', 'order.cancelled', 'order.delayed', 'order.eta_updated',
   'item.accepted', 'item.preparing', 'item.ready', 'item.served',
   'service.requested', 'service.acknowledge', 'service.complete', 'service.unattended',
   'bill.requested', 'invoice.issued', 'invoice.discounted',

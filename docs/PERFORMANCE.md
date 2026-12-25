@@ -34,7 +34,7 @@ to production without explicit approval.
 1. Use a separate Supabase project or local database; do not reuse production
    secrets, tenants, payment accounts, or messaging connections.
 2. Run npm ci, npm run db:check, npm run typecheck, npm run lint and npm run build
-   with staging/placeholder public variables. Apply outstanding migrations through 0102 only to the
+   with staging/placeholder public variables. Apply outstanding migrations through 0103 only to the
    isolated test database before deploying the branch to staging.
 3. Verify guest welcome, menu, cart, simultaneous scans, order, order progress,
    request service, kitchen, waiter, cashier, bill, mock payment (no real
@@ -115,3 +115,25 @@ automatically roll back schema in a live service.
   equivalence across branches, refresh after menu edits, multi-device
   scans and actual browser timings. Do not apply to production without
   approval. The original guest write RPCs remain authoritative.
+
+## Customer live tracking
+- Migration 0103 extends the existing guest-only snapshot with server time
+  and the effective ready estimate (original placed_at + promised_minutes,
+  or the explicit staff ETA override). It adds an authenticated ETA-only
+  RPC checked against the existing kitchen permission/branch scope. The
+  action is audited, bumps the existing revision and broadcasts to the
+  existing private topics; it never advances order/item status or changes
+  money. Kitchen's optional Adjust ETA uses minutes remaining from now.
+- Five stages are derived from actual non-cancelled item statuses, including
+  partially ready orders. Existing direct accept-to-preparing workflow is
+  unchanged; Accepted can be completed immediately. Timer at zero is
+  informational only. Each order has its own absolute deadline.
+- Original themed tracking card, localized EN/TE/HI copy, small inline
+  illustration animated via CSS, pausing when hidden/offscreen or reduced
+  motion. One visible-only second timer for all active orders and no extra
+  polling. Server time uses an approximate half-RTT clock correction;
+  reconnection and wake snapshots resynchronize it.
+- Apply 0103 only in isolated staging first; verify kitchen accept/ready,
+  waiter serve, two independent orders, ETA adjustment, refresh, reduced
+  motion and existing guest/billing controls. No production or WhatsApp
+  changes.

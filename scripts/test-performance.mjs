@@ -210,3 +210,38 @@ test('menu cache retains the most recently accessed restaurants and one revision
   assert.equal(await cache('B','1',load),2);
   assert.equal(await cache('A','2',load),5);
 });
+
+import { trackingStage, estimatedReadyMs, serverClockAnchor, remainingSeconds, countdownText } from '../apps/web/src/lib/order-tracking.ts';
+
+test('tracking stages follow actual items, including partial readiness and cancellations', () => {
+  const stage = (...statuses) => trackingStage({status:'preparing',order_items:statuses.map(status=>({status}))});
+  assert.equal(stage('pending','pending'),'received');
+  assert.equal(stage('accepted','pending'),'accepted');
+  assert.equal(stage('preparing','pending'),'preparing');
+  assert.equal(stage('ready','preparing'),'preparing');
+  assert.equal(stage('ready','served','cancelled'),'ready');
+  assert.equal(stage('served','cancelled'),'served');
+  assert.equal(stage('cancelled'),'cancelled');
+});
+
+test('countdown uses server timestamps, persists across reload and reaches zero without marking ready', () => {
+  const placed='2026-12-26T06:00:00Z';
+  const eta=estimatedReadyMs({placed_at:placed,promised_minutes:15});
+  assert.equal(eta,Date.parse('2026-12-26T06:15:00Z'));
+  const a=serverClockAnchor('2026-12-26T06:00:00Z',0,200);
+  assert.equal(countdownText(remainingSeconds(eta,a,200)),'15:00');
+  assert.equal(countdownText(remainingSeconds(eta,a,1200)),'14:59');
+  const reloaded=serverClockAnchor('2026-12-26T06:10:00Z',400,400);
+  assert.equal(countdownText(remainingSeconds(eta,reloaded,400)),'05:00');
+  assert.equal(remainingSeconds(eta,reloaded,600400),0);
+  assert.equal(trackingStage({status:'preparing',order_items:[{status:'preparing'}]}),'preparing');
+});
+
+test('independent order estimates, staff override and missing ETA', () => {
+  const a=estimatedReadyMs({placed_at:'2026-12-26T06:00:00Z',promised_minutes:15});
+  const b=estimatedReadyMs({placed_at:'2026-12-26T06:02:00Z',promised_minutes:20});
+  const changed=estimatedReadyMs({placed_at:'2026-12-26T06:00:00Z',promised_minutes:15,estimated_ready_at:'2026-12-26T06:30:00Z'});
+  const anchor=serverClockAnchor('2026-12-26T06:10:00Z',0,0);
+  assert.deepEqual([a,b,changed].map(x=>countdownText(remainingSeconds(x,anchor,0))),['05:00','12:00','20:00']);
+  assert.equal(estimatedReadyMs({placed_at:'2026-12-26T06:00:00Z',promised_minutes:null}),null);
+});
