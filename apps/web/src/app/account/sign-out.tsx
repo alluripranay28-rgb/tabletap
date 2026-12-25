@@ -1,5 +1,6 @@
 'use client';
 
+import { nativePush, TOKEN_KEY } from '@/components/native-push';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -51,6 +52,22 @@ export function SignOut() {
     setProblem(null);
 
     const supabase = createClient();
+    const push = nativePush();
+    if (push) {
+      try {
+        const token = localStorage.getItem(TOKEN_KEY);
+        if (token) {
+          const { error: removalError } = await supabase.rpc('remove_push_subscription', { p_endpoint: token });
+          if (removalError) throw removalError;
+        }
+        await push.unregister();
+        localStorage.removeItem(TOKEN_KEY);
+      } catch {
+        setGoing(false);
+        setProblem('Could not disable device alerts. Check the connection and retry sign out.');
+        return;
+      }
+    }
     const { error } = await supabase.auth.signOut();
 
     if (error) {
