@@ -121,13 +121,28 @@ function SiteHeader({ name, links }: { name: string; links: NavLink[] }) {
             ))}
           </nav>
 
-          <Link
-            href="/login"
-            className="ml-auto shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium text-white transition-opacity hover:opacity-90 md:ml-0"
-            style={{ background: 'var(--site-primary)' }}
-          >
-            Staff sign in
-          </Link>
+          {/* Two tabs in one pill. Sign up is drawn but not live:
+              registration is closed while restaurants are brought on by
+              hand, and a button that looks ready and does nothing is worse
+              than one that says so. It is a real <button disabled>, so a
+              screen reader and a keyboard both get the same answer. */}
+          <div className="ml-auto flex shrink-0 items-center rounded-xl border border-black/10 bg-white/70 p-1 md:ml-0">
+            <Link
+              href="/login"
+              className="rounded-lg px-3 py-1.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+              style={{ background: 'var(--site-primary)' }}
+            >
+              Log in
+            </Link>
+            <button
+              type="button"
+              disabled
+              title="Registration is not open yet — restaurants are set up with us directly."
+              className="cursor-not-allowed rounded-lg px-3 py-1.5 text-sm font-medium opacity-40"
+            >
+              Sign up
+            </button>
+          </div>
         </div>
 
         {/* On a narrow screen they get a row of their own that scrolls,
@@ -150,17 +165,26 @@ function SiteHeader({ name, links }: { name: string; links: NavLink[] }) {
 function Hero({ home, animate }: { home: SiteDoc; animate: boolean }) {
   const cta = text(home, 'cta_label');
   const ctaHref = text(home, 'cta_href');
+  const art = text(home, 'hero_image');
+  /* Centred while the picture is below the words; left-aligned once it
+     moves beside them, because a centred paragraph next to a picture
+     leaves a ragged edge down the middle of the page. */
+  const side = art ? 'text-center lg:text-left' : 'text-center';
   return (
-    <section id="top" className="mx-auto max-w-6xl px-5 py-16 text-center sm:py-24 lg:py-28">
+    <section id="top" className="mx-auto max-w-6xl px-5 py-14 sm:py-20 lg:py-24">
+      <div className={art
+        ? 'grid items-center gap-10 lg:grid-cols-[1.05fr_1fr] lg:gap-14'
+        : ''}>
+      <div className={side}>
       <Reveal enabled={animate}>
-        <h1 className="mx-auto max-w-3xl text-[28px] font-bold leading-[1.15] tracking-tight
-                       sm:text-4xl sm:leading-[1.1] lg:text-5xl">
+        <h1 className={`max-w-3xl text-[28px] font-bold leading-[1.15] tracking-tight
+                       sm:text-4xl sm:leading-[1.1] lg:text-5xl ${art ? 'lg:mx-0 mx-auto' : 'mx-auto'}`}>
           {text(home, 'headline')}
         </h1>
       </Reveal>
       {text(home, 'subhead') && (
         <Reveal enabled={animate} delay={80}>
-          <p className="mx-auto mt-4 max-w-2xl text-base opacity-75 sm:mt-5 sm:text-lg">
+          <p className={`mt-4 max-w-2xl text-base opacity-75 sm:mt-5 sm:text-lg ${art ? 'lg:mx-0 mx-auto' : 'mx-auto'}`}>
             {text(home, 'subhead')}
           </p>
         </Reveal>
@@ -181,6 +205,15 @@ function Hero({ home, animate }: { home: SiteDoc; animate: boolean }) {
           )}
         </Reveal>
       )}
+      </div>
+      {art && (
+        <Reveal enabled={animate} delay={120}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={art} alt="" aria-hidden="true" loading="eager" decoding="async"
+               className="mx-auto w-full max-w-lg rounded-3xl lg:max-w-none" />
+        </Reveal>
+      )}
+      </div>
     </section>
   );
 }
@@ -204,10 +237,17 @@ function Band({ id, title, blurb, animate, children }: {
 /** One column at a phone's width, two on a tablet, three on a desktop. */
 const GRID = 'grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3';
 
-function Card({ children }: { children: React.ReactNode }) {
+function Card({ children, media, mediaAlt }: {
+  children: React.ReactNode; media?: string | null; mediaAlt?: string | null;
+}) {
   return (
-    <div className="h-full rounded-2xl border border-black/5 bg-white/60 p-5 shadow-sm sm:p-6">
-      {children}
+    <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-black/5 bg-white/60 shadow-sm">
+      {media && (
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img src={media} alt={mediaAlt ?? ''} aria-hidden={mediaAlt ? undefined : true}
+             loading="lazy" decoding="async" className="aspect-[10/7] w-full object-cover" />
+      )}
+      <div className="p-5 sm:p-6">{children}</div>
     </div>
   );
 }
@@ -235,11 +275,23 @@ function Features({ site, home, animate }: {
       <div className={GRID}>
         {site.features.map((f, i) => (
           <Stagger key={f.id} animate={animate} index={i}>
-            <Card>
-              {f.icon && <div aria-hidden className="mb-3 text-2xl">{f.icon}</div>}
-              <h3 className="font-semibold">{f.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed opacity-75">{f.body}</p>
-            </Card>
+            <article className="flex h-full flex-col overflow-hidden rounded-2xl border border-black/5 bg-white/60 shadow-sm">
+              {f.media_url ? (
+                /* The drawing carries the meaning; the words below say it
+                   again. Marked decorative so a screen reader is not read
+                   the same thing twice.
+                   eslint-disable-next-line @next/next/no-img-element */
+                <img src={f.media_url} alt="" aria-hidden="true"
+                     loading="lazy" decoding="async"
+                     className="aspect-[10/7] w-full object-cover" />
+              ) : f.icon ? (
+                <div aria-hidden className="px-5 pt-5 text-2xl sm:px-6 sm:pt-6">{f.icon}</div>
+              ) : null}
+              <div className="p-5 sm:p-6">
+                <h3 className="font-semibold">{f.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed opacity-75">{f.body}</p>
+              </div>
+            </article>
           </Stagger>
         ))}
       </div>
@@ -253,7 +305,7 @@ function Solutions({ site, animate }: { site: PublishedSite; animate: boolean })
       <div className="grid gap-4 sm:grid-cols-2 sm:gap-5">
         {site.solutions.map((item, i) => (
           <Stagger key={item.id} animate={animate} index={i}>
-            <Card>
+            <Card media={item.media_url} mediaAlt={item.media_alt}>
               {item.audience && (
                 <span className="text-xs font-semibold uppercase tracking-wide"
                       style={{ color: 'var(--site-primary)' }}>{item.audience}</span>
@@ -273,7 +325,8 @@ function Solutions({ site, animate }: { site: PublishedSite; animate: boolean })
 
 function Showcase({ site, animate }: { site: PublishedSite; animate: boolean }) {
   return (
-    <Band id="showcase" animate={animate} title="A look at it">
+    <Band id="showcase" animate={animate} title="What each person sees"
+          blurb="One restaurant, from six different chairs.">
       <div className={GRID}>
         {site.showcase.map((item, i) => (
           <Stagger key={item.id} animate={animate} index={i}>

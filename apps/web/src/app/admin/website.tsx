@@ -30,6 +30,7 @@ const SECTIONS: Record<string, Field[]> = {
     { key: 'subhead', label: 'Under the headline', kind: 'long' },
     { key: 'cta_label', label: 'Button text', kind: 'text' },
     { key: 'cta_href', label: 'Button goes to', kind: 'text', hint: 'A full address, or #pricing to jump down the page.' },
+    { key: 'hero_image', label: 'Picture beside the headline (address from Media library)', kind: 'text' },
     { key: 'cta_note', label: 'Small print under the button', kind: 'text' },
     { key: 'features_title', label: 'Heading above the features', kind: 'text' },
     { key: 'features_blurb', label: 'Line under that heading', kind: 'long' },
