@@ -349,6 +349,20 @@
   --color-ok-soft:   color-mix(in srgb, var(--color-ok) 22%, var(--surface));
   --color-warn-soft: color-mix(in srgb, var(--color-warn) 22%, var(--surface));
   --color-err-soft:  color-mix(in srgb, var(--color-err) 22%, var(--surface));
+
+  /* And --color-soft, which was left out of this list and so kept the value
+     :root gives it — which follows the DEVICE's light/dark setting. A themed
+     scope takes --text and --surface from the restaurant's own theme, so on
+     a phone in dark mode the guest's welcome card drew the dark #3B2A14
+     panel underneath the light theme's dark text: the address, the opening
+     hours and the phone number were on the screen and could not be read.
+     Derived from this theme's own accent and surface, the panel and the text
+     on it can no longer fall out of step.
+
+     The reference's light value is #FEF3C7; this lands within a couple of
+     points of it for the default theme, and unlike a fixed colour it is also
+     right for the other four. */
+  --color-soft: color-mix(in srgb, var(--accent) 20%, var(--surface));
 }
 
 .themed h1, .themed h2, .themed h3 {

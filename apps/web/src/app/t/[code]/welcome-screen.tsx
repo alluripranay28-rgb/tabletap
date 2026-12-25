@@ -227,6 +227,10 @@ export function WelcomeScreen({
         {(hoursLine || address || phone || tableLabel) && (
           <dl
             className="animate-up m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-[10px] p-3 text-left text-sm [animation-delay:300ms]"
+            /* .info: background:var(--soft) in the reference. Ours is
+               --color-soft, derived inside .themed from this theme's own
+               accent and surface, so it cannot fall out of step with the
+               --text drawn on it. */
             style={{ background: 'var(--color-soft)' }}
           >
             <Fact label={t('table')} value={tableLabel} />
