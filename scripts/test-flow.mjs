@@ -208,6 +208,50 @@ await test('a second guest at the same table joins rather than opening a second 
   sessionToken = r.s.session_token;
 });
 
+await test('device renewal is independent per scan, hashed, scoped, expiring and service-only', async () => {
+  await actAsService();
+  await db.exec('begin');
+  try {
+    const a = (await one("select open_guest_device('SG001IND') as s")).s;
+    const b = (await one("select open_guest_device('SG001IND') as s")).s;
+    assertEq(a.session_id, sessionId, 'first device joins same table');
+    assertEq(b.session_id, sessionId, 'second device joins same table');
+    assert(a.session_token !== b.session_token, 'independent device secrets');
+    const renew = async (id, token) => (await one('select renew_guest_device($1,$2) as r', [id,token])).r;
+    assertEq((await renew(sessionId,a.session_token)).id, sessionId, 'first device still renews');
+    assertEq((await renew(sessionId,b.session_token)).id, sessionId, 'second device renews');
+    assertEq(await renew('00000000-0000-0000-0000-0000000000ff',a.session_token), null, 'cross-session denied');
+    assertEq(await renew(sessionId,'forged'), null, 'forgery denied');
+    assertEq((await one('select count(*)::int as n from app.guest_device_credentials where token_hash = $1::bytea', [Buffer.from(a.session_token)])).n, 0, 'no raw secret');
+    await db.query("update app.guest_device_credentials set revoked_at=now() where token_hash=digest($1,'sha256')",[a.session_token]);
+    assertEq(await renew(sessionId,a.session_token), null, 'revocation denied');
+    assertEq((await renew(sessionId,b.session_token)).id, sessionId, 'other device unaffected');
+    await db.query("update app.guest_device_credentials set expires_at=now() where session_id=$1",[sessionId]);
+    assertEq(await renew(sessionId,b.session_token), null, 'expiry denied');
+    const privileges = await one("select has_function_privilege('anon','renew_guest_device(uuid,text)','execute') as guest, has_function_privilege('authenticated','open_guest_device(text,smallint)','execute') as staff, has_function_privilege('service_role','renew_guest_device(uuid,text)','execute') as server");
+    assert(!privileges.guest && !privileges.staff && privileges.server, 'server-only renewal and issuance');
+  } finally { await db.exec('rollback'); }
+});
+
+await test('guest version is stable, session-scoped and changes with snapshot inputs', async () => {
+  await actAsService();
+  await db.exec('begin');
+  try {
+    await actAsGuest(sessionId);
+    const before = (await one('select guest_session_version() as v')).v;
+    assert(before, 'a known session has a version');
+    assertEq((await one('select guest_session_snapshot() as s')).s.version, before, 'snapshot version matches');
+    await actAsService();
+    await db.query("update restaurant_tables set label=label || ' test' where id=(select table_id from dining_sessions where id=$1)", [sessionId]);
+    await actAsGuest(sessionId);
+    assert((await one('select guest_session_version() as v')).v !== before, 'table change invalidates');
+    await actAsGuest('00000000-0000-0000-0000-0000000000ff');
+    assertEq((await one('select guest_session_version() as v')).v, null, 'unknown session sees no version');
+    await actAsAnon();
+    assertEq((await one('select guest_session_version() as v')).v, null, 'visitor sees no version');
+  } finally { await actAsService(); await db.exec('rollback'); }
+});
+
 await test('the table now reads as occupied on the floor plan', async () => {
   await actAs(AUTH.manager);
   const t = await one(`select state, session_id, waiter_name from v_floor_plan where label = '1'`);
@@ -1068,6 +1112,14 @@ await test('merging two tables groups them for one consolidated bill', async () 
   const merged = (await one('select guest_session_snapshot() as snapshot')).snapshot;
   assertEq(merged.orders.length, 2, 'both merged-table orders visible');
   assertEq(merged.preview.session_id, a, 'preview stays on own session');
+  assertEq((await one('select guest_session_version() as v')).v, merged.version, 'merged snapshot version matches');
+  await actAsService();
+  await db.query('update order_items set item_name_snapshot=item_name_snapshot where session_id=$1',[b]);
+  await actAsGuest(a);
+  assert((await one('select guest_session_version() as v')).v !== merged.version, 'peer mutation invalidates own version');
+  await actAsGuest(b);
+  assertEq((await one('select guest_session_snapshot() as s')).s.orders.length, 2, 'both peers see merged orders');
+
 
 
   // And the merged bill covers both.

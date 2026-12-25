@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { formatPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeFeed } from '@/lib/realtime';
+import { useRefreshQueue } from '@/lib/use-refresh-queue';
 import { decideApproval } from '@/lib/rpc';
 
 export type ApprovalRow = {
@@ -63,7 +64,7 @@ export function Approvals({
   const [notes, setNotes] = useState<Record<string, string>>({});
   const seq = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const readSnapshot = useCallback(async () => {
     const mine = ++seq.current;
     const { data } = await supabase
       .from('v_approval_queue')
@@ -74,21 +75,17 @@ export function Approvals({
     if (data) setRows(data as ApprovalRow[]);
   }, [supabase]);
 
+  const refresh = useRefreshQueue(readSnapshot);
+
   useRealtimeFeed({
     scope: 'branch',
     scopeId: branchId,
+    onRecover: refresh,
+    snapshotOnly: true,
     onEvent: (e) => {
       if (e.event_key.startsWith('approval')) void refresh();
     },
   });
-
-  // minutes_left comes from the view, so it is only as fresh as the last
-  // fetch. Without this a request would look like it still has twenty minutes
-  // on it long after it lapsed.
-  useEffect(() => {
-    const id = setInterval(() => void refresh(), 60_000);
-    return () => clearInterval(id);
-  }, [refresh]);
 
   async function decide(row: ApprovalRow, approve: boolean, why?: string) {
     setBusyId(row.request_id);

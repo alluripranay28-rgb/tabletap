@@ -1,49 +1,38 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { GUEST_COOKIE, mintGuestJwt } from '@/lib/session-token';
 
-/**
- * POST /api/session
- *
- * Exchanges a QR scan for a scoped guest JWT.
- *
- * Body: { public_code } to open or join a session, or
- *       { session_id, session_token } to refresh an existing one.
- *
- * This is the only place the service role is used on the guest path, and the
- * only thing it does with it is resolve a QR code and verify a token hash —
- * both before any principal exists. The JWT it returns carries a single
- * dining_session_id claim, which is what confines the guest to their own
- * table for every subsequent request.
- */
-export async function POST(request: Request) {
+const sessionIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const cookieName = (id: string) => `${GUEST_COOKIE}_${id.toLowerCase()}`;
+type Session = { id: string; restaurant_id: string; branch_id: string; table_id: string };
+
+// Never cache authentication material or send it through a shared CDN cache.
+function reply(payload: unknown, status = 200) {
+  return NextResponse.json(payload, { status, headers: { 'Cache-Control': 'no-store' } });
+}
+
+/** QR scan issues a device credential; renewal uses the HttpOnly cookie
+ * for that session. New scans never invalidate another device's credential.
+ * A legacy explicit session_token can still renew through the old verifier. */
+export async function POST(request: NextRequest) {
   let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'invalid_body' }, { status: 400 });
-  }
+  try { body = await request.json(); }
+  catch { return reply({ error: 'invalid_body' }, 400); }
 
   const { public_code: publicCode, session_id: sessionId, session_token: sessionToken, guest_count: guestCount } =
     (body ?? {}) as Record<string, unknown>;
-
   const service = createServiceClient();
 
-  let session: { id: string; restaurant_id: string; branch_id: string; table_id: string };
-  let token: string;
+  let session: Session;
+  let deviceToken: string | null = null;
   let payload: unknown = null;
 
   if (typeof publicCode === 'string' && publicCode.length > 0) {
-    const { data, error } = await service.rpc('open_table_session', {
+    const { data, error } = await service.rpc('open_guest_device', {
       p_public_code: publicCode,
       p_guest_count: typeof guestCount === 'number' ? guestCount : null,
     });
-    if (error) {
-      // The hint names the rule ('qr_inactive', 'restaurant_inactive'); the
-      // message is safe to surface because these functions do not leak
-      // anything a person standing at the table cannot already see.
-      return NextResponse.json({ error: error.hint ?? 'open_failed', message: error.message }, { status: 400 });
-    }
+    if (error) return reply({ error: error.hint ?? 'open_failed', message: error.message }, 400);
     const result = data as {
       session_id: string;
       session_token: string;
@@ -52,32 +41,37 @@ export async function POST(request: Request) {
       table: { id: string };
     };
     session = {
-      id: result.session_id,
-      restaurant_id: result.restaurant.id,
-      branch_id: result.branch.id,
-      table_id: result.table.id,
+      id: result.session_id, restaurant_id: result.restaurant.id,
+      branch_id: result.branch.id, table_id: result.table.id,
     };
-    token = result.session_token;
-    payload = result;
-  } else if (typeof sessionId === 'string' && typeof sessionToken === 'string') {
-    const { data: ok } = await service.rpc('verify_session_token', {
-      p_session_id: sessionId,
-      p_token: sessionToken,
+    // Do not return the refresh secret to JavaScript. It lives only in this
+    // session's cookie; access JWTs are still returned for PostgREST.
+    const { session_token, ...safePayload } = result;
+    deviceToken = session_token;
+    payload = safePayload;
+  } else if (typeof sessionId === 'string' && sessionIdPattern.test(sessionId)) {
+    const cookie = request.cookies.get(cookieName(sessionId))?.value;
+    const token = cookie ?? (typeof sessionToken === 'string' ? sessionToken : null);
+    if (!token || token.length > 128) return reply({ error: 'invalid_session_token' }, 401);
+    const { data, error } = await service.rpc('renew_guest_device', {
+      p_session_id: sessionId, p_token: token,
     });
-    if (ok !== true) {
-      return NextResponse.json({ error: 'invalid_session_token' }, { status: 401 });
-    }
-    const { data } = await service
-      .from('dining_sessions')
-      .select('id, restaurant_id, branch_id, table_id')
-      .eq('id', sessionId)
-      .single();
-    if (!data) return NextResponse.json({ error: 'session_not_found' }, { status: 404 });
-    session = data;
-    token = sessionToken;
-  } else {
-    return NextResponse.json({ error: 'public_code_or_session_token_required' }, { status: 400 });
-  }
+    if (error) return reply({ error: 'renewal_unavailable' }, 503);
+    if (data) session = data as Session;
+    else if (!cookie && typeof sessionToken === 'string') {
+      // Phase-1 explicit API clients can still use the pre-migration verifier.
+      // Never fall back for an expired or revoked new cookie.
+      const { data: ok, error: verifyError } = await service.rpc('verify_session_token', {
+        p_session_id: sessionId, p_token: sessionToken,
+      });
+      if (verifyError) return reply({ error: 'renewal_unavailable' }, 503);
+      if (ok !== true) return reply({ error: 'invalid_session_token' }, 401);
+      const { data: legacy, error: lookupError } = await service.from('dining_sessions')
+        .select('id, restaurant_id, branch_id, table_id').eq('id', sessionId).single();
+      if (lookupError || !legacy) return reply({ error: 'session_not_found' }, 401);
+      session = legacy;
+    } else return reply({ error: 'invalid_session_token' }, 401);
+  } else return reply({ error: 'public_code_or_session_token_required' }, 400);
 
   const { token: jwt, expiresAt } = await mintGuestJwt({
     dining_session_id: session.id,
@@ -85,24 +79,11 @@ export async function POST(request: Request) {
     branch_id: session.branch_id,
     table_id: session.table_id,
   });
-
-  const response = NextResponse.json({
-    session_id: session.id,
-    access_token: jwt,
-    expires_at: expiresAt,
-    session: payload,
+  const response = reply({ session_id: session.id, access_token: jwt, expires_at: expiresAt, session: payload });
+  // Fixed six-hour maximum device lifetime. Renewals do not slide it.
+  if (deviceToken) response.cookies.set(cookieName(session.id), deviceToken, {
+    httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production',
+    path: '/api/session', maxAge: 60 * 60 * 6,
   });
-
-  // The long-lived session token stays in an httpOnly cookie so a refresh can
-  // mint a new JWT without rescanning. The JWT itself goes to the client,
-  // which needs it for Realtime.
-  response.cookies.set(GUEST_COOKIE, `${session.id}.${token}`, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    path: '/',
-    maxAge: 60 * 60 * 6,
-  });
-
   return response;
 }

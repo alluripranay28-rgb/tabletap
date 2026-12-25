@@ -13,6 +13,7 @@ import {
 import { Pill } from '@/components/ui';
 import { DishSheet } from './dish-sheet';
 import { createGuestClient } from '@/lib/supabase/guest';
+import { createGuestTokenLease, GuestRenewalDenied, type GuestToken } from '@/lib/guest-token-lease';
 import {
   placeOrder,
   createServiceRequest,
@@ -281,7 +282,7 @@ function GuestAppBody({
 }) {
   const { t, f, own, locale, chosen } = useLocale();
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [tokenLease, setTokenLease] = useState<ReturnType<typeof createGuestTokenLease> | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [geo, setGeo] = useState<GeoState>({ status: 'idle' });
@@ -339,7 +340,7 @@ function GuestAppBody({
   const requestId = useRef<string>(newRequestId());
 
   /** PostgREST and Realtime both authorised by the session's own JWT. */
-  const client = useMemo(() => (accessToken ? createGuestClient(accessToken) : null), [accessToken]);
+  const client = useMemo(() => (tokenLease ? createGuestClient(tokenLease.getToken) : null), [tokenLease]);
 
   /**
    * The translator, held in a ref for the handful of places that only need it
@@ -372,7 +373,18 @@ function GuestAppBody({
           return;
         }
         setSessionId(body.session_id);
-        setAccessToken(body.access_token);
+        setTokenLease(createGuestTokenLease(body as GuestToken, async (id) => {
+          const renewal = await fetch('/api/session', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ session_id: id }),
+            cache: 'no-store',
+            signal: AbortSignal.timeout(8_000),
+          });
+          if (renewal.status === 401) throw new GuestRenewalDenied('Guest credential expired');
+          if (!renewal.ok) throw new Error('Guest renewal temporarily unavailable');
+          return await renewal.json() as GuestToken;
+        }));
       } catch {
         if (!cancelled) setSessionError(translate.current('cannotReach'));
       }
@@ -434,17 +446,22 @@ function GuestAppBody({
   // One SECURITY INVOKER snapshot, scoped by the signed guest JWT.
   // All four panels see the same database statement, with existing RLS.
   const refreshSeq = useRef(0);
+  const snapshotVersion = useRef<string | null>(null);
   const readSnapshot = useCallback(async () => {
     if (!client || !sessionId) return;
     const seq = ++refreshSeq.current;
-    const { data, error } = await client.rpc('guest_session_snapshot');
+    const result = await client.rpc('guest_session_snapshot').then(r => r, () => null);
+    if (!result) return;
+    const { data, error } = result;
     if (seq !== refreshSeq.current || error || !data) return;
     const snapshot = data as {
+      version?: string | null;
       orders: TrackedOrder[];
       preview: BillPreview | null;
       requests: OpenRequest[];
       payments: GuestPayment[];
     };
+    snapshotVersion.current = snapshot.version ?? null;
     setOrders(snapshot.orders);
     setPreview(snapshot.preview);
     setOpenRequests(snapshot.requests);
@@ -453,6 +470,7 @@ function GuestAppBody({
   const refreshAll = useRefreshQueue(readSnapshot);
 
   useEffect(() => {
+    snapshotVersion.current = null;
     void refreshAll();
     return () => { refreshSeq.current += 1; };
   }, [refreshAll]);
@@ -468,20 +486,87 @@ function GuestAppBody({
     requestingBill || Boolean(payBusy)
   );
 
-  // An idle guest can have another phone start work at this shared table.
-  // Discover it without a socket; once discovered, normal live updates resume.
+  // Keep the same client/socket and renew its token before expiry. HTTP
+  // requests and channel reauthentication share the single-flight lease.
   useEffect(() => {
-    if (!client || !sessionId || needsRealtime || finished) return;
-    const visibleRefresh = () => {
-      if (document.visibilityState === 'visible') void refreshAll();
+    if (!client || !tokenLease || finished) return;
+    let stopped = false;
+    let checking = false;
+    const renew = async () => {
+      if (stopped || checking || document.visibilityState !== 'visible' || !navigator.onLine) return;
+      checking = true;
+      try {
+        await tokenLease.getToken();
+        if (!stopped && needsRealtime) await client.realtime.setAuth();
+      } catch {
+        if (!stopped && tokenLease.isDenied()) setSessionError(translate.current('tableUnavailable'));
+      } finally { checking = false; }
     };
-    const timer = setInterval(visibleRefresh, 15_000);
-    document.addEventListener('visibilitychange', visibleRefresh);
-    window.addEventListener('online', visibleRefresh);
+    const timer = setInterval(() => void renew(), 45_000 + Math.random() * 15_000);
+    const wake = () => void renew();
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
+    window.addEventListener('pageshow', wake);
     return () => {
+      stopped = true;
       clearInterval(timer);
-      document.removeEventListener('visibilitychange', visibleRefresh);
-      window.removeEventListener('online', visibleRefresh);
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
+      window.removeEventListener('pageshow', wake);
+    };
+  }, [client, tokenLease, finished, needsRealtime]);
+
+  // Idle browsing uses a tiny version read, not the full bill. Adaptive and
+  // jittered checks keep the existing <=15s visible-idle discovery bound.
+  // Active guest sockets still reconcile periodically if a broadcast is lost.
+  useEffect(() => {
+    if (!client || !sessionId || finished) return;
+    let stopped = false;
+    let checking = false;
+    let unchanged = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function schedule() {
+      if (stopped) return;
+      clearTimeout(timer);
+      const delay = needsRealtime ? 30_000 + Math.random() * 15_000
+        : Math.min(12_000, 7_000 + unchanged * 1_000) + Math.random() * 3_000;
+      timer = setTimeout(() => void check(), delay);
+    }
+    async function check() {
+      if (stopped || checking) return;
+      if (document.visibilityState !== 'visible' || !navigator.onLine) { schedule(); return; }
+      checking = true;
+      try {
+        const { data, error } = await client!.rpc('guest_session_version');
+        if (stopped) return;
+        if (!error && typeof data === 'string' && data === snapshotVersion.current) {
+          unchanged += 1;
+        } else if (!error && typeof data === 'string') {
+          unchanged = 0;
+          await refreshAll();
+        } else {
+          // A failed version check cannot prove the screen is fresh.
+          unchanged = 0;
+          await refreshAll();
+        }
+      } catch {
+        unchanged = 0;
+      } finally {
+        checking = false;
+        schedule();
+      }
+    }
+    const wake = () => { if (document.visibilityState === 'visible') void check(); };
+    schedule();
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
+    window.addEventListener('pageshow', wake);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
+      window.removeEventListener('pageshow', wake);
     };
   }, [client, sessionId, needsRealtime, finished, refreshAll]);
 
@@ -503,6 +588,7 @@ function GuestAppBody({
         key.startsWith('invoice.') ||
         key.startsWith('payment.') ||
         key.startsWith('table.') ||
+        key.startsWith('tables.') ||
         key.startsWith('session.')
       ) {
         void refreshAll();

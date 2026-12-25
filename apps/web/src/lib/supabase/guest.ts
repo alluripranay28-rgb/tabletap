@@ -18,12 +18,12 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
  * `auth` is deliberately unusable here — calling it throws — because a guest
  * has no account to sign in or out of.
  */
-export function createGuestClient(accessToken: string): SupabaseClient {
+export function createGuestClient(accessToken: string | (() => Promise<string>)): SupabaseClient {
   return createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
-      accessToken: async () => accessToken,
+      accessToken: typeof accessToken === 'string' ? async () => accessToken : accessToken,
       // A phone on a restaurant's congested wifi does not need a firehose.
       realtime: { params: { eventsPerSecond: 5 } },
     },

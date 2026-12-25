@@ -65,3 +65,30 @@ Revert the application commit on the development branch. The additive SQL
 functions/triggers are not required by main; only remove them using a separate
 reviewed migration after all clients on the new code are off. Do not
 automatically roll back schema in a live service.
+
+## Phase 2 — realtime reliability and connection cost
+- Migrations 0100 and 0101 are additive and must be tested in isolation before
+  any rollout. Device-specific hashed refresh credentials expire after six
+  hours and are removed on session closure; access JWTs retain their normal
+  expiry. The refresh secret is kept in a session-specific HttpOnly cookie,
+  and the old explicit-token API path is retained for legacy clients.
+- One stable guest client uses early jittered JWT renewal, single-flight
+  and temporary failure backoff; it never silently opens another table to
+  renew. Guest cart and order idempotency state are unchanged.
+- Visible idle guests check an opaque session revision every 7–15 seconds;
+  active guests reconcile every 30–45 seconds. Snapshots run only after
+  revision changes, events or failed checks. Hidden/offline tabs defer checks.
+  Revision triggers add write work; measure that trade-off on staging.
+- Merge peers receive content-free invalidations on their own private topic.
+  Existing topic authorization and bill-group access rules are unchanged.
+- Staff share channels with tracked teardown and jittered reconnects. Snapshot
+  panels coalesce reads and reconcile every 45–60 seconds while visible.
+  Voice/event consumers checkpoint on first entry, replay up to four pages
+  per slice with an overlapping 1,000-ID window, and reconcile authoritative
+  state. Very late commits outside the overlap may miss a historical audio
+  alert; the current state is recovered by snapshots. No exactly-once audio
+  or locked-phone socket guarantee is claimed.
+- Stage-test long meals, multiple devices, merge/split, network disconnect,
+  browser wake, repeated events, voice playback and all staff roles. The local
+  SQL harness cannot simulate the hosted Realtime socket or actual browser
+  cookie behavior. No production migration, deployment or plan upgrade.

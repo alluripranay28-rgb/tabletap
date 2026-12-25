@@ -72,3 +72,59 @@ test('failed menu reads are never cached', async () => {
   await assert.rejects(cache('A', '1', async () => { throw new Error('offline'); }), /offline/);
   assert.equal(await cache('A', '1', async () => 'fresh'), 'fresh');
 });
+
+import { createGuestTokenLease, GuestRenewalDenied } from '../apps/web/src/lib/guest-token-lease.ts';
+
+test('500 concurrent requests share one guest renewal, preserving the session', async () => {
+  let time = 0, calls = 0;
+  const lease = createGuestTokenLease({session_id:'A',access_token:'old',expires_at:3600}, async (id) => {
+    calls++;
+    assert.equal(id,'A');
+    return {session_id:id,access_token:'new',expires_at:7200};
+  }, () => time, () => 0);
+  assert.equal(await lease.getToken(),'old');
+  assert.equal(calls,0);
+  time = 3_450_000;
+  assert.deepEqual(await Promise.all(Array.from({length:500}, () => lease.getToken())), Array(500).fill('new'));
+  assert.equal(calls,1);
+});
+
+test('transient renewal failure backs off, uses valid JWT, and retries after expiry', async () => {
+  let time = 3_500_000, calls = 0;
+  const lease = createGuestTokenLease({session_id:'A',access_token:'old',expires_at:3600}, async () => {
+    if (++calls === 1) throw new Error('offline');
+    return {session_id:'A',access_token:'new',expires_at:7200};
+  }, () => time, () => 0);
+  assert.equal(await lease.getToken(),'old');
+  assert.equal(await lease.getToken(),'old');
+  assert.equal(calls,1);
+  time = 3_601_000;
+  assert.equal(await lease.getToken(),'new');
+  assert.equal(calls,2);
+});
+
+test('denied or mismatched renewal never silently rescans or crosses sessions', async () => {
+  let time = 3_500_000, calls = 0;
+  const lease = createGuestTokenLease({session_id:'A',access_token:'old',expires_at:3600}, async () => {
+    calls++;
+    throw new GuestRenewalDenied('revoked');
+  }, () => time, () => 0);
+  assert.equal(await lease.getToken(),'old');
+  assert.equal(lease.isDenied(),true);
+  time = 3_601_000;
+  await assert.rejects(lease.getToken(),/renewal/);
+  assert.equal(calls,1);
+  const wrong = createGuestTokenLease({session_id:'A',access_token:'old',expires_at:3600},
+    async () => ({session_id:'B',access_token:'wrong',expires_at:7200}), () => time, () => 0);
+  await assert.rejects(wrong.getToken(),GuestRenewalDenied);
+});
+
+test('bounded replay yields after four pages and resumes without skipping rows', async () => {
+  const rows = Array.from({length:2201}, (_,i) => ({id:i+1}));
+  const cursor = {current:0}, received = [];
+  const load = async (after) => rows.filter(r => r.id>after).slice(0,500);
+  assert.equal(await replayPages(cursor,load,r=>received.push(r.id),()=>false,500,4),'more');
+  assert.equal(cursor.current,2000);
+  assert.equal(await replayPages(cursor,load,r=>received.push(r.id),()=>false,500,4),'complete');
+  assert.deepEqual(received,rows.map(r=>r.id));
+});

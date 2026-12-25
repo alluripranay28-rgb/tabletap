@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import { formatPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeFeed } from '@/lib/realtime';
+import { useRefreshQueue } from '@/lib/use-refresh-queue';
 import {
   applyBillDiscount,
   redeemCode,
@@ -89,8 +90,10 @@ export function BillsBoard({
     [supabase],
   );
 
-  const refresh = useCallback(
-    async (keepOpen?: string) => {
+  const requestedOpen = useRef<string | undefined>(undefined);
+  const readSnapshot = useCallback(
+    async () => {
+      const keepOpen = requestedOpen.current;
       const mine = ++seq.current;
       const [b, r] = await Promise.all([
         supabase.from('v_recent_bills').select('*').eq('branch_id', branchId).order('issued_at'),
@@ -117,9 +120,17 @@ export function BillsBoard({
     [supabase, branchId, loadLines],
   );
 
+  const queuedRefresh = useRefreshQueue(readSnapshot);
+  const refresh = useCallback((keepOpen?: string) => {
+    requestedOpen.current = keepOpen;
+    return queuedRefresh();
+  }, [queuedRefresh]);
+
   useRealtimeFeed({
     scope: 'branch',
     scopeId: branchId,
+    snapshotOnly: true,
+    onRecover: () => refresh(openId ?? undefined),
     onEvent: (e) => {
       if (e.event_key.startsWith('invoice') || e.event_key.startsWith('payment') ||
           e.event_key.startsWith('refund') || e.event_key.startsWith('order.cancelled')) {

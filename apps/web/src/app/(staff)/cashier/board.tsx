@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { formatPaise, parseRupeesToPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeFeed } from '@/lib/realtime';
@@ -127,6 +127,7 @@ export function CashierBoard({
     scopeId: branchId,
     enabled: Boolean(branchId),
     onRecover: refresh,
+    snapshotOnly: true,
     onEvent: (event, replayed) => {
       if (replayed) return;
       const key = event.event_key;
@@ -141,14 +142,6 @@ export function CashierBoard({
       }
     },
   });
-
-  // A credit can land in the bank while this screen sits idle, and no event
-  // is written when that happens — nothing in the database knows yet. A slow
-  // poll keeps the claim list from going stale between realtime pushes.
-  useEffect(() => {
-    const timer = setInterval(() => void refresh(), 60_000);
-    return () => clearInterval(timer);
-  }, [refresh]);
 
   async function run(key: string, work: () => Promise<void>) {
     if (busyId) return;

@@ -9,16 +9,22 @@ export async function replayPages<T extends { id: number }>(
   dispatch: (row: T) => void,
   cancelled: () => boolean,
   pageSize = 500,
-): Promise<void> {
+  maxPages = Infinity,
+): Promise<'complete' | 'more' | 'interrupted'> {
+  let pages = 0;
   while (!cancelled()) {
     const rows = await read(cursor.current);
-    if (cancelled() || !rows || !rows.length) return;
+    if (cancelled() || !rows) return 'interrupted';
+    if (!rows.length) return 'complete';
     for (const row of rows) {
-      if (cancelled()) return;
+      if (cancelled()) return 'interrupted';
       if (row.id <= cursor.current) continue;
       dispatch(row);
       cursor.current = row.id;
     }
-    if (rows.length < pageSize) return;
+    if (rows.length < pageSize) return 'complete';
+    pages += 1;
+    if (pages >= maxPages) return 'more';
   }
+  return 'interrupted';
 }
