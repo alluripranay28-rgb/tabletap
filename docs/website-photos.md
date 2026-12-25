@@ -1,5 +1,14 @@
 # Photographs on the public website
 
+> **These twelve photographs are no longer on the site.** A brand kit
+> arrived afterwards, and the twelve cards now carry drawings made from it
+> — see `docs/brand.md`. The photographs are still in the `website-media`
+> bucket under `site/photos/`, with their rows marked `is_active = false`
+> so the media picker stops offering them. Nothing below has been changed:
+> it is the record of what was there, where it came from and what it was
+> allowed to claim, which is exactly what would be needed to put any of it
+> back.
+
 Twelve cards — the six under **On the floor → What changes on the floor**
 and the six under **Why restaurants take it → What you get out of it** —
 were drawn illustrations until now. They are photographs.

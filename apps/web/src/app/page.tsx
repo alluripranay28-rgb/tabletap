@@ -114,6 +114,21 @@ function Marketing({ site }: { site: PublishedSite }) {
   );
 }
 
+/* The monogram from the brand kit, inline rather than fetched: it is four
+   shapes, and a 700-byte request for them would still cost a round trip.
+   Navy #0B1F3B and orange #FF6A00 are the kit's own two colours, written
+   out here because this mark is the brand's and not the restaurant's — it
+   must not follow --site-primary when an operator changes that. */
+function Monogram() {
+  return (
+    <svg aria-hidden viewBox="0 0 512 512" className="h-7 w-7 shrink-0">
+      <rect width="512" height="512" rx="96" fill="#0B1F3B" />
+      <path fill="#FFFFFF" d="M86 150H250V190H189V362H147V190H86Z" />
+      <path fill="#FF6A00" d="M262 150H426V190H365V362H323V190H262Z" />
+    </svg>
+  );
+}
+
 function SiteHeader({ name, links }: { name: string; links: NavLink[] }) {
   const shown = links.filter((l) => l.label && l.href);
   return (
@@ -121,7 +136,13 @@ function SiteHeader({ name, links }: { name: string; links: NavLink[] }) {
             style={{ background: 'color-mix(in oklab, var(--site-bg) 88%, transparent)' }}>
       <div className="mx-auto max-w-6xl px-4 sm:px-5">
         <div className="flex items-center gap-3 py-3">
-          <a href="#top" className="text-lg font-bold tracking-tight">{name}</a>
+          <a href="#top" className="flex items-center gap-2 text-lg font-bold tracking-tight">
+            {/* The mark only stands next to the name it belongs to. An
+                operator who renames the site in the admin screen gets their
+                own name on its own, not somebody else's monogram beside it. */}
+            {name === 'TableTap' && <Monogram />}
+            {name}
+          </a>
 
           {/* Wide enough and the links sit on the bar. They used to be
               hidden below 640px, which left a phone with a header that
@@ -386,10 +407,11 @@ function Features({ items, home, animate }: {
    kitchen display; it buys an evening that goes better.
    This band was text only for a while, on the argument that a picture
    beside a claim only makes it look like an advertisement. It has pictures
-   now, and the argument was answered rather than ignored: they are
-   photographs of rooms, food and hands, they say nothing the words do not,
-   and they are marked decorative so a screen reader is not read the claim
-   twice. What they must never become is evidence — see docs/website-photos.md. */
+   now, and the argument was answered rather than ignored: they are our own
+   drawings in our own two colours, they say nothing the words do not, and
+   they are marked decorative so a screen reader is not read the claim
+   twice. They were photographs for a day — see docs/brand.md for why they
+   are not any more, and docs/website-photos.md for what they were. */
 function Benefits({ items, animate }: { items: SiteFeature[]; animate: boolean }) {
   return (
     <Band id="why" animate={animate} tone="paper" label="Why restaurants take it"
