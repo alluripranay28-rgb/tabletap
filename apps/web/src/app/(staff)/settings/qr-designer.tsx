@@ -15,6 +15,12 @@ const PosterPreview = dynamic(() => import('./poster-preview'), {
   loading: () => <div className="aspect-[600/849] w-full animate-pulse rounded-xl bg-ink-100" />,
 });
 
+/** Client-only for the same reason: each tile draws a real code. */
+const TemplatePicker = dynamic(() => import('./template-picker'), {
+  ssr: false,
+  loading: () => <div className="h-24 w-full animate-pulse rounded-lg bg-ink-100" />,
+});
+
 export type QrRow = {
   id: string; branch_id: string; table_id: string; public_code: string;
   template_key: string; design: Record<string, string>; custom_caption: string | null;
@@ -85,6 +91,10 @@ export function QrDesigner({
     [codes, branch],
   );
   const current = visible.find((c) => c.id === selected) ?? visible[0] ?? null;
+  // Whatever code is in front, for drawing the design tiles. Falls back to
+  // any code at all, because a branch whose tables are all printed still
+  // filters down to nothing visible and the tiles should not vanish.
+  const sample = current ?? codes[0] ?? null;
   const unprinted = visible.filter((c) => c.needs_printing).length;
 
   const refresh = useCallback(async () => {
@@ -312,23 +322,21 @@ export function QrDesigner({
 
               {current && (
                 <>
-                  <label className="flex flex-col gap-1 text-sm">
-                    <span className="text-ink-600">Design</span>
-                    <select
-                      className={field}
-                      value={current.template_key}
-                      disabled={busy}
-                      onChange={(e) =>
-                        run(() => supabase.rpc('set_qr_design', {
-                          p_qr_id: current.id, p_template_key: e.target.value,
-                        }), 'Design changed — this sticker needs reprinting.')}
-                    >
-                      {templates.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
-                    </select>
-                    <span className="text-xs text-ink-500">
-                      {templates.find((t) => t.key === current.template_key)?.description}
-                    </span>
-                  </label>
+                  <TemplatePicker
+                    templates={templates}
+                    chosen={current.template_key}
+                    code={current.public_code}
+                    tableLabel={current.table_label}
+                    restaurantName={current.design.name ?? restaurantName}
+                    primary={current.design.primary ?? brandPrimary ?? '#ec5a45'}
+                    accent={current.design.accent ?? brandAccent ?? '#e3a13c'}
+                    caption={current.custom_caption}
+                    disabled={busy}
+                    onChoose={(key) =>
+                      run(() => supabase.rpc('set_qr_design', {
+                        p_qr_id: current.id, p_template_key: key,
+                      }), 'Design changed — this sticker needs reprinting.')}
+                  />
 
                   <label className="flex flex-col gap-1 text-sm">
                     <span className="text-ink-600">Wording</span>
@@ -429,10 +437,25 @@ export function QrDesigner({
                 <p className="mt-1 text-xs text-ink-500">
                   Uses your branding as it stands today.
                 </p>
-                <select className={`${field} mt-2 w-full`} value={bulkTemplate}
-                  onChange={(e) => setBulkTemplate(e.target.value)}>
-                  {templates.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
-                </select>
+                {/* The same tiles, drawn with whichever table is in front,
+                    so "apply to every table" is not chosen from a list of
+                    words either. */}
+                {sample && (
+                  <div className="mt-2">
+                    <TemplatePicker
+                      templates={templates}
+                      chosen={bulkTemplate}
+                      code={sample.public_code}
+                      tableLabel={sample.table_label}
+                      restaurantName={restaurantName}
+                      primary={brandPrimary ?? '#ec5a45'}
+                      accent={brandAccent ?? '#e3a13c'}
+                      caption={bulkCaption || null}
+                      disabled={busy}
+                      onChoose={setBulkTemplate}
+                    />
+                  </div>
+                )}
                 <input className={`${field} mt-2 w-full`} placeholder="Wording (optional)"
                   value={bulkCaption} onChange={(e) => setBulkCaption(e.target.value)} />
                 <button

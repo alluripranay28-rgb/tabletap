@@ -244,9 +244,43 @@ export function WebsiteAdmin({ canWrite, initial }: { canWrite: boolean; initial
   }, [load]);
 
   const live = history.find((h) => h.is_current) ?? null;
+  const homepage = docs.find((d) => d.key === 'homepage')?.content ?? {};
+  const homepageReady = typeof homepage.headline === 'string' && homepage.headline.trim() !== '';
+  const [saveWasEmpty, setSaveWasEmpty] = useState(false);
+
+  // Unsaved edits, per section, held here rather than inside the editor.
+  // They used to live in the editor's own state, which meant wandering off
+  // to another section and back threw away whatever had been typed — and
+  // the Save button then wrote the empty section over the top, so the loss
+  // looked like a successful save. A section absent from this map has not
+  // been touched since it was last read.
+  const [edits, setEdits] = useState<Record<string, Record<string, unknown>>>({});
 
   return (
     <div className="space-y-5">
+      {/* This used to live on the Overview tab only. Somebody published four
+          times from the other tabs, saw the address keep showing the holding
+          page, and had nowhere on screen that said why. The reason belongs
+          wherever you are standing when you press Publish. */}
+      {!homepageReady && (
+        <div className="rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm text-ink-700">
+          <p className="font-medium text-ink-900">The public address is still showing the holding page.</p>
+          <p className="mt-1">
+            The homepage has no headline yet, and a site whose first line is blank would read as a
+            page of empty headings. Open <strong>Homepage</strong>, write the headline, press
+            <strong> Save draft</strong>, then publish. Publishing alone does not do it: it copies
+            what has been saved, and nothing has been.
+          </p>
+        </div>
+      )}
+
+      {saveWasEmpty && (
+        <div className="rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm text-ink-700">
+          That section was saved with nothing in it. If you had typed something, it was lost when the
+          section was changed — type it again and save before moving on.
+        </div>
+      )}
+
       {!canWrite && (
         <p className="rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm text-ink-700">
           You can read the website here but not change it. Writing to the site is kept to platform
@@ -280,16 +314,28 @@ export function WebsiteAdmin({ canWrite, initial }: { canWrite: boolean; initial
 
       {SECTIONS[tab] && (
         <DocEditor
-          key={tab}
           fields={SECTIONS[tab]!}
           doc={docs.find((d) => d.key === tab) ?? { key: tab, label: tab, content: {} }}
+          draft={edits[tab]}
+          onEdit={(content) => setEdits((e) => ({ ...e, [tab]: content }))}
           canWrite={canWrite} busy={busy}
-          onSave={(content) => run(async () => {
-            const { error: e } = await createClient()
-              .from('website_documents').update({ content, updated_at: new Date().toISOString() })
-              .eq('key', tab);
-            if (e) throw new Error(e.message);
-          }, 'Saved as a draft. It reaches the public site when you publish.')}
+          onSave={(content) => {
+            // A save that carried nothing is the failure that looks like a
+            // success, so it is said out loud rather than answered "Saved".
+            const filled = Object.values(content)
+              .filter((v) => v !== null && v !== '' && !(Array.isArray(v) && v.length === 0)).length;
+            setSaveWasEmpty(filled === 0);
+            return run(async () => {
+              const { error: e } = await createClient()
+                .from('website_documents').update({ content, updated_at: new Date().toISOString() })
+                .eq('key', tab);
+              if (e) throw new Error(e.message);
+              setEdits((x) => Object.fromEntries(
+                Object.entries(x).filter(([k]) => k !== tab)));
+            }, filled === 0
+              ? 'Saved — but this section is empty.'
+              : `Saved ${filled} field${filled === 1 ? '' : 's'} as a draft. It reaches the public site when you publish.`);
+          }}
         />
       )}
 
@@ -413,15 +459,18 @@ function Overview({ live, docs, rows, canWrite, busy, onPublish }: {
   );
 }
 
-function DocEditor({ fields, doc, canWrite, busy, onSave }: {
-  fields: Field[]; doc: Doc; canWrite: boolean; busy: boolean;
+function DocEditor({ fields, doc, draft: edited, onEdit, canWrite, busy, onSave }: {
+  fields: Field[]; doc: Doc; draft: Record<string, unknown> | undefined;
+  onEdit: (content: Record<string, unknown>) => void;
+  canWrite: boolean; busy: boolean;
   onSave: (content: Record<string, unknown>) => void;
 }) {
-  // Keyed on the section by its caller, so switching sections makes a new
-  // editor rather than an old one being reset inside an effect.
-  const [draft, setDraft] = useState<Record<string, unknown>>(doc.content);
+  // What is on screen: the unsaved edits if there are any, else what the
+  // database holds. No state of its own, so nothing is lost by unmounting.
+  const draft = edited ?? doc.content;
+  const dirty = edited !== undefined;
 
-  const set = (k: string, v: unknown) => setDraft((d) => ({ ...d, [k]: v }));
+  const set = (k: string, v: unknown) => onEdit({ ...draft, [k]: v });
   const str = (k: string) => (typeof draft[k] === 'string' ? (draft[k] as string) : '');
 
   return (
@@ -473,10 +522,11 @@ function DocEditor({ fields, doc, canWrite, busy, onSave }: {
         ))}
       </div>
 
-      <div className="mt-5">
+      <div className="mt-5 flex items-center gap-3">
         <Button tone="strong" disabled={!canWrite || busy} onClick={() => onSave(draft)}>
           {busy ? 'Saving…' : 'Save draft'}
         </Button>
+        {dirty && <span className="text-sm text-warn">Not saved yet</span>}
       </div>
     </Panel>
   );

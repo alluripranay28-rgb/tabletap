@@ -37,8 +37,13 @@ export default function PosterPreview({
     tableLabel, restaurantName, primary, accent, caption, template,
   });
   return (
+    // The generator writes width="600" height="849" on the SVG, which is
+    // what the printer needs and what a narrow screen cannot give. Without
+    // these two the poster held the whole settings page at 600px and
+    // everything beside it was pushed off a phone — found while looking at
+    // something else on a 544px pane.
     <div
-      className="overflow-hidden rounded-xl border border-ink-200"
+      className="overflow-hidden rounded-xl border border-ink-200 [&_svg]:h-auto [&_svg]:w-full"
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   );

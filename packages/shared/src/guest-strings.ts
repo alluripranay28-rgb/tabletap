@@ -437,6 +437,7 @@ const STRINGS = {
     te: 'కౌంటర్‌కు పంపాం',
     hi: 'काउंटर को भेज दिया',
   },
+  orScanToPay: { en: 'Or scan this from another phone', te: 'లేదా ఈ కోడ్‌ను వేరే ఫోన్‌తో స్కాన్ చేయండి', hi: 'या इसे दूसरे फ़ोन से स्कैन करें' },
   ratingsCount: { en: '{count} ratings', te: '{count} రేటింగులు', hi: '{count} रेटिंग' },
   choosePortion: { en: 'Choose a portion', te: 'పరిమాణం ఎంచుకోండి', hi: 'मात्रा चुनिए' },
   howMany: { en: 'How many', te: 'ఎన్ని', hi: 'कितने' },

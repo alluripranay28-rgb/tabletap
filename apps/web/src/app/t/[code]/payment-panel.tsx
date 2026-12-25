@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { useT } from './locale';
 import { formatPaise } from '@tabletap/shared';
@@ -19,13 +20,22 @@ export type GuestPayment = {
 
 const PAID_STATES = new Set(['verified']);
 
+/** Loaded only when a UPI payment is actually live: the encoder is dead
+ *  weight in the bundle of a guest who is still reading the menu. */
+const UpiQr = dynamic(() => import('./upi-qr'), {
+  ssr: false,
+  loading: () => <div className="mx-auto mt-3 h-40 w-40 animate-pulse rounded-lg bg-ink-100" />,
+});
+
 /**
  * Paying (requirements 24, 25, 26).
  *
- * The UPI intent URL is opened directly rather than drawn as a QR: the guest
- * is holding the phone that would have to scan it, and a link hands the same
- * payload straight to their UPI app with the amount already pinned. The QR on
- * the counter screen exists for guests who would rather scan.
+ * The UPI intent URL is both a button and a code. The button is first
+ * because most guests are holding the phone that would scan it, and a link
+ * hands the payload straight to their UPI app with the amount pinned. The
+ * code is under it because "most" is not "all": one person paying for the
+ * table scans from somebody else's phone, some Android launchers do nothing
+ * with a upi:// link, and a guest on a tablet has no app to open at all.
  *
  * "I have paid" records a claim, and the wording here never says the bill is
  * settled, because it is not — a cashier has to see the credit first. Saying
@@ -100,6 +110,8 @@ export function PaymentPanel({
             style={{ background: 'var(--action)' }}
           >{t('openUpiApp')}</a>
           <p className="mt-1 text-center text-xs text-ink-500">{t('amountFixed')}</p>
+
+          <UpiQr url={live.upi_intent_url} label={t('orScanToPay')} />
 
           <div className="mt-3 border-t border-ink-100 pt-3">
             <label htmlFor="utr" className="text-xs font-medium text-ink-700">{t('enterUtr')}</label>

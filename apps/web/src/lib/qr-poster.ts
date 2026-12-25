@@ -311,6 +311,25 @@ const RENDERERS: Record<string, (i: PosterInput) => string> = {
 
 /** Falls back to the A5 standee, so a template added to the table later
  *  still prints something rather than nothing. */
+/**
+ * A plain QR, for anything that is not a poster.
+ *
+ * No emblem in the middle and no colour: a payment code is scanned by a
+ * bank app, often in bad light across a table, and every decoration costs
+ * error-correction budget that a stranger's camera may need. The quiet
+ * margin is part of the symbol, not padding to taste — without it a reader
+ * cannot find the edges.
+ */
+export function qrSvg(url: string, quiet = 2): string {
+  const { d, size } = qrPath(url);
+  const span = size + quiet * 2;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${span} ${span}" `
+    + `width="${span}" height="${span}" shape-rendering="crispEdges" role="img">`
+    + `<rect width="${span}" height="${span}" fill="#ffffff"/>`
+    + `<g transform="translate(${quiet} ${quiet})"><path d="${d}" fill="#000000"/></g>`
+    + `</svg>`;
+}
+
 export function posterSvg(input: PosterInput): string {
   const render = RENDERERS[input.template] ?? standeeA5;
   // A brand colour too close to the paper makes the badge invisible, and the
