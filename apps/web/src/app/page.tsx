@@ -6,7 +6,7 @@ import { getStaffIdentity, isPlatformAdmin } from '@/lib/auth';
 import { Reveal } from './reveal';
 import {
   flag, getPublishedSite, list, rupees, section, text,
-  type PublishedSite, type SiteDoc, type SiteFeature,
+  type PublishedSite, type SiteDoc, type SiteFeature, type SiteShowcase,
 } from '@/lib/website';
 
 export const dynamic = 'force-dynamic';
@@ -496,31 +496,61 @@ function Solutions({ site, animate }: { site: PublishedSite; animate: boolean })
   );
 }
 
+/* A still of a screen and a recording of one want different frames. A
+   screenshot sits in a fixed 4:3 window so the grid stays even; a recording
+   is left at its own shape, because a phone held upright letterboxed into
+   4:3 comes out too small to read the words it was taken for. */
+function ShowcaseCard({ item, moving = false }: { item: SiteShowcase; moving?: boolean }) {
+  return (
+    <figure className="h-full overflow-hidden rounded-2xl border border-black/5 bg-white/60 shadow-sm">
+      {item.media_url && (
+        <div className={`flex items-center justify-center p-3 ${moving ? '' : 'aspect-[4/3]'}`}
+             style={{ background: 'color-mix(in oklab, var(--site-ink) 92%, black)' }}>
+          {/* object-contain, not cover: these are screens, and a
+              phone screen cropped to 4:3 loses its own header.
+              eslint-disable-next-line @next/next/no-img-element */}
+          <img src={item.media_url} alt={item.media_alt ?? item.title}
+               loading="lazy" decoding="async"
+               className={moving
+                 ? 'max-h-[30rem] w-auto max-w-full rounded-lg shadow-lg'
+                 : 'max-h-full w-auto max-w-full rounded-lg object-contain shadow-lg'} />
+        </div>
+      )}
+      <figcaption className="p-5 sm:p-6">
+        {moving && (
+          <span className="mb-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[0.7rem] font-semibold uppercase tracking-wide"
+                style={{ background: 'color-mix(in oklab, var(--site-accent) 20%, transparent)' }}>
+            <span aria-hidden className="size-1.5 rounded-full" style={{ background: 'var(--site-primary)' }} />
+            Recorded in the app
+          </span>
+        )}
+        <h3 className="font-semibold">{item.title}</h3>
+        {item.caption && <p className="mt-2 text-sm leading-relaxed opacity-75">{item.caption}</p>}
+      </figcaption>
+    </figure>
+  );
+}
+
 function Showcase({ site, animate }: { site: PublishedSite; animate: boolean }) {
+  const recordings = site.showcase.filter((s) => s.kind === 'video');
+  const stills = site.showcase.filter((s) => s.kind !== 'video');
   return (
     <Band id="showcase" animate={animate} tone="cream" label="Six chairs"
           title="What each person sees"
           blurb="One restaurant, seen from where each of them is standing.">
+      {recordings.length > 0 && (
+        <div className={`${GRID} mb-10`}>
+          {recordings.map((item, i) => (
+            <Stagger key={item.id} animate={animate} index={i}>
+              <ShowcaseCard item={item} moving />
+            </Stagger>
+          ))}
+        </div>
+      )}
       <div className={GRID}>
-        {site.showcase.map((item, i) => (
+        {stills.map((item, i) => (
           <Stagger key={item.id} animate={animate} index={i}>
-            <figure className="h-full overflow-hidden rounded-2xl border border-black/5 bg-white/60 shadow-sm">
-              {item.media_url && (
-                <div className="flex aspect-[4/3] items-center justify-center p-3"
-                     style={{ background: 'color-mix(in oklab, var(--site-ink) 92%, black)' }}>
-                  {/* object-contain, not cover: these are screens, and a
-                      phone screen cropped to 4:3 loses its own header.
-                      eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={item.media_url} alt={item.media_alt ?? item.title}
-                       loading="lazy" decoding="async"
-                       className="max-h-full w-auto max-w-full rounded-lg object-contain shadow-lg" />
-                </div>
-              )}
-              <figcaption className="p-5 sm:p-6">
-                <h3 className="font-semibold">{item.title}</h3>
-                {item.caption && <p className="mt-2 text-sm leading-relaxed opacity-75">{item.caption}</p>}
-              </figcaption>
-            </figure>
+            <ShowcaseCard item={item} />
           </Stagger>
         ))}
       </div>
