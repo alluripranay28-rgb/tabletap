@@ -91,7 +91,10 @@ values
    'waiter',  'Suresh Babu',    '+919876543214', 'WTR-01', true, true,  null,  null,   null),
   ('44444444-0000-0000-0000-000000000006', '22222222-0000-0000-0000-000000000001',
    '33333333-0000-0000-0000-000000000001',
-   'waiter',  'Lakshmi Devi',   '+919876543215', 'WTR-02', true, false, null,  null,   null);
+   'waiter',  'Lakshmi Devi',   '+919876543215', 'WTR-02', true, false, null,  null,   null),
+  ('44444444-0000-0000-0000-000000000007', '22222222-0000-0000-0000-000000000001',
+   '33333333-0000-0000-0000-000000000001',
+   'waiter',  'Fatima Sheikh',  '+919876543216', 'WTR-03', true, true,  null,  null,   null);
 
 -- Put the on-duty staff on duty properly: staff.is_on_duty is a denormalised
 -- read of staff_duty_sessions, and seeding one without the other would make

@@ -34,6 +34,7 @@ const STAFF = [
   ['44444444-0000-0000-0000-000000000004', 'kitchen', 'kitchen@tabletap.demo', 'Chef Vikram'],
   ['44444444-0000-0000-0000-000000000005', 'waiter',  'waiter@tabletap.demo',  'Suresh Babu'],
   ['44444444-0000-0000-0000-000000000006', 'waiter',  'waiter2@tabletap.demo', 'Lakshmi Devi'],
+  ['44444444-0000-0000-0000-000000000007', 'waiter',  'waiter3@tabletap.demo', 'Fatima Sheikh'],
 ];
 
 const client = new pg.Client({ connectionString: dbUrl });
@@ -106,7 +107,7 @@ const tables = await client.query(
      left join table_qr_codes q on q.table_id = t.id
     order by t.label limit 5`);
 
-console.log(`auth users created: ${created}, staff linked: ${linked.rows[0].n}/6`);
+console.log(`auth users created: ${created}, staff linked: ${linked.rows[0].n}/7`);
 console.log('scan URLs:', tables.rows
   .map((r) => `${r.label} -> /t/${r.public_code ?? '(no qr)'}`).join('  '));
 console.log('credentials written to .demo-credentials.txt (gitignored, mode 600)');
