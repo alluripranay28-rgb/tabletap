@@ -3,7 +3,7 @@
   "appName": "TableTap Business",
   "webDir": "www",
   "server": {
-    "url": "https://mytabletap.tech",
+    "url": "https://mytabletap.tech/login",
     "cleartext": false
   }
 }
