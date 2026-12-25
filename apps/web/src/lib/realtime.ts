@@ -9,7 +9,7 @@ export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'offline'
 
 /**
  * =====================================================================
- * How many sockets this opens, and why there is a registry in the way
+ * How an event reaches a screen, and what used to go wrong on the way
  * =====================================================================
  *
  * One browser tab holds ONE WebSocket, and every subscription in it is a
@@ -25,32 +25,55 @@ export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'offline'
  *
  * So the connection count Supabase bills for is devices, not tables.
  *
- * THE BUG THIS REGISTRY FIXES
+ * WHY BROADCAST AND NOT postgres_changes
  *
- * `supabase.channel(topic)` does NOT create a new channel when one with that
- * topic already exists — it returns the existing one. The manager screen
- * mounts three components (floor plan, bills, complaints) that each call this
- * hook with the same `branch:<id>` scope, so all three were handed the SAME
- * RealtimeChannel. Two things then went wrong:
+ * Measured against this project, from one client:
  *
- *   1. Cleanup was shared. The first of the three to unmount called
- *      `removeChannel()`, which unsubscribes the channel out from under the
- *      two still mounted. Close the complaints panel and the floor plan
- *      silently stops updating — no error, just a board that quietly goes
- *      stale while saying it is live.
+ *   plain HTTP round trip          ~170 ms
+ *   postgres_changes                median 648 ms, worst 4478 ms
+ *   broadcast on the same topic     median 156 ms, worst 488 ms
  *
- *   2. Only the first subscriber was ever told it was live. The body of
- *      `subscribe()` is wrapped in `if (channelAdapter.isClosed())`, so for
- *      the second and third calls the whole block — every status callback
- *      inside it — is skipped. Their `onStatus` never fired, which meant
- *      `catchUp()` never ran for them: those panels never backfilled what
- *      they missed while the tab was asleep.
+ * 156 ms is the round trip; the broadcast path adds nothing measurable.
+ * postgres_changes spent the difference decoding the write-ahead log and
+ * running the row-level security policy once per subscriber — work that
+ * the row had already had done to it when it was written. Migration 0095
+ * puts a trigger on realtime_events that hands each row straight to the
+ * broadcast system, and this listens for that.
  *
- * The fix is to stop handing a raw shared channel to independent callers.
- * One channel per topic is still created, which keeps the socket and the
- * message count where they were, but this module owns it: it fans events out
- * to every listener locally, tells a late joiner the current status itself,
- * and removes the channel only when the last listener has gone.
+ * The TABLE IS STILL THE AUTHORITY. A broadcast is fire-and-forget: if it
+ * is dropped, nothing retries it. The row is committed regardless, and
+ * `catchUp` below reads everything after the cursor on every connect and
+ * every wake. A missed broadcast costs latency, never an event.
+ *
+ * THREE BUGS THIS FILE HAS HAD
+ *
+ * 1. `supabase.channel(topic)` returns an EXISTING channel rather than a
+ *    new one. Three panels on the manager screen shared one channel, so
+ *    the first to unmount unsubscribed it out from under the other two,
+ *    and only the first was ever told it was live. Fixed by the registry:
+ *    one channel per topic, owned here, fanned out locally, removed only
+ *    when the last listener goes.
+ *
+ * 2. A channel that died stayed dead. `subscribe()` was called once, and
+ *    CHANNEL_ERROR, TIMED_OUT and CLOSED were reported to the screen and
+ *    otherwise ignored — the dead channel stayed in the registry, so every
+ *    later mount was handed the corpse and every screen sat on "offline"
+ *    until the tab was reloaded. That is what a staff phone experiences as
+ *    the connection dropping and never coming back. Fixed by reconnecting
+ *    with backoff, and by reviving on wake.
+ *
+ * 3. Nothing refreshed the socket's token. A tab asleep past the access
+ *    token's expiry woke with a socket the server would no longer talk to.
+ *    `setAuth()` is now called before every (re)subscribe.
+ *
+ * WHAT THIS CANNOT DO
+ *
+ * Keep a socket open on a locked phone. The browser throttles the
+ * heartbeat, the server stops hearing it, and the socket closes — no
+ * client code changes that. Web push (module 62) is the path to a device
+ * that is not awake, and 0095 cut the queue sweep from twenty seconds to
+ * five. This file's job is to be instant while the screen is in front of
+ * somebody, and to come back correct the moment it is again.
  */
 
 type Listener = {
@@ -59,14 +82,129 @@ type Listener = {
 };
 
 type Entry = {
-  channel: RealtimeChannel;
+  client: SupabaseClient;
+  topic: string;
+  channel: RealtimeChannel | null;
   listeners: Set<Listener>;
   status: ConnectionState;
+  attempt: number;
+  timer: ReturnType<typeof setTimeout> | null;
+  torn: boolean;
 };
 
 // Keyed by client first: the staff singleton and a guest's own token-bearing
 // client must never share an entry, even for the same topic.
 const registries = new WeakMap<SupabaseClient, Map<string, Entry>>();
+
+// A WeakMap cannot be walked, and waking every subscription needs a walk.
+const living = new Set<Entry>();
+
+function announce(entry: Entry, next: ConnectionState) {
+  entry.status = next;
+  for (const l of [...entry.listeners]) l.onStatus(next);
+}
+
+/** 250 ms, then 500, 1s, 2s, 4s, capped at 10s, with jitter so a restarted
+ *  realtime server is not hit by every tablet in the restaurant at once. */
+function backoffMs(attempt: number): number {
+  const base = Math.min(250 * 2 ** attempt, 10_000);
+  return base / 2 + Math.random() * (base / 2);
+}
+
+function scheduleRetry(entry: Entry) {
+  if (entry.torn || entry.timer) return;
+  const wait = backoffMs(entry.attempt);
+  entry.attempt += 1;
+  entry.timer = setTimeout(() => {
+    entry.timer = null;
+    void connect(entry);
+  }, wait);
+}
+
+async function connect(entry: Entry) {
+  if (entry.torn) return;
+  if (entry.timer) {
+    clearTimeout(entry.timer);
+    entry.timer = null;
+  }
+
+  // Drop the previous channel before making another, or the client keeps a
+  // dead one under the same topic and hands it back instead of the new one.
+  const previous = entry.channel;
+  entry.channel = null;
+  if (previous) {
+    try {
+      await entry.client.removeChannel(previous);
+    } catch {
+      // Already gone, or the socket is down. Either way there is nothing to
+      // remove and nothing to report: the point was to stop reusing it.
+    }
+  }
+  if (entry.torn) return;
+
+  // A token that expired while the tab was asleep is the usual reason a
+  // wake does not reconnect. Refresh before subscribing, not after.
+  try {
+    await entry.client.realtime.setAuth();
+  } catch {
+    // Offline, most likely. Subscribing will fail too, and that failure is
+    // what schedules the retry — there is no better answer here than to go
+    // on and let the status callback decide.
+  }
+  if (entry.torn) return;
+
+  if (entry.status !== 'live') announce(entry, entry.attempt === 0 ? 'connecting' : 'reconnecting');
+
+  const channel = entry.client
+    .channel(entry.topic, { config: { private: true } })
+    .on('broadcast', { event: 'event' }, (message) => {
+      const row = (message as { payload?: unknown }).payload;
+      if (!row) return;
+      for (const l of [...entry.listeners]) l.onEvent(row as RealtimeEvent);
+    })
+    .subscribe((status) => {
+      if (entry.torn) return;
+      if (status === 'SUBSCRIBED') {
+        entry.attempt = 0;
+        announce(entry, 'live');
+        return;
+      }
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        announce(entry, 'reconnecting');
+        scheduleRetry(entry);
+        return;
+      }
+      if (status === 'CLOSED') {
+        // CLOSED arrives both when the server drops us and when we remove
+        // the channel ourselves. `torn` is checked above, so reaching here
+        // means it was not us.
+        announce(entry, 'reconnecting');
+        scheduleRetry(entry);
+      }
+    });
+
+  entry.channel = channel;
+}
+
+/** Called when the device wakes or the network returns: anything not live
+ *  tries again at once rather than waiting out its backoff. */
+function reviveAll() {
+  for (const entry of living) {
+    if (entry.torn || entry.status === 'live') continue;
+    entry.attempt = 0;
+    void connect(entry);
+  }
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') reviveAll();
+  });
+  window.addEventListener('online', reviveAll);
+  // A socket the browser closed while the page was in the back/forward
+  // cache reports neither of the above on the way back in.
+  window.addEventListener('pageshow', reviveAll);
+}
 
 function subscribeShared(
   client: SupabaseClient,
@@ -84,39 +222,18 @@ function subscribeShared(
   let entry = byTopic.get(topic);
 
   if (!entry) {
-    const created: Entry = {
-      channel: null as unknown as RealtimeChannel,
+    entry = {
+      client, topic,
+      channel: null,
       listeners: new Set(),
       status: 'connecting',
+      attempt: 0,
+      timer: null,
+      torn: false,
     };
-    created.channel = client
-      .channel(topic)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'realtime_events',
-          filter: `scope_id=eq.${scopeId}`,
-        },
-        (payload) => {
-          for (const l of [...created.listeners]) l.onEvent(payload.new as RealtimeEvent);
-        },
-      )
-      .subscribe((status) => {
-        const next: ConnectionState =
-          status === 'SUBSCRIBED'
-            ? 'live'
-            : status === 'CHANNEL_ERROR' || status === 'TIMED_OUT'
-              ? 'reconnecting'
-              : status === 'CLOSED'
-                ? 'offline'
-                : 'connecting';
-        created.status = next;
-        for (const l of [...created.listeners]) l.onStatus(next);
-      });
-    entry = created;
     byTopic.set(topic, entry);
+    living.add(entry);
+    void connect(entry);
   }
 
   const held = entry;
@@ -130,10 +247,15 @@ function subscribeShared(
 
   return () => {
     held.listeners.delete(listener);
-    if (held.listeners.size === 0) {
-      byTopic.delete(topic);
-      void client.removeChannel(held.channel);
+    if (held.listeners.size > 0) return;
+    held.torn = true;
+    if (held.timer) {
+      clearTimeout(held.timer);
+      held.timer = null;
     }
+    living.delete(held);
+    byTopic.delete(topic);
+    if (held.channel) void client.removeChannel(held.channel);
   };
 }
 
@@ -143,7 +265,7 @@ function subscribeShared(
  * missing a food-ready alert.
  *
  * Module 7 asks for automatic reconnection, missed-event recovery and
- * duplicate prevention. Supabase Realtime gives the first; the other two are
+ * duplicate prevention. The registry above gives the first; the other two are
  * this hook's job:
  *   - recovery: on (re)connect, read realtime_events after the last id seen
  *   - de-duplication: ignore any event_uid already processed
@@ -219,7 +341,9 @@ export function useRealtimeFeed(opts: {
       },
     });
 
-    // A phone that was locked fires neither a reconnect nor a push.
+    // A phone that was locked fires neither a reconnect nor a push. The
+    // registry wakes the socket; this reads whatever was missed while it
+    // was down, which is the half the socket cannot do for itself.
     const onVisible = () => {
       if (document.visibilityState === 'visible') void catchUp();
     };

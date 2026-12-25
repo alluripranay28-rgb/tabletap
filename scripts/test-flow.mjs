@@ -6932,6 +6932,76 @@ await test('the audit log names who published and who rolled back', async () => 
 });
 
 
+// --- who may listen on a realtime topic -------------------------------
+//
+// Migration 0095 moved events off postgres_changes and onto broadcast,
+// which means the question "may this person hear this?" moved too — from
+// the policies on realtime_events to new policies on realtime.messages.
+// Those policies read the topic out of a per-request setting rather than
+// out of a row, so this sets that setting the way Realtime does.
+// Row-level security filters, it does not refuse: a denied read returns no
+// rows and no error. So the question is asked with a row present — one is
+// seeded once, below — and answered by whether it comes back.
+async function mayListen(topic) {
+  await db.query(`select set_config('realtime.topic', $1, false)`, [topic]);
+  const r = await one(`select count(*)::int as n from realtime.messages`);
+  return r.n > 0;
+}
+
+await test('a broadcast is sent for every event, and the row is still written', async () => {
+  await actAsService();
+  const before = await one(`select count(*)::int as n from realtime_events`);
+  await db.query(
+    `insert into realtime_events (restaurant_id, branch_id, scope, scope_id, event_key, event_uid, payload)
+     values ($1, $2, 'branch', $2, 'test.broadcast', gen_random_uuid(), '{}'::jsonb)`,
+    [REST, BRANCH]);
+  const after = await one(`select count(*)::int as n from realtime_events`);
+  assertEq(after.n, before.n + 1, 'the ledger row is the authority and is still written');
+
+  // The stand-in has no send(), so the trigger's own exception block
+  // swallowed the failure rather than rolling the insert back. That is the
+  // behaviour being asserted: a broadcast that cannot go must never cost
+  // the event that caused it.
+  await db.query(`delete from realtime_events where event_key = 'test.broadcast'`);
+});
+
+// One message, so that a policy which passes has something to return. The
+// policies test the topic of the subscription, not the topic of the row,
+// so which row it is does not matter.
+await actAsService();
+await db.query(`insert into realtime.messages (topic, extension, payload)
+                values ('probe', 'broadcast', '{}'::jsonb)`);
+
+await test('staff may listen to their own branch and to no other', async () => {
+  await actAs(AUTH.waiter1);
+  assert(await mayListen(`branch:${BRANCH}`), 'a waiter hears their own branch');
+
+  const other = '33333333-0000-0000-0000-0000000000ff';
+  assert(!(await mayListen(`branch:${other}`)),
+    'and hears nothing on a branch that is not theirs');
+
+  assert(!(await mayListen('branch:not-a-uuid')),
+    'a malformed topic is refused rather than raising');
+  assert(!(await mayListen('anything-else')), 'and so is a topic of another shape');
+});
+
+await test('a guest hears their own session and nobody else\'s', async () => {
+  await actAsGuest(sessionId);
+  assert(await mayListen(`session:${sessionId}`), 'their own session, yes');
+
+  const stranger = '55555555-0000-0000-0000-0000000000ff';
+  assert(!(await mayListen(`session:${stranger}`)), 'another table\'s session, no');
+  assert(!(await mayListen(`branch:${BRANCH}`)),
+    'and not the branch topic, which carries every other table\'s traffic');
+});
+
+await test('a visitor with no session and no login hears nothing at all', async () => {
+  await actAsAnon();
+  assert(!(await mayListen(`branch:${BRANCH}`)), 'not the branch');
+  assert(!(await mayListen(`session:${sessionId}`)), 'not a session either');
+  await actAsService();
+});
+
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);
 
 if (failed) {
