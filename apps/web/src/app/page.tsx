@@ -512,7 +512,7 @@ function Maintenance({ site }: { site: PublishedSite | null }) {
           'The site is being worked on just now. It will be back shortly.'}
       </p>
       <Link href="/login" className="mt-8 inline-flex w-fit rounded-lg bg-ink-900 px-4 py-2 text-sm font-medium text-ink-50 transition hover:bg-ink-700">
-        Staff sign in
+        Log in
       </Link>
     </Shell>
   );
@@ -542,7 +542,7 @@ function NotWrittenYet() {
         href="/login"
         className="mt-8 inline-flex w-fit rounded-lg bg-ink-900 px-4 py-2 text-sm font-medium text-ink-50 transition hover:bg-ink-700"
       >
-        Staff sign in
+        Log in
       </Link>
     </Shell>
   );
