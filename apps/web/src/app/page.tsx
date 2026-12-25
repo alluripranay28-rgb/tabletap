@@ -93,6 +93,7 @@ function Marketing({ site }: { site: PublishedSite }) {
           {site.plans.length > 0 && <Pricing site={site} animate={animate} />}
           {site.testimonials.length > 0 && <Testimonials site={site} animate={animate} />}
           {site.faqs.length > 0 && <Faqs site={site} animate={animate} />}
+          <CallToAction animate={animate} name={name} />
         </main>
 
         <SiteFooter site={site} name={name} />
@@ -171,11 +172,28 @@ function Hero({ home, animate }: { home: SiteDoc; animate: boolean }) {
      leaves a ragged edge down the middle of the page. */
   const side = art ? 'text-center lg:text-left' : 'text-center';
   return (
-    <section id="top" className="mx-auto max-w-6xl px-5 py-14 sm:py-20 lg:py-24">
+    <section id="top" className="relative overflow-hidden">
+      {/* Two soft lights behind the words, in the brand's own two colours.
+          Pointer-events off and aria-hidden: it is weather, not content. */}
+      <div aria-hidden className="pointer-events-none absolute inset-0"
+           style={{ background:
+             'radial-gradient(60rem 32rem at 12% -10%, color-mix(in oklab, var(--site-accent) 28%, transparent), transparent 70%),' +
+             'radial-gradient(48rem 30rem at 95% 0%, color-mix(in oklab, var(--site-primary) 16%, transparent), transparent 70%)' }} />
+      <div className="relative mx-auto max-w-6xl px-5 py-14 sm:py-20 lg:py-24">
       <div className={art
         ? 'grid items-center gap-10 lg:grid-cols-[1.05fr_1fr] lg:gap-14'
         : ''}>
       <div className={side}>
+      <Reveal enabled={animate}>
+        <p className={`mb-4 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${art ? '' : 'mx-auto'}`}
+           style={{ borderColor: 'color-mix(in oklab, var(--site-primary) 25%, transparent)',
+                    background: 'color-mix(in oklab, var(--site-primary) 8%, transparent)',
+                    color: 'var(--site-primary)' }}>
+          <span aria-hidden className="inline-block h-1.5 w-1.5 rounded-full"
+                style={{ background: 'var(--site-primary)' }} />
+          For restaurants in India
+        </p>
+      </Reveal>
       <Reveal enabled={animate}>
         <h1 className={`max-w-3xl text-[28px] font-bold leading-[1.15] tracking-tight
                        sm:text-4xl sm:leading-[1.1] lg:text-5xl ${art ? 'lg:mx-0 mx-auto' : 'mx-auto'}`}>
@@ -214,22 +232,75 @@ function Hero({ home, animate }: { home: SiteDoc; animate: boolean }) {
         </Reveal>
       )}
       </div>
+      </div>
     </section>
   );
 }
 
-function Band({ id, title, blurb, animate, children }: {
-  id: string; title: string; blurb?: string; animate: boolean; children: React.ReactNode;
+/* Three tones, alternated down the page. Flat cream from top to bottom
+   read as one long column with headings in it; a change of ground is what
+   tells the eye that a new subject has started. `paper` is mixed from the
+   owner's own background rather than set to white, so a dark or unusual
+   brand colour does not suddenly produce a white stripe. */
+const TONE = {
+  cream: {},
+  paper: { background: 'color-mix(in oklab, var(--site-bg) 45%, white)' },
+  tint: { background: 'color-mix(in oklab, var(--site-accent) 12%, var(--site-bg))' },
+} as const;
+
+function Band({ id, label, title, blurb, animate, tone = 'cream', children }: {
+  id: string; label?: string; title: string; blurb?: string; animate: boolean;
+  tone?: keyof typeof TONE; children: React.ReactNode;
 }) {
   return (
     /* scroll-mt so a link to #pricing does not land with the heading
        underneath the sticky header. */
-    <section id={id} className="mx-auto max-w-6xl scroll-mt-24 px-5 py-12 sm:py-16">
+    <section id={id} className="scroll-mt-24" style={TONE[tone]}>
+      <div className="mx-auto max-w-6xl px-5 py-14 sm:py-20">
+        <Reveal enabled={animate}>
+          {label && (
+            <p className="text-center text-xs font-bold uppercase tracking-[0.16em]"
+               style={{ color: 'var(--site-primary)' }}>{label}</p>
+          )}
+          <h2 className="mt-2 text-center text-xl font-bold tracking-tight sm:text-2xl lg:text-3xl">{title}</h2>
+          {blurb && <p className="mx-auto mt-3 max-w-2xl text-center text-sm opacity-70 sm:text-base">{blurb}</p>}
+        </Reveal>
+        <div className="mt-8 sm:mt-12">{children}</div>
+      </div>
+    </section>
+  );
+}
+
+/* The last thing on the page before the footer, in full colour, because a
+   page that simply stops at the FAQ leaves the reader with nowhere to go.
+   It points at what is already on this page: there is no address to write
+   to yet, and inventing one would be worse than not having it. */
+function CallToAction({ animate, name }: { animate: boolean; name: string }) {
+  return (
+    <section className="px-5 py-4">
       <Reveal enabled={animate}>
-        <h2 className="text-center text-xl font-bold tracking-tight sm:text-2xl lg:text-3xl">{title}</h2>
-        {blurb && <p className="mx-auto mt-3 max-w-2xl text-center text-sm opacity-70 sm:text-base">{blurb}</p>}
+        <div className="mx-auto max-w-6xl overflow-hidden rounded-3xl px-6 py-14 text-center sm:px-10"
+             style={{ background: 'var(--site-primary)' }}>
+          <h2 className="mx-auto max-w-2xl text-xl font-bold leading-snug text-white sm:text-2xl lg:text-3xl">
+            Your tables already have the hard part: the guests.
+          </h2>
+          <p className="mx-auto mt-3 max-w-xl text-sm text-white/80 sm:text-base">
+            {name} is the rest of it — the code on the table, the screen in the
+            kitchen, the bill that settles where they are sitting.
+          </p>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <a href="#pricing"
+               className="inline-flex min-h-12 items-center rounded-xl bg-white px-6 text-base font-semibold transition-opacity hover:opacity-90"
+               style={{ color: 'var(--site-primary)' }}>
+              See the plans
+            </a>
+            <a href="#faq"
+               className="inline-flex min-h-12 items-center rounded-xl border border-white/40 px-6 text-base font-medium text-white transition-colors hover:bg-white/10">
+              Read the questions first
+            </a>
+          </div>
+        </div>
       </Reveal>
-      <div className="mt-8 sm:mt-10">{children}</div>
     </section>
   );
 }
@@ -269,7 +340,7 @@ function Features({ site, home, animate }: {
   site: PublishedSite; home: SiteDoc; animate: boolean;
 }) {
   return (
-    <Band id="features" animate={animate}
+    <Band id="features" animate={animate} tone="paper" label="On the floor"
           title={text(home, 'features_title') || 'What it does'}
           blurb={text(home, 'features_blurb') || undefined}>
       <div className={GRID}>
@@ -301,7 +372,8 @@ function Features({ site, home, animate }: {
 
 function Solutions({ site, animate }: { site: PublishedSite; animate: boolean }) {
   return (
-    <Band id="solutions" animate={animate} title="Built for how you run the place">
+    <Band id="solutions" animate={animate} tone="cream" label="Whatever kind of place it is"
+          title="Built for how you run it">
       <div className="grid gap-4 sm:grid-cols-2 sm:gap-5">
         {site.solutions.map((item, i) => (
           <Stagger key={item.id} animate={animate} index={i}>
@@ -325,8 +397,9 @@ function Solutions({ site, animate }: { site: PublishedSite; animate: boolean })
 
 function Showcase({ site, animate }: { site: PublishedSite; animate: boolean }) {
   return (
-    <Band id="showcase" animate={animate} title="What each person sees"
-          blurb="One restaurant, from six different chairs.">
+    <Band id="showcase" animate={animate} tone="tint" label="Six chairs"
+          title="What each person sees"
+          blurb="One restaurant, seen from where each of them is standing.">
       <div className={GRID}>
         {site.showcase.map((item, i) => (
           <Stagger key={item.id} animate={animate} index={i}>
@@ -351,8 +424,9 @@ function Showcase({ site, animate }: { site: PublishedSite; animate: boolean }) 
 
 function Pricing({ site, animate }: { site: PublishedSite; animate: boolean }) {
   return (
-    <Band id="pricing" animate={animate} title="Plans"
-          blurb="Prices are per restaurant, per month. GST is charged on top.">
+    <Band id="pricing" animate={animate} tone="paper" label="What it costs"
+          title="Plans"
+          blurb="Per restaurant, per month. GST is charged on top.">
       <div className={GRID}>
         {site.plans.map((p, i) => (
           <Stagger key={p.code} animate={animate} index={i}>
@@ -381,7 +455,8 @@ function Pricing({ site, animate }: { site: PublishedSite; animate: boolean }) {
 
 function Testimonials({ site, animate }: { site: PublishedSite; animate: boolean }) {
   return (
-    <Band id="testimonials" animate={animate} title="From restaurants using it">
+    <Band id="testimonials" animate={animate} tone="cream" label="In their words"
+          title="From restaurants using it">
       <div className={GRID}>
         {site.testimonials.map((t, i) => (
           <Stagger key={t.id} animate={animate} index={i}>
@@ -401,7 +476,8 @@ function Testimonials({ site, animate }: { site: PublishedSite; animate: boolean
 
 function Faqs({ site, animate }: { site: PublishedSite; animate: boolean }) {
   return (
-    <Band id="faq" animate={animate} title="Questions people ask">
+    <Band id="faq" animate={animate} tone="paper" label="Before you decide"
+          title="Questions people ask">
       <Reveal enabled={animate}>
         <div className="mx-auto max-w-3xl divide-y divide-black/5 overflow-hidden rounded-2xl border border-black/5 bg-white/60">
           {site.faqs.map((f) => (
@@ -430,19 +506,28 @@ function SiteFooter({ site, name }: { site: PublishedSite; name: string }) {
     text(contact, 'email') || text(contact, 'phone') || text(contact, 'address'));
 
   return (
-    <footer className="border-t border-black/5 px-5 py-12">
-      <div className="mx-auto grid max-w-6xl gap-8 sm:grid-cols-2 lg:grid-cols-4">
+    /* Dark, so the page closes rather than fades. The ink is the owner's,
+       mixed down to a near-black that still carries their colour, and the
+       text on it is plain white at reduced opacity — fixed values, not
+       `opacity-70` over an unknown ground. */
+    <footer className="px-5 py-14 text-white"
+            style={{ background: 'color-mix(in oklab, var(--site-ink) 92%, black)' }}>
+      <div className="mx-auto grid max-w-6xl gap-10 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <p className="font-bold">{name}</p>
-          {text(footer, 'note') && <p className="mt-2 text-sm opacity-70">{text(footer, 'note')}</p>}
+          <p className="text-lg font-bold">{name}</p>
+          <div aria-hidden className="mt-3 h-1 w-10 rounded-full"
+               style={{ background: 'var(--site-accent)' }} />
+          {text(footer, 'note') && <p className="mt-4 text-sm leading-relaxed text-white/60">{text(footer, 'note')}</p>}
         </div>
 
         {list<FooterColumn>(footer, 'columns').map((col) => (
           <div key={col.heading}>
-            <p className="text-sm font-semibold">{col.heading}</p>
-            <ul className="mt-2 space-y-1.5 text-sm opacity-75">
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-white/45">{col.heading}</p>
+            <ul className="mt-3 space-y-2 text-sm text-white/75">
               {(col.links ?? []).filter((l) => l.label && l.href).map((l) => (
-                <li key={l.href}><a href={l.href} className="hover:underline">{l.label}</a></li>
+                <li key={l.href}>
+                  <a href={l.href} className="transition-colors hover:text-white">{l.label}</a>
+                </li>
               ))}
             </ul>
           </div>
@@ -454,8 +539,8 @@ function SiteFooter({ site, name }: { site: PublishedSite; name: string }) {
               left blank. Shown only when there is something to show. */}
           {hasContact && (
             <>
-              <p className="text-sm font-semibold">Contact</p>
-              <ul className="mt-2 space-y-1.5 text-sm opacity-75">
+              <p className="text-xs font-bold uppercase tracking-[0.14em] text-white/45">Contact</p>
+              <ul className="mt-3 space-y-2 text-sm text-white/75">
                 {text(contact, 'email') && (
                   <li><a href={`mailto:${text(contact, 'email')}`} className="hover:underline">{text(contact, 'email')}</a></li>
                 )}
@@ -468,7 +553,7 @@ function SiteFooter({ site, name }: { site: PublishedSite; name: string }) {
           )}
 
           {list<NavLink>(social, 'links').filter((l) => l.label && l.href).length > 0 && (
-            <ul className="mt-4 flex flex-wrap gap-3 text-sm opacity-75">
+            <ul className="mt-5 flex flex-wrap gap-3 text-sm text-white/75">
               {list<NavLink>(social, 'links').filter((l) => l.label && l.href).map((l) => (
                 <li key={l.href}>
                   <a href={l.href} rel="noopener noreferrer nofollow" target="_blank"
@@ -480,7 +565,7 @@ function SiteFooter({ site, name }: { site: PublishedSite; name: string }) {
         </div>
       </div>
 
-      <div className="mx-auto mt-10 flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 border-t border-black/5 pt-6 text-sm opacity-65">
+      <div className="mx-auto mt-12 flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/10 pt-6 text-sm text-white/50">
         <span>© {year} {name}</span>
         {site.legal_pages.map((p) => (
           <Link key={p.slug} href={`/legal/${p.slug}`} className="hover:underline">{p.title}</Link>
