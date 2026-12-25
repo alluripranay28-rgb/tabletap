@@ -504,6 +504,7 @@ function SiteFooter({ site, name }: { site: PublishedSite; name: string }) {
   const year = new Date(site.published_at).getFullYear();
   const hasContact = Boolean(
     text(contact, 'email') || text(contact, 'phone') || text(contact, 'address'));
+  const hasSocial = list<NavLink>(social, 'links').filter((l) => l.label && l.href).length > 0;
 
   return (
     /* Dark, so the page closes rather than fades. The ink is the owner's,
@@ -512,7 +513,7 @@ function SiteFooter({ site, name }: { site: PublishedSite; name: string }) {
        `opacity-70` over an unknown ground. */
     <footer className="px-5 py-14 text-white"
             style={{ background: 'color-mix(in oklab, var(--site-ink) 92%, black)' }}>
-      <div className="mx-auto grid max-w-6xl gap-10 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mx-auto grid max-w-6xl gap-10 sm:grid-cols-2 lg:grid-cols-5">
         <div>
           <p className="text-lg font-bold">{name}</p>
           <div aria-hidden className="mt-3 h-1 w-10 rounded-full"
@@ -520,8 +521,8 @@ function SiteFooter({ site, name }: { site: PublishedSite; name: string }) {
           {text(footer, 'note') && <p className="mt-4 text-sm leading-relaxed text-white/60">{text(footer, 'note')}</p>}
         </div>
 
-        {list<FooterColumn>(footer, 'columns').map((col) => (
-          <div key={col.heading}>
+        {list<FooterColumn>(footer, 'columns').map((col, i) => (
+          <div key={col.heading ?? i}>
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-white/45">{col.heading}</p>
             <ul className="mt-3 space-y-2 text-sm text-white/75">
               {(col.links ?? []).filter((l) => l.label && l.href).map((l) => (
@@ -533,6 +534,7 @@ function SiteFooter({ site, name }: { site: PublishedSite; name: string }) {
           </div>
         ))}
 
+        {(hasContact || hasSocial) && (
         <div>
           {/* A "Contact" heading with nothing under it is worse than no
               heading: it reads as a way to reach somebody that has been
@@ -552,7 +554,7 @@ function SiteFooter({ site, name }: { site: PublishedSite; name: string }) {
             </>
           )}
 
-          {list<NavLink>(social, 'links').filter((l) => l.label && l.href).length > 0 && (
+          {hasSocial && (
             <ul className="mt-5 flex flex-wrap gap-3 text-sm text-white/75">
               {list<NavLink>(social, 'links').filter((l) => l.label && l.href).map((l) => (
                 <li key={l.href}>
@@ -563,6 +565,7 @@ function SiteFooter({ site, name }: { site: PublishedSite; name: string }) {
             </ul>
           )}
         </div>
+        )}
       </div>
 
       <div className="mx-auto mt-12 flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/10 pt-6 text-sm text-white/50">
