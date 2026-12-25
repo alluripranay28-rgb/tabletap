@@ -43,7 +43,7 @@ export function NativePush({staffId}:{staffId:string}) {
       });
       if (stopped) { await action.remove(); return; }
       handles.push(action);
-      await p.createChannel({id:'tabletap_staff',name:'Staff alerts',importance:5,vibration:true,visibility:0});
+      await p.createChannel({id:'tabletap_staff',name:'Staff alerts',importance:5,vibration:true,visibility:1});
       let permission = await p.checkPermissions();
       if (permission.receive === 'prompt' || permission.receive === 'prompt-with-rationale') permission = await p.requestPermissions();
       if (!stopped && permission.receive === 'granted') await p.register();
