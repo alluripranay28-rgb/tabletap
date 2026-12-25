@@ -12,11 +12,11 @@ import { createClient } from '@/lib/supabase/server';
 export type SiteDoc = Record<string, unknown>;
 
 export type SiteFeature = { id: string; icon: string | null; title: string; body: string; category: string | null };
-export type SiteSolution = { id: string; slug: string; title: string; summary: string; body: string; audience: string | null };
-export type SiteTestimonial = { id: string; quote: string; author_name: string; author_role: string | null; business_name: string | null };
+export type SiteSolution = { id: string; slug: string; title: string; summary: string; body: string; audience: string | null; media_url: string | null; media_alt: string | null };
+export type SiteTestimonial = { id: string; quote: string; author_name: string; author_role: string | null; business_name: string | null; media_url: string | null; media_alt: string | null };
 export type SiteFaq = { id: string; question: string; answer: string; category: string | null };
 export type SiteLegalPage = { id: string; slug: string; title: string; body: string; effective_from: string | null };
-export type SiteShowcase = { id: string; title: string; caption: string; kind: string; media_id: string | null };
+export type SiteShowcase = { id: string; title: string; caption: string; kind: string; media_url: string | null; media_alt: string | null };
 export type SitePlan = {
   code: string; name: string; description: string | null; tagline: string | null;
   price_monthly_paise: number | null; price_annual_paise: number | null;

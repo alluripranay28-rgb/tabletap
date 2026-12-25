@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { ROLE_HOME } from '@tabletap/shared';
 import { getStaffIdentity, isPlatformAdmin } from '@/lib/auth';
+import { Reveal } from './reveal';
 import {
   flag, getPublishedSite, list, rupees, section, text,
   type PublishedSite, type SiteDoc,
@@ -73,19 +74,25 @@ function Marketing({ site }: { site: PublishedSite }) {
     '--site-ink': text(brand, 'ink') || '#292524',
   } as React.CSSProperties;
 
+  // The owner's switch. A visitor who asks their device for less motion is
+  // honoured separately, inside Reveal, because that is their call and not
+  // the owner's to overrule.
+  const motion = section(site, 'animations');
+  const animate = motion.enabled !== false;
+
   return (
-    <div style={palette} className="min-h-dvh" >
+    <div style={palette} className="min-h-dvh">
       <div style={{ background: 'var(--site-bg)', color: 'var(--site-ink)' }}>
         <SiteHeader name={name} links={list<NavLink>(header, 'links')} />
 
         <main>
-          <Hero home={home} />
-          {site.features.length > 0 && <Features site={site} home={home} />}
-          {site.solutions.length > 0 && <Solutions site={site} />}
-          {site.showcase.length > 0 && <Showcase site={site} />}
-          {site.plans.length > 0 && <Pricing site={site} />}
-          {site.testimonials.length > 0 && <Testimonials site={site} />}
-          {site.faqs.length > 0 && <Faqs site={site} />}
+          <Hero home={home} animate={animate} />
+          {site.features.length > 0 && <Features site={site} home={home} animate={animate} />}
+          {site.solutions.length > 0 && <Solutions site={site} animate={animate} />}
+          {site.showcase.length > 0 && <Showcase site={site} animate={animate} />}
+          {site.plans.length > 0 && <Pricing site={site} animate={animate} />}
+          {site.testimonials.length > 0 && <Testimonials site={site} animate={animate} />}
+          {site.faqs.length > 0 && <Faqs site={site} animate={animate} />}
         </main>
 
         <SiteFooter site={site} name={name} />
@@ -95,133 +102,208 @@ function Marketing({ site }: { site: PublishedSite }) {
 }
 
 function SiteHeader({ name, links }: { name: string; links: NavLink[] }) {
+  const shown = links.filter((l) => l.label && l.href);
   return (
     <header className="sticky top-0 z-20 border-b border-black/5 backdrop-blur"
-            style={{ background: 'color-mix(in oklab, var(--site-bg) 85%, transparent)' }}>
-      <div className="mx-auto flex max-w-6xl items-center gap-4 px-5 py-3">
-        <span className="text-lg font-bold tracking-tight">{name}</span>
-        <nav className="ml-auto hidden items-center gap-5 text-sm sm:flex">
-          {links.filter((l) => l.label && l.href).map((l) => (
-            <a key={`${l.href}`} href={l.href} className="opacity-80 transition-opacity hover:opacity-100">
-              {l.label}
-            </a>
-          ))}
-        </nav>
-        <Link
-          href="/login"
-          className="rounded-lg px-3 py-1.5 text-sm font-medium text-white transition-opacity hover:opacity-90 sm:ml-0 ml-auto"
-          style={{ background: 'var(--site-primary)' }}
-        >
-          Staff sign in
-        </Link>
+            style={{ background: 'color-mix(in oklab, var(--site-bg) 88%, transparent)' }}>
+      <div className="mx-auto max-w-6xl px-4 sm:px-5">
+        <div className="flex items-center gap-3 py-3">
+          <a href="#top" className="text-lg font-bold tracking-tight">{name}</a>
+
+          {/* Wide enough and the links sit on the bar. They used to be
+              hidden below 640px, which left a phone with a header that
+              offered only the staff login — the one thing a visitor to a
+              marketing page is not looking for. */}
+          <nav className="ml-auto hidden items-center gap-5 text-sm md:flex">
+            {shown.map((l) => (
+              <a key={l.href} href={l.href}
+                 className="opacity-75 transition-opacity hover:opacity-100">{l.label}</a>
+            ))}
+          </nav>
+
+          <Link
+            href="/login"
+            className="ml-auto shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium text-white transition-opacity hover:opacity-90 md:ml-0"
+            style={{ background: 'var(--site-primary)' }}
+          >
+            Staff sign in
+          </Link>
+        </div>
+
+        {/* On a narrow screen they get a row of their own that scrolls,
+            the same answer the staff header uses. No menu to open: five
+            links do not need a door in front of them. */}
+        {shown.length > 0 && (
+          <nav className="-mx-4 flex gap-4 overflow-x-auto px-4 pb-2 text-sm md:hidden
+                          [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {shown.map((l) => (
+              <a key={l.href} href={l.href}
+                 className="shrink-0 whitespace-nowrap opacity-75">{l.label}</a>
+            ))}
+          </nav>
+        )}
       </div>
     </header>
   );
 }
 
-function Hero({ home }: { home: SiteDoc }) {
+function Hero({ home, animate }: { home: SiteDoc; animate: boolean }) {
   const cta = text(home, 'cta_label');
   const ctaHref = text(home, 'cta_href');
   return (
-    <section className="mx-auto max-w-6xl px-5 py-20 text-center sm:py-28">
-      <h1 className="mx-auto max-w-3xl text-4xl font-bold leading-[1.1] tracking-tight sm:text-5xl">
-        {text(home, 'headline')}
-      </h1>
+    <section id="top" className="mx-auto max-w-6xl px-5 py-16 text-center sm:py-24 lg:py-28">
+      <Reveal enabled={animate}>
+        <h1 className="mx-auto max-w-3xl text-[28px] font-bold leading-[1.15] tracking-tight
+                       sm:text-4xl sm:leading-[1.1] lg:text-5xl">
+          {text(home, 'headline')}
+        </h1>
+      </Reveal>
       {text(home, 'subhead') && (
-        <p className="mx-auto mt-5 max-w-2xl text-lg opacity-75">{text(home, 'subhead')}</p>
+        <Reveal enabled={animate} delay={80}>
+          <p className="mx-auto mt-4 max-w-2xl text-base opacity-75 sm:mt-5 sm:text-lg">
+            {text(home, 'subhead')}
+          </p>
+        </Reveal>
       )}
       {cta && ctaHref && (
-        <a
-          href={ctaHref}
-          className="mt-9 inline-flex rounded-xl px-6 py-3 text-base font-semibold text-white transition-opacity hover:opacity-90"
-          style={{ background: 'var(--site-primary)' }}
-        >
-          {cta}
-        </a>
-      )}
-      {text(home, 'cta_note') && (
-        <p className="mt-3 text-sm opacity-60">{text(home, 'cta_note')}</p>
+        <Reveal enabled={animate} delay={160}>
+          <a
+            href={ctaHref}
+            /* 48px tall, not 44: this is the one button on the page and a
+               thumb finds it on the move. */
+            className="mt-8 inline-flex min-h-12 items-center rounded-xl px-6 text-base font-semibold text-white transition-opacity hover:opacity-90"
+            style={{ background: 'var(--site-primary)' }}
+          >
+            {cta}
+          </a>
+          {text(home, 'cta_note') && (
+            <p className="mt-3 text-sm opacity-60">{text(home, 'cta_note')}</p>
+          )}
+        </Reveal>
       )}
     </section>
   );
 }
 
-function Band({ id, title, blurb, children }: {
-  id: string; title: string; blurb?: string; children: React.ReactNode;
+function Band({ id, title, blurb, animate, children }: {
+  id: string; title: string; blurb?: string; animate: boolean; children: React.ReactNode;
 }) {
   return (
-    <section id={id} className="mx-auto max-w-6xl px-5 py-16">
-      <h2 className="text-center text-2xl font-bold tracking-tight sm:text-3xl">{title}</h2>
-      {blurb && <p className="mx-auto mt-3 max-w-2xl text-center opacity-70">{blurb}</p>}
-      <div className="mt-10">{children}</div>
+    /* scroll-mt so a link to #pricing does not land with the heading
+       underneath the sticky header. */
+    <section id={id} className="mx-auto max-w-6xl scroll-mt-24 px-5 py-12 sm:py-16">
+      <Reveal enabled={animate}>
+        <h2 className="text-center text-xl font-bold tracking-tight sm:text-2xl lg:text-3xl">{title}</h2>
+        {blurb && <p className="mx-auto mt-3 max-w-2xl text-center text-sm opacity-70 sm:text-base">{blurb}</p>}
+      </Reveal>
+      <div className="mt-8 sm:mt-10">{children}</div>
     </section>
   );
 }
+
+/** One column at a phone's width, two on a tablet, three on a desktop. */
+const GRID = 'grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3';
 
 function Card({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-2xl border border-black/5 bg-white/60 p-6 shadow-sm">{children}</div>
+    <div className="h-full rounded-2xl border border-black/5 bg-white/60 p-5 shadow-sm sm:p-6">
+      {children}
+    </div>
   );
 }
 
-function Features({ site, home }: { site: PublishedSite; home: SiteDoc }) {
+/**
+ * The cards of a band, each a little after the one before it.
+ *
+ * Capped at the sixth: past that the delay is longer than the time it
+ * takes to scroll to the card, so the last one in a long list would be
+ * waiting to appear after it is already on screen.
+ */
+function Stagger({ animate, index, children }: {
+  animate: boolean; index: number; children: React.ReactNode;
+}) {
+  return <Reveal enabled={animate} delay={Math.min(index, 5) * 70}>{children}</Reveal>;
+}
+
+function Features({ site, home, animate }: {
+  site: PublishedSite; home: SiteDoc; animate: boolean;
+}) {
   return (
-    <Band id="features" title={text(home, 'features_title') || 'What it does'}
+    <Band id="features" animate={animate}
+          title={text(home, 'features_title') || 'What it does'}
           blurb={text(home, 'features_blurb') || undefined}>
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {site.features.map((f) => (
-          <Card key={f.id}>
-            {f.icon && <div aria-hidden className="mb-3 text-2xl">{f.icon}</div>}
-            <h3 className="font-semibold">{f.title}</h3>
-            <p className="mt-2 text-sm leading-relaxed opacity-75">{f.body}</p>
-          </Card>
+      <div className={GRID}>
+        {site.features.map((f, i) => (
+          <Stagger key={f.id} animate={animate} index={i}>
+            <Card>
+              {f.icon && <div aria-hidden className="mb-3 text-2xl">{f.icon}</div>}
+              <h3 className="font-semibold">{f.title}</h3>
+              <p className="mt-2 text-sm leading-relaxed opacity-75">{f.body}</p>
+            </Card>
+          </Stagger>
         ))}
       </div>
     </Band>
   );
 }
 
-function Solutions({ site }: { site: PublishedSite }) {
+function Solutions({ site, animate }: { site: PublishedSite; animate: boolean }) {
   return (
-    <Band id="solutions" title="Built for how you run the place">
-      <div className="grid gap-5 sm:grid-cols-2">
-        {site.solutions.map((s) => (
-          <Card key={s.id}>
-            {s.audience && (
-              <span className="text-xs font-semibold uppercase tracking-wide"
-                    style={{ color: 'var(--site-primary)' }}>{s.audience}</span>
-            )}
-            <h3 className="mt-1 font-semibold">{s.title}</h3>
-            <p className="mt-2 text-sm leading-relaxed opacity-75">{s.summary}</p>
-          </Card>
+    <Band id="solutions" animate={animate} title="Built for how you run the place">
+      <div className="grid gap-4 sm:grid-cols-2 sm:gap-5">
+        {site.solutions.map((item, i) => (
+          <Stagger key={item.id} animate={animate} index={i}>
+            <Card>
+              {item.audience && (
+                <span className="text-xs font-semibold uppercase tracking-wide"
+                      style={{ color: 'var(--site-primary)' }}>{item.audience}</span>
+              )}
+              <h3 className="mt-1 font-semibold">{item.title}</h3>
+              <p className="mt-2 text-sm leading-relaxed opacity-75">{item.summary}</p>
+              {item.body && item.body !== item.summary && (
+                <p className="mt-2 text-sm leading-relaxed opacity-60">{item.body}</p>
+              )}
+            </Card>
+          </Stagger>
         ))}
       </div>
     </Band>
   );
 }
 
-function Showcase({ site }: { site: PublishedSite }) {
+function Showcase({ site, animate }: { site: PublishedSite; animate: boolean }) {
   return (
-    <Band id="showcase" title="A look at it">
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {site.showcase.map((s) => (
-          <Card key={s.id}>
-            <h3 className="font-semibold">{s.title}</h3>
-            {s.caption && <p className="mt-2 text-sm opacity-75">{s.caption}</p>}
-          </Card>
+    <Band id="showcase" animate={animate} title="A look at it">
+      <div className={GRID}>
+        {site.showcase.map((item, i) => (
+          <Stagger key={item.id} animate={animate} index={i}>
+            <figure className="h-full overflow-hidden rounded-2xl border border-black/5 bg-white/60 shadow-sm">
+              {item.media_url && (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={item.media_url} alt={item.media_alt ?? item.title}
+                     loading="lazy" decoding="async"
+                     className="aspect-[4/3] w-full object-cover" />
+              )}
+              <figcaption className="p-5 sm:p-6">
+                <h3 className="font-semibold">{item.title}</h3>
+                {item.caption && <p className="mt-2 text-sm leading-relaxed opacity-75">{item.caption}</p>}
+              </figcaption>
+            </figure>
+          </Stagger>
         ))}
       </div>
     </Band>
   );
 }
 
-function Pricing({ site }: { site: PublishedSite }) {
+function Pricing({ site, animate }: { site: PublishedSite; animate: boolean }) {
   return (
-    <Band id="pricing" title="Plans"
+    <Band id="pricing" animate={animate} title="Plans"
           blurb="Prices are per restaurant, per month. GST is charged on top.">
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {site.plans.map((p) => (
-          <Card key={p.code}>
+      <div className={GRID}>
+        {site.plans.map((p, i) => (
+          <Stagger key={p.code} animate={animate} index={i}>
+          <Card>
             <h3 className="font-semibold">{p.name}</h3>
             {p.tagline && <p className="mt-1 text-sm opacity-70">{p.tagline}</p>}
             <p className="mt-4 text-3xl font-bold">
@@ -237,43 +319,51 @@ function Pricing({ site }: { site: PublishedSite }) {
               </ul>
             )}
           </Card>
+          </Stagger>
         ))}
       </div>
     </Band>
   );
 }
 
-function Testimonials({ site }: { site: PublishedSite }) {
+function Testimonials({ site, animate }: { site: PublishedSite; animate: boolean }) {
   return (
-    <Band id="testimonials" title="From restaurants using it">
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {site.testimonials.map((t) => (
-          <Card key={t.id}>
+    <Band id="testimonials" animate={animate} title="From restaurants using it">
+      <div className={GRID}>
+        {site.testimonials.map((t, i) => (
+          <Stagger key={t.id} animate={animate} index={i}>
+          <Card>
             <blockquote className="text-sm leading-relaxed">“{t.quote}”</blockquote>
             <p className="mt-4 text-sm font-semibold">{t.author_name}</p>
             <p className="text-xs opacity-65">
               {[t.author_role, t.business_name].filter(Boolean).join(' · ')}
             </p>
           </Card>
+          </Stagger>
         ))}
       </div>
     </Band>
   );
 }
 
-function Faqs({ site }: { site: PublishedSite }) {
+function Faqs({ site, animate }: { site: PublishedSite; animate: boolean }) {
   return (
-    <Band id="faq" title="Questions people ask">
-      <div className="mx-auto max-w-3xl divide-y divide-black/5 rounded-2xl border border-black/5 bg-white/60">
-        {site.faqs.map((f) => (
-          <details key={f.id} className="group p-5">
-            <summary className="cursor-pointer list-none font-medium marker:hidden">
-              {f.question}
-            </summary>
-            <p className="mt-3 text-sm leading-relaxed opacity-75">{f.answer}</p>
-          </details>
-        ))}
-      </div>
+    <Band id="faq" animate={animate} title="Questions people ask">
+      <Reveal enabled={animate}>
+        <div className="mx-auto max-w-3xl divide-y divide-black/5 overflow-hidden rounded-2xl border border-black/5 bg-white/60">
+          {site.faqs.map((f) => (
+            <details key={f.id} className="group">
+              {/* The whole row is the target, 48px tall, because a thumb
+                  aiming at a line of text on a phone misses. */}
+              <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 px-5 py-3 font-medium marker:hidden">
+                <span className="flex-1">{f.question}</span>
+                <span aria-hidden className="shrink-0 text-lg opacity-40 transition-transform group-open:rotate-45">+</span>
+              </summary>
+              <p className="px-5 pb-4 text-sm leading-relaxed opacity-75">{f.answer}</p>
+            </details>
+          ))}
+        </div>
+      </Reveal>
     </Band>
   );
 }
