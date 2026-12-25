@@ -128,3 +128,85 @@ test('bounded replay yields after four pages and resumes without skipping rows',
   assert.equal(await replayPages(cursor,load,r=>received.push(r.id),()=>false,500,4),'complete');
   assert.deepEqual(received,rows.map(r=>r.id));
 });
+
+import { createQrMenuReader } from '../apps/web/src/lib/qr-menu-reader.ts';
+
+test('QR menu cold scan needs two calls, warm scan one; metadata is never shared', async () => {
+  const read = createQrMenuReader();
+  const calls = [];
+  const fetch = async (code, includeMenu) => {
+    calls.push([code, includeMenu]);
+    return {restaurant:{id:'A'},table:{label:code},menu_version:'1',menu:includeMenu?{items:['dish']}:null};
+  };
+  assert.equal((await read('T1',fetch)).table.label,'T1');
+  assert.deepEqual(calls,[['T1',false],['T1',true]]);
+  assert.equal((await read('T2',fetch)).table.label,'T2');
+  assert.deepEqual(calls,[['T1',false],['T1',true],['T2',false]]);
+});
+
+test('500 cold QR scans share one full menu load and retain their own table context', async () => {
+  const read = createQrMenuReader();
+  let contexts=0, menus=0;
+  const fetch=async(code,full)=>{
+    full?menus++:contexts++;
+    return {restaurant:{id:'A'},table:{label:code},menu_version:'1',menu:full?{items:['dish']}:null};
+  };
+  const results=await Promise.all(Array.from({length:500},(_,i)=>read(String(i),fetch)));
+  assert.equal(contexts,500);
+  assert.equal(menus,1);
+  results.forEach((r,i)=>assert.equal(r.table.label,String(i)));
+});
+
+test('QR version changes invalidate and invalid codes never receive cached menu', async () => {
+  const read = createQrMenuReader();
+  let version='1', menus=0, valid=true;
+  const fetch=async(code,full)=>{
+    if(!valid)return null;
+    if(full)menus++;
+    return {restaurant:{id:'A'},table:{label:code},menu_version:version,menu:full?{items:[version]}:null};
+  };
+  assert.deepEqual((await read('T1',fetch)).menu.items,['1']);
+  version='2';
+  assert.deepEqual((await read('T1',fetch)).menu.items,['2']);
+  valid=false;
+  assert.equal(await read('T1',fetch),null);
+  assert.equal(menus,2);
+});
+
+test('concurrent revision mismatch falls back per QR without cross-table or tenant leakage', async () => {
+  const read = createQrMenuReader();
+  const fetch=async(code,full)=> {
+    // Initial context resolves A; menu load after change resolves a new
+    // version (or tenant). Each caller must independently reload its own QR.
+    const restaurant=full && code==='T1'?'B':'A';
+    return {restaurant:{id:restaurant},table:{label:code},menu_version:full?'2':'1',menu:full?{items:[restaurant]}:null};
+  };
+  const [a,b]=await Promise.all([read('T1',fetch),read('T2',fetch)]);
+  assert.deepEqual([a.table.label,a.restaurant.id,a.menu.items],['T1','B',['B']]);
+  assert.deepEqual([b.table.label,b.restaurant.id,b.menu.items],['T2','A',['A']]);
+});
+
+test('failed full load is not cached and fallback remains scoped to the caller', async () => {
+  const read=createQrMenuReader();
+  let fullCount=0;
+  const fetch=async(code,full)=>{
+    if(full && ++fullCount===1)throw new Error('temporary');
+    return {restaurant:{id:'A'},table:{label:code},menu_version:'1',menu:full?{items:['fresh']}:null};
+  };
+  assert.deepEqual((await read('T1',fetch)).menu.items,['fresh']);
+  assert.deepEqual((await read('T2',fetch)).menu.items,['fresh']);
+  assert.equal(fullCount,3);
+});
+
+test('menu cache retains the most recently accessed restaurants and one revision per restaurant', async () => {
+  const cache=createVersionedCache(2,1000);
+  let calls=0;
+  const load=async()=>++calls;
+  await cache('A','1',load);
+  await cache('B','1',load);
+  await cache('A','2',load);
+  assert.equal(await cache('B','1',load),2);
+  await cache('C','1',load);
+  assert.equal(await cache('B','1',load),2);
+  assert.equal(await cache('A','2',load),5);
+});

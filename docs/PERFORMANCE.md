@@ -34,7 +34,7 @@ to production without explicit approval.
 1. Use a separate Supabase project or local database; do not reuse production
    secrets, tenants, payment accounts, or messaging connections.
 2. Run npm ci, npm run db:check, npm run typecheck, npm run lint and npm run build
-   with staging/placeholder public variables. Apply 0098 and 0099 only to the
+   with staging/placeholder public variables. Apply outstanding migrations through 0102 only to the
    isolated test database before deploying the branch to staging.
 3. Verify guest welcome, menu, cart, simultaneous scans, order, order progress,
    request service, kitchen, waiter, cashier, bill, mock payment (no real
@@ -92,3 +92,26 @@ automatically roll back schema in a live service.
   browser wake, repeated events, voice playback and all staff roles. The local
   SQL harness cannot simulate the hosted Realtime socket or actual browser
   cookie behavior. No production migration, deployment or plan upgrade.
+
+## QR menu loading — Phase 2 follow-up
+- Migration 0102 adds a service-role-only, read-only QR snapshot RPC. It
+  resolves tenant/branch/table from the QR itself and returns only the
+  existing guest fields. QR validity, restaurant activation, table/branch
+  controls, service types, branding and the revision are read live.
+- Warm scan: 1 database request instead of 6. Cold scan: 2 instead of 8;
+  concurrent cold scans in one process share the full menu load per
+  restaurant/revision. This excludes the unchanged session-opening write.
+  Counts describe the normal successful path, not latency measurements.
+- A full snapshot supplies the menu and version in the same statement.
+  If a menu, QR or tenant changes during a cold load, discard that cache
+  result and independently retry each caller's own QR with a full snapshot.
+  Failed queries are not treated as a valid empty menu.
+- Public menu cache holds one version per restaurant (128 entries, five
+  minutes) with LRU eviction. Operational context is never cached.
+- No client/UI changes, no new dependencies, no paid transformations,
+  no WhatsApp changes. Menu ordering uses existing sort_order with a
+  deterministic ID tie-break; variants use their configured sort_order.
+- Staging must apply 0100–0102 after prior migrations, verify QR menu
+  equivalence across branches, refresh after menu edits, multi-device
+  scans and actual browser timings. Do not apply to production without
+  approval. The original guest write RPCs remain authoritative.

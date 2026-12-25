@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import { createServiceClient } from '@/lib/supabase/service';
-import { createVersionedCache } from '@/lib/versioned-cache';
+import { createQrMenuReader } from '@/lib/qr-menu-reader';
+import type { ComponentProps } from 'react';
 import { isOpenNow } from '@tabletap/shared';
 import { GuestApp } from './guest-app';
 
@@ -45,118 +46,39 @@ function dedupeByKey(rows: RequestTypeRow[]): RequestTypeRow[] {
   return [...byKey.values()].sort((a, b) => a.sort_order - b.sort_order);
 }
 
-// Only public menu fields are reused. Keep the QR, active restaurant,
-// branch flags, opening hours and table state on their original live reads.
-async function queryMenu(service: ReturnType<typeof createServiceClient>, restaurantId: string, allowPartial = false) {
-  const [categories, items] = await Promise.all([
-      service
-        .from('menu_categories')
-        .select('id, name, name_translations, description, is_paused')
-        .eq('restaurant_id', restaurantId)
-        .eq('is_active', true)
-        .order('sort_order'),
-      // The longest list on the page, and the one the guest waits for. Order
-      // still happens on sort_order; PostgREST sorts on a column whether or
-      // not it is returned, so it does not have to be carried to the phone.
-      service
-        .from('menu_items')
-        .select(
-          'id, category_id, name, name_translations, short_description, description_translations, image_url, base_price_paise, compare_at_paise, diet, is_available, is_bestseller, is_recommended, menu_item_variants(id, name, price_paise, is_default, is_available), dish_images!menu_items_dish_image_id_fkey(image_url)',
-        )
-        .eq('restaurant_id', restaurantId)
-        .eq('is_active', true)
-        .order('sort_order')
-  ]);
-  if (!allowPartial && (categories.error || items.error)) throw new Error('Public menu read failed');
-  return { categories: categories.data ?? [], items: items.data ?? [] };
-}
-
-const cachedMenu = createVersionedCache<Awaited<ReturnType<typeof queryMenu>>>();
-
-async function readPublicMenu(service: ReturnType<typeof createServiceClient>, restaurantId: string) {
-  const { data: version, error } = await service.rpc('public_menu_cache_version', {
-    p_restaurant_id: restaurantId,
-  });
-  // A version lookup failure must never serve stale pricing/availability.
-  try {
-    if (error || typeof version !== 'string') return await queryMenu(service, restaurantId, true);
-    return await cachedMenu(restaurantId, version, () => queryMenu(service, restaurantId));
-  } catch {
-    // No partial/stale result goes into the cache.
-    return queryMenu(service, restaurantId, true);
-  }
-}
+// Infer the exact existing guest component contract without changing JSX.
+type GuestProps = ComponentProps<typeof GuestApp>;
+type QrContext = Pick<GuestProps, 'restaurant' | 'branch' | 'table'> & {
+  requestTypes: RequestTypeRow[];
+  menu_version: string;
+};
+type Menu = Pick<GuestProps, 'categories' | 'items'>;
+const readQrMenu = createQrMenuReader<QrContext, Menu>();
 
 export default async function TablePage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const service = createServiceClient();
-
-  const { data: qr } = await service
-    .from('table_qr_codes')
-    .select('id, restaurant_id, branch_id, table_id, is_active, custom_caption')
-    .eq('public_code', code)
-    .eq('is_active', true)
-    .maybeSingle();
-
-  if (!qr) notFound();
-
-  const [
-    { data: restaurant },
-    { data: branch },
-    { data: table },
-    { data: requestTypes },
-    { categories, items },
-  ] = await Promise.all([
-      // Every column selected here crosses the wire twice — once from
-      // Postgres, then again inside the RSC payload the phone downloads — so
-      // these lists are the columns the guest screen actually renders and
-      // nothing else. The branch's name is still fetched nowhere, and
-      // banner_url was in that company until the welcome screen started
-      // showing it; add a column back when something shows it.
-      // menu_theme_key is here because it is now read: it drives the whole
-      // palette through themeVars. It was briefly dropped as dead weight,
-      // which it genuinely was while the themes were applied nowhere.
-      service
-        .from('restaurants')
-        .select('id, name, tagline, logo_url, banner_url, brand_primary, brand_accent, menu_theme_key, welcome_message, default_locale, is_active, rating, rating_count')
-        .eq('id', qr.restaurant_id)
-        .single(),
-      service
-        .from('branches')
-        .select(
-          // The address, phone and hours are read by the welcome screen,
-          // which is the first thing a scan opens. They sat unread in this
-          // table since 0002 — operating_hours was never written by
-          // anything until 0086 gave it a shape and a writer.
-          'id, latitude, longitude, geofence_enabled, geofence_radius_m, geofence_max_accuracy_m, ordering_paused, ordering_paused_reason, customer_announcement, prices_include_tax, address_line1, address_line2, city, phone, operating_hours, timezone',
-        )
-        .eq('id', qr.branch_id)
-        .single(),
-      service.from('restaurant_tables').select('id, label, ordering_disabled').eq('id', qr.table_id).single(),
-      // The buttons on the "call waiter" sheet. Branch-specific rows win over
-      // restaurant-wide ones, which is why both are fetched and the branch's
-      // key takes precedence below.
-      service
-        .from('service_request_types')
-        .select('id, key, label, label_translations, icon, branch_id, sort_order')
-        .eq('restaurant_id', qr.restaurant_id)
-        .eq('is_active', true)
-        .or(`branch_id.eq.${qr.branch_id},branch_id.is.null`)
-        .order('sort_order'),
-      readPublicMenu(service, qr.restaurant_id),
-    ]);
-
-  if (!restaurant?.is_active) notFound();
+  const snapshot = await readQrMenu(code, async (publicCode, includeMenu) => {
+    const { data, error } = await service.rpc('qr_menu_snapshot', {
+      p_public_code: publicCode, p_include_menu: includeMenu,
+    });
+    // A transient failure is not an inactive QR, nor an empty menu to cache.
+    if (error) throw new Error('QR menu read failed');
+    return data as (QrContext & { menu: Menu | null }) | null;
+  });
+  if (!snapshot) notFound();
+  if (!snapshot.menu) throw new Error('QR menu missing');
+  const { restaurant, branch, table, requestTypes, menu: { categories, items } } = snapshot;
 
   return (
     <GuestApp
       publicCode={code}
       restaurant={restaurant}
-      branch={branch!}
-      table={table!}
-      categories={categories ?? []}
-      items={items ?? []}
-      requestTypes={dedupeByKey(requestTypes ?? [])}
+      branch={branch}
+      table={table}
+      categories={categories}
+      items={items}
+      requestTypes={dedupeByKey(requestTypes)}
       /* Worked out here, where reading a clock during render is what a
          server component is for. The client re-checks it on a timer: a
          table that sat down at ten to closing should stop being able to
@@ -168,8 +90,8 @@ export default async function TablePage({ params }: { params: Promise<{ code: st
          defaulting to shut would silently close every new restaurant on
          the platform the day it onboards. */
       closedAtLoad={
-        branch!.operating_hours?.length
-          ? !isOpenNow(branch!.operating_hours, branch!.timezone)
+        branch.operating_hours?.length
+          ? !isOpenNow(branch.operating_hours, branch.timezone)
           : false
       }
     />

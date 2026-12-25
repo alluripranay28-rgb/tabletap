@@ -159,6 +159,87 @@ await test('public menu revisions invalidate edited restaurants and shared image
   } finally { await db.exec('rollback'); }
 });
 
+await test('QR menu snapshot keeps the original public fields and never writes a scan or session', async () => {
+  await actAsService();
+  const read = async (code, full) => (await one('select qr_menu_snapshot($1,$2) as s',[code,full])).s;
+  const before = await one("select scan_count, (select count(*) from dining_sessions) as sessions, (select count(*) from qr_scan_events) as scans from table_qr_codes where public_code='SG001IND'");
+  const slim = await read('SG001IND',false), full = await read('SG001IND',true);
+  assertEq(slim.menu,null,'warm lookup carries no menu');
+  assertEq(slim.restaurant.id,REST,'restaurant scope');
+  assertEq(slim.branch.id,BRANCH,'branch scope');
+  assertEq(slim.table.label,'1','correct table');
+  assertEq((await read('SG002IND',false)).table.label,'2','different table context');
+  assertEq(slim.menu_version,full.menu_version,'version matches');
+  assertEq(JSON.stringify({...full,menu:null}),JSON.stringify(slim),'context is identical');
+  const ids = (await q('select id from menu_items where restaurant_id=$1 and is_active order by sort_order,id',[REST])).map(x=>x.id);
+  assertEq(full.menu.items.map(x=>x.id).join(','),ids.join(','),'same complete ordered active menu');
+  const sample = full.menu.items.find(x=>x.menu_item_variants.length);
+  assert(sample, 'variants included');
+  const expected = await q('select id,name,price_paise,is_default,is_available from menu_item_variants where item_id=$1 order by sort_order,id',[sample.id]);
+  assertEq(sample.menu_item_variants.map(x=>x.id).join(','),expected.map(x=>x.id).join(','),'variant list and order');
+  assertEq(sample.menu_item_variants[0].price_paise,expected[0].price_paise,'variant price');
+  assert(!('restaurant_id' in sample) && !('tax_rate_bp' in sample),'only public item fields');
+  assert(!('customer_token_hash' in slim.table) && !('current_session_id' in slim.table),'no private table state');
+  const after = await one("select scan_count, (select count(*) from dining_sessions) as sessions, (select count(*) from qr_scan_events) as scans from table_qr_codes where public_code='SG001IND'");
+  assertEq(JSON.stringify(before),JSON.stringify(after),'read-only, scan analytics unchanged');
+  const grants = await one("select has_function_privilege('anon','qr_menu_snapshot(text,boolean)','execute') as guest, has_function_privilege('authenticated','qr_menu_snapshot(text,boolean)','execute') as staff, has_function_privilege('service_role','qr_menu_snapshot(text,boolean)','execute') as server");
+  assert(!grants.guest && !grants.staff && grants.server,'server only');
+  assertEq(await read('NOPE000XXX',true),null,'unknown QR refused');
+});
+
+await test('QR context stays live after menu, availability and table changes; invalid codes never get cached data', async () => {
+  await actAsService();
+  const read = async (code, full) => (await one('select qr_menu_snapshot($1,$2) as s',[code,full])).s;
+  await db.exec('begin');
+  try {
+    const before = await read('SG001IND',true);
+    const item = before.menu.items[0];
+    const category = before.menu.categories[0];
+    await db.query('update menu_items set is_available=false where id=$1',[item.id]);
+    await db.query('update menu_categories set is_paused=true where id=$1',[category.id]);
+    await db.query("update branches set ordering_paused=true, customer_announcement='Live test' where id=$1",[BRANCH]);
+    await db.query('update restaurant_tables set ordering_disabled=true where id=$1',[before.table.id]);
+    const after = await read('SG001IND',true);
+    assert(after.menu_version!==before.menu_version,'menu change invalidates revision');
+    assertEq(after.menu.items.find(x=>x.id===item.id).is_available,false,'sold-out item still shown');
+    assertEq(after.menu.categories.find(x=>x.id===category.id).is_paused,true,'paused category remains visible');
+    assertEq(after.branch.ordering_paused,true,'branch pause is live');
+    assertEq(after.branch.customer_announcement,'Live test','announcement is live');
+    assertEq(after.table.ordering_disabled,true,'table pause is live');
+    const bump = after.menu_version;
+    await db.query("update menu_items set is_active=false where id=$1",[item.id]);
+    const hidden = await read('SG001IND',true);
+    assert(hidden.menu_version!==bump,'active flag invalidates');
+    assert(!hidden.menu.items.some(x=>x.id===item.id),'inactive item omitted');
+    await db.query("update table_qr_codes set is_active=false where public_code='SG001IND'");
+    assertEq(await read('SG001IND',false),null,'deactivated code denied');
+    assertEq(await read('SG001IND',true),null,'no full payload for deactivated code');
+    assertEq((await read('SG002IND',false)).table.label,'2','another table unaffected');
+  } finally { await db.exec('rollback'); }
+});
+
+await test('QR menu resolution cannot mix restaurant, branch or tenant payloads', async () => {
+  await actAsService();
+  await db.exec('begin');
+  try {
+    const rival='2a2a2a2a-0000-0000-0000-000000000009', branch='3a3a3a3a-0000-0000-0000-000000000009';
+    const t=(await one("insert into restaurant_tables(restaurant_id,branch_id,label) values($1,$2,'R1') returning id",[rival,branch])).id;
+    await db.query("insert into table_qr_codes(restaurant_id,branch_id,table_id,public_code) values($1,$2,$3,'RIVAL001')",[rival,branch,t]);
+    const c=(await one("insert into menu_categories(restaurant_id,name) values($1,'Rival category') returning id",[rival])).id;
+    const item=(await one("insert into menu_items(restaurant_id,category_id,name,base_price_paise) values($1,$2,'Rival item',10000) returning id",[rival,c])).id;
+    const a=(await one("select qr_menu_snapshot('SG001IND',true) as s")).s;
+    const b=(await one("select qr_menu_snapshot('RIVAL001',true) as s")).s;
+    assertEq(b.restaurant.id,rival,'rival restaurant');
+    assertEq(b.branch.id,branch,'rival branch');
+    assertEq(b.menu.items.length,1,'only rival item');
+    assertEq(b.menu.items[0].id,item,'rival item');
+    assert(!a.menu.items.some(x=>x.id===item),'no other restaurant data');
+    assertEq(b.menu.categories.length,1,'only rival category');
+    await db.query("update restaurants set is_active=false where id=$1",[rival]);
+    assertEq((await one("select qr_menu_snapshot('RIVAL001',true) as s")).s,null,'inactive restaurant denied');
+  } finally { await db.exec('rollback'); }
+});
+
 // --- scanning ---------------------------------------------------------
 console.log('\nScanning the table QR');
 
