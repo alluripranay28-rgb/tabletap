@@ -996,8 +996,17 @@ function GuestAppBody({
     let cancelled = false;
     void client
       .rpc('suggest_upsell', {
+        // The cart is keyed by item AND portion — `itemId::variantId`, and
+        // `itemId::` for a dish sold one way. Those keys are not ids, and
+        // sending them raw made every call fail with
+        //   invalid input syntax for type uuid: "6eccaf1f-...-d74c9a74f245::"
+        // so the suggestions were dead the whole time and said nothing,
+        // because the handler below swallows an error on purpose. readKey is
+        // what turns a key back into an id; this was the one place that did
+        // not use it. Deduplicated, because two portions of one dish are
+        // still one dish to suggest alongside.
         p_session_id: sessionId,
-        p_item_ids: Object.keys(cart),
+        p_item_ids: [...new Set(Object.keys(cart).map((key) => readKey(key).itemId))],
         p_limit: 2,
       })
       .then(({ data, error }) => {
