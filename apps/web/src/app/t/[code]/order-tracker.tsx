@@ -40,7 +40,7 @@ function isWaiting(stage: OrderStage | 'cancelled') {
 
 /** One visible-only interval for every order, no request per tick. The
  * database estimate and sampled server clock are the only timing authority. */
-function useTrackingTick(enabled: boolean) {
+function useTrackingTick(enabled: boolean, anchorClientMs: number | null) {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!enabled) return;
@@ -52,7 +52,9 @@ function useTrackingTick(enabled: boolean) {
       timer = setInterval(() => setTick(performance.now()), 1000);
     };
     // The first snapshot itself supplies time zero. Start refreshing a tick
-    // later, avoiding a redundant render on mount.
+    // later, avoiding a redundant render on mount. Re-anchor the interval
+    // when a snapshot adjusts the server clock so a new ETA starts ticking
+    // within a second rather than inheriting the previous timer phase.
     if (document.visibilityState === 'visible') timer = setInterval(() => setTick(performance.now()), 1000);
     document.addEventListener('visibilitychange', sync);
     window.addEventListener('pageshow', sync);
@@ -61,7 +63,7 @@ function useTrackingTick(enabled: boolean) {
       document.removeEventListener('visibilitychange', sync);
       window.removeEventListener('pageshow', sync);
     };
-  }, [enabled]);
+  }, [enabled, anchorClientMs]);
   return tick;
 }
 
@@ -71,7 +73,7 @@ export function OrderTracker({ orders, clock, timezone, tableLabel }: {
   const { t, f, locale } = useLocale();
   const live = orders.filter(o => o.status !== 'cancelled');
   const tracked = live.map(order => ({ order, stage: trackingStage(order), eta: estimatedReadyMs(order) }));
-  const tick = useTrackingTick(Boolean(clock && tracked.some(({ stage, eta }) => isWaiting(stage) && eta != null)));
+  const tick = useTrackingTick(Boolean(clock && tracked.some(({ stage, eta }) => isWaiting(stage) && eta != null)), clock?.clientMs ?? null);
   if (!orders.length) return null;
   const outstanding = live.reduce((n, o) => n + o.order_items.filter(i => i.status !== 'served' && i.status !== 'cancelled').length, 0);
   const language = locale === 'te' ? 'te-IN' : locale === 'hi' ? 'hi-IN' : 'en-IN';

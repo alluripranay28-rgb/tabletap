@@ -61,3 +61,36 @@ jobs:
 
       - name: Mobile order tracking
         run: node scripts/test-tracking-browser.cjs
+
+  # Local container stack on CI only; nothing is linked to hosted Supabase.
+  realtime-integration:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Disposable local Supabase stack
+        run: |
+          supabase init
+          supabase start
+          supabase db reset --local
+      - name: Real private Realtime order tracking
+        env:
+          APPROVED_LOCAL_REALTIME: 'YES'
+          WHATSAPP_ENABLED: 'false'
+        run: |
+          set -a
+          source <(supabase status -o env 2>/dev/null)
+          set +a
+          node scripts/test-tracking-realtime.mjs
+      - name: Stop local stack
+        if: always()
+        run: supabase stop --no-backup
