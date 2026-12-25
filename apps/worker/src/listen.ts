@@ -51,6 +51,14 @@ export function listenForPush(
   let again = false;
   let stopped = false;
   let live = false;
+  /**
+   * Which attempt a callback belongs to. removeChannel below makes the channel
+   * it removes report CLOSED, shortly before the replacement reports
+   * SUBSCRIBED; without this the worker hears its own teardown, retries
+   * against the healthy channel, and churns from then on. The browser client
+   * had the same bug — see apps/web/src/lib/realtime.ts.
+   */
+  let gen = 0;
 
   async function run(): Promise<void> {
     if (running) { again = true; return; }
@@ -88,13 +96,14 @@ export function listenForPush(
   async function connect(): Promise<void> {
     if (stopped) return;
     if (timer) { clearTimeout(timer); timer = null; }
+    const mine = ++gen;
 
     const previous = channel;
     channel = null;
     if (previous) {
       try { await client.removeChannel(previous); } catch { /* already gone */ }
     }
-    if (stopped) return;
+    if (stopped || mine !== gen) return;
 
     // The service role key is itself a JWT, and this is a private topic:
     // without this the socket connects as nobody and the subscription is
@@ -105,13 +114,16 @@ export function listenForPush(
       // Offline. Subscribing will fail too, and that failure schedules
       // the retry — there is nothing better to do from here.
     }
-    if (stopped) return;
+    if (stopped || mine !== gen) return;
 
     channel = client
       .channel(TOPIC, { config: { private: true } })
-      .on('broadcast', { event: 'send' }, () => nudge())
+      .on('broadcast', { event: 'send' }, () => {
+        if (stopped || mine !== gen) return;
+        nudge();
+      })
       .subscribe((status) => {
-        if (stopped) return;
+        if (stopped || mine !== gen) return;
         if (status === 'SUBSCRIBED') {
           attempt = 0;
           if (!live) { live = true; log.info('listening for push', { topic: TOPIC }); }

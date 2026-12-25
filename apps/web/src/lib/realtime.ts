@@ -90,6 +90,12 @@ type Entry = {
   attempt: number;
   timer: ReturnType<typeof setTimeout> | null;
   torn: boolean;
+  /**
+   * Which attempt a callback belongs to. Removing a channel makes IT report
+   * CLOSED, so without this a reconnect hears its own teardown and queues a
+   * retry against the healthy channel that just replaced it — see connect().
+   */
+  gen: number;
 };
 
 // Keyed by client first: the staff singleton and a guest's own token-bearing
@@ -128,6 +134,23 @@ async function connect(entry: Entry) {
     entry.timer = null;
   }
 
+  // Every attempt is numbered, and a callback that is not from the current
+  // one is ignored. This is not tidiness: removeChannel below makes the
+  // channel it removes report CLOSED, about a tenth of a second before the
+  // replacement reports SUBSCRIBED. Measured against this project, on a
+  // reconnect:
+  //
+  //   +3038 ms  connect -> generation 2
+  //   +3040 ms    gen 1 -> CLOSED        <- our own teardown
+  //   +3167 ms    gen 2 -> SUBSCRIBED
+  //
+  // Without the number, that CLOSED looks like the server dropping us, so a
+  // retry is queued; it fires after the backoff, tears down the healthy
+  // channel, and the new teardown queues another. One dropped socket and the
+  // connection never settles again — it churns, with a gap on every cycle.
+  // That is what "it goes slow every now and then" was.
+  const mine = ++entry.gen;
+
   // Drop the previous channel before making another, or the client keeps a
   // dead one under the same topic and hands it back instead of the new one.
   const previous = entry.channel;
@@ -140,7 +163,7 @@ async function connect(entry: Entry) {
       // remove and nothing to report: the point was to stop reusing it.
     }
   }
-  if (entry.torn) return;
+  if (entry.torn || mine !== entry.gen) return;
 
   // A token that expired while the tab was asleep is the usual reason a
   // wake does not reconnect. Refresh before subscribing, not after.
@@ -151,19 +174,20 @@ async function connect(entry: Entry) {
     // what schedules the retry — there is no better answer here than to go
     // on and let the status callback decide.
   }
-  if (entry.torn) return;
+  if (entry.torn || mine !== entry.gen) return;
 
   if (entry.status !== 'live') announce(entry, entry.attempt === 0 ? 'connecting' : 'reconnecting');
 
   const channel = entry.client
     .channel(entry.topic, { config: { private: true } })
     .on('broadcast', { event: 'event' }, (message) => {
+      if (entry.torn || mine !== entry.gen) return;
       const row = (message as { payload?: unknown }).payload;
       if (!row) return;
       for (const l of [...entry.listeners]) l.onEvent(row as RealtimeEvent);
     })
     .subscribe((status) => {
-      if (entry.torn) return;
+      if (entry.torn || mine !== entry.gen) return;
       if (status === 'SUBSCRIBED') {
         entry.attempt = 0;
         announce(entry, 'live');
@@ -175,9 +199,9 @@ async function connect(entry: Entry) {
         return;
       }
       if (status === 'CLOSED') {
-        // CLOSED arrives both when the server drops us and when we remove
-        // the channel ourselves. `torn` is checked above, so reaching here
-        // means it was not us.
+        // CLOSED arrives both when the server drops us and when we remove the
+        // channel ourselves. The generation check above is what tells those
+        // apart; `torn` alone does not, because a reconnect is not a teardown.
         announce(entry, 'reconnecting');
         scheduleRetry(entry);
       }
@@ -230,6 +254,7 @@ function subscribeShared(
       attempt: 0,
       timer: null,
       torn: false,
+      gen: 0,
     };
     byTopic.set(topic, entry);
     living.add(entry);
