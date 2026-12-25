@@ -118,13 +118,23 @@ export function WelcomeScreen({
           <>
             <WelcomeIllustration label={t('bannerAlt')} />
             {/* A readability guard, but a dark one rather than another
-                wash of the brand colour: the drawing's own pot is painted
-                in that colour, so tinting the whole band with it again
-                swallowed the pot and left one flat orange rectangle. */}
+                wash of the brand colour: the drawing is painted in that
+                colour, so tinting the whole band with it again leaves one
+                flat orange rectangle.
+                It now stops a little over halfway down. It used to run the
+                full height, from 0.55 to 0.2, because the restaurant's
+                name sat on the band and had to stay legible wherever it
+                landed. The name moved below the band, so the only things
+                left over the picture are the two corner controls at the
+                top — and dimming the lit half of a drawing to protect
+                something that is not there muted the whole thing. */}
             <div
               aria-hidden
               className="pointer-events-none absolute inset-0"
-              style={{ background: 'linear-gradient(to bottom, rgba(28,25,23,0.55), rgba(28,25,23,0.2))' }}
+              style={{
+                background:
+                  'linear-gradient(to bottom, rgba(28,25,23,0.62) 0%, rgba(28,25,23,0.3) 34%, rgba(28,25,23,0) 68%)',
+              }}
             />
           </>
         )}
