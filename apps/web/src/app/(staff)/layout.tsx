@@ -6,6 +6,7 @@ import { AccountCard } from '@/components/account-card';
 import { redirect } from 'next/navigation';
 import { ROLE_HOME, type Permission } from '@tabletap/shared';
 import { can, getStaffIdentity } from '@/lib/auth';
+import { NativePush } from '@/components/native-push';
 import { DutyToggle } from '@/components/duty-toggle';
 
 type NavItem = {
@@ -103,6 +104,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         } as React.CSSProperties
       }
     >
+      <NativePush staffId={identity.staffId} />
       <header className="sticky top-0 z-20 border-b border-ink-200 surface/90 backdrop-blur">
         {/* Two rows on a phone, one on a desktop.
             The nav is a horizontal scroller, and as a flex item beside the
