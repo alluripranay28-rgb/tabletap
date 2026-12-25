@@ -28,8 +28,14 @@ export type QueueRow = {
   is_complimentary: boolean;
 };
 
+/**
+ * Accepting is starting. A cook reads a ticket, decides it can be made and
+ * puts a pan on; those are one motion, so the board asks for one tap, not
+ * two. `accepted` stays in the ladder for rows that are already sitting in
+ * it — they still offer "Start cooking" — but nothing new lands there.
+ */
 const NEXT_STATUS: Record<string, 'accepted' | 'preparing' | 'ready' | null> = {
-  pending: 'accepted',
+  pending: 'preparing',
   accepted: 'preparing',
   preparing: 'ready',
   ready: null,
@@ -51,8 +57,10 @@ const ACTION_LABEL: Record<string, string> = {
  * waiting to be carried out; splitting the middle into two would put the
  * same dish in two columns over its life for no decision anyone makes.
  *
- * The distinction is not lost: an accepted item still shows "Start cooking"
- * and is marked as not yet started, inside the card where it matters.
+ * Since accepting puts the dish straight on the heat, a new ticket enters
+ * this lane already cooking. The older `accepted` state is still drawn
+ * where it is found — "not started", with its own "Start cooking" — so a
+ * row left over from the previous way of working can still be moved on.
  */
 const LANES = [
   {
@@ -183,11 +191,11 @@ export function KitchenBoard({
     if (!pending.length) return;
     setError(null);
     startTransition(async () => {
-      for (const row of pending) applyOptimistic({ id: row.order_item_id, status: 'accepted' });
+      for (const row of pending) applyOptimistic({ id: row.order_item_id, status: 'preparing' });
       try {
         const client = createClient();
         await Promise.all(
-          pending.map((row) => updateKitchenItemStatus(client, row.order_item_id, 'accepted')),
+          pending.map((row) => updateKitchenItemStatus(client, row.order_item_id, 'preparing')),
         );
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not accept the order');
@@ -291,8 +299,8 @@ export function KitchenBoard({
                                     )}
                                   </p>
                                   {row.addons && <p className="text-xs text-ink-500">+ {row.addons}</p>}
-                                  {/* The one thing the lane cannot say: inside
-                                      Preparing, whether a pan is actually on. */}
+                                  {/* Only on a row from before accepting meant
+                                      starting; new tickets never sit here. */}
                                   {row.status === 'accepted' && (
                                     <p className="text-xs text-ink-500">not started</p>
                                   )}

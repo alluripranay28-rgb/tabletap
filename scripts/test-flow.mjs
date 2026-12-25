@@ -476,7 +476,27 @@ await test('the kitchen moves items through accepted → preparing → ready', a
   assertEq(orderItems.length, 3, 'three items to cook');
 
   await actAs(AUTH.kitchen);
-  for (const id of orderItems) {
+
+  // The first dish takes the path the board actually uses: one tap from
+  // pending to preparing, because a cook who takes a ticket on has already
+  // started it. The stage it steps over must not vanish from the record —
+  // accepted_at is what every "how long did this wait to be looked at"
+  // figure is built on, and a null there reads as an order the kitchen
+  // never accepted.
+  await db.query(`select update_kitchen_item_status($1, 'preparing')`, [orderItems[0]]);
+  await actAsService();
+  const jumped = await one(`select status, accepted_at, preparing_at
+                              from order_items where id = $1`, [orderItems[0]]);
+  assertEq(jumped.status, 'preparing', 'one tap puts the pan on');
+  assert(jumped.accepted_at !== null, 'the acceptance is still on the record');
+  assertEq(String(jumped.accepted_at), String(jumped.preparing_at),
+    'accepted and started in one motion, so at the same instant');
+
+  // Then on to ready, and the other two the long way round, which is still
+  // legal for a row left in `accepted` by the way the board used to work.
+  await actAs(AUTH.kitchen);
+  await db.query(`select update_kitchen_item_status($1, 'ready')`, [orderItems[0]]);
+  for (const id of orderItems.slice(1)) {
     for (const s of ['accepted', 'preparing', 'ready']) {
       await db.query(`select update_kitchen_item_status($1, $2)`, [id, s]);
     }
@@ -525,9 +545,17 @@ await test('a waiter serves the items and the item status log records every step
   const n = await one(`select count(*)::int as n from order_items
                         where session_id = $1 and status = 'served'`, [sessionId]);
   assertEq(n.n, 3, 'all served');
+  // Four, not five: this dish was accepted and started in one tap, the way
+  // the board now works, so there is no separate `accepted` step to log.
+  // The acceptance is not lost — it is on the item as accepted_at, checked
+  // above — but the log records motions a cook made, and that was one.
   const ev = await one(`select count(*)::int as n from order_item_events where order_item_id = $1`,
     [orderItems[0]]);
-  assertEq(ev.n, 5, 'pending, accepted, preparing, ready, served');
+  assertEq(ev.n, 4, 'pending, preparing, ready, served');
+  // A dish taken the long way still logs all five.
+  const slow = await one(`select count(*)::int as n from order_item_events where order_item_id = $1`,
+    [orderItems[1]]);
+  assertEq(slow.n, 5, 'pending, accepted, preparing, ready, served');
   const order = await one(`select status from orders where session_id = $1
                             and client_request_id = 'req-aaa-001'`, [sessionId]);
   assertEq(order.status, 'served', 'the order rolled up to served');
