@@ -283,6 +283,8 @@ function SiteFooter({ site, name }: { site: PublishedSite; name: string }) {
   const contact = section(site, 'contact');
   const social = section(site, 'social');
   const year = new Date(site.published_at).getFullYear();
+  const hasContact = Boolean(
+    text(contact, 'email') || text(contact, 'phone') || text(contact, 'address'));
 
   return (
     <footer className="border-t border-black/5 px-5 py-12">
@@ -304,16 +306,23 @@ function SiteFooter({ site, name }: { site: PublishedSite; name: string }) {
         ))}
 
         <div>
-          <p className="text-sm font-semibold">Contact</p>
-          <ul className="mt-2 space-y-1.5 text-sm opacity-75">
-            {text(contact, 'email') && (
-              <li><a href={`mailto:${text(contact, 'email')}`} className="hover:underline">{text(contact, 'email')}</a></li>
-            )}
-            {text(contact, 'phone') && (
-              <li><a href={`tel:${text(contact, 'phone')}`} className="hover:underline">{text(contact, 'phone')}</a></li>
-            )}
-            {text(contact, 'address') && <li>{text(contact, 'address')}</li>}
-          </ul>
+          {/* A "Contact" heading with nothing under it is worse than no
+              heading: it reads as a way to reach somebody that has been
+              left blank. Shown only when there is something to show. */}
+          {hasContact && (
+            <>
+              <p className="text-sm font-semibold">Contact</p>
+              <ul className="mt-2 space-y-1.5 text-sm opacity-75">
+                {text(contact, 'email') && (
+                  <li><a href={`mailto:${text(contact, 'email')}`} className="hover:underline">{text(contact, 'email')}</a></li>
+                )}
+                {text(contact, 'phone') && (
+                  <li><a href={`tel:${text(contact, 'phone')}`} className="hover:underline">{text(contact, 'phone')}</a></li>
+                )}
+                {text(contact, 'address') && <li>{text(contact, 'address')}</li>}
+              </ul>
+            </>
+          )}
 
           {list<NavLink>(social, 'links').filter((l) => l.label && l.href).length > 0 && (
             <ul className="mt-4 flex flex-wrap gap-3 text-sm opacity-75">
