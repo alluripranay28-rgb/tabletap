@@ -1,0 +1,75 @@
+// Isolated mobile browser QA of actual React tracker with synthetic order snapshots.
+// No production secrets, no outbound requests, no real order or WhatsApp traffic.
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const http=require('node:http'),assert=require('node:assert/strict');
+const webpack=require('next/dist/compiled/webpack/webpack-lib');
+const {chromium}=require('playwright');
+const root=path.resolve(__dirname,'..'),fixture=path.join(__dirname,'tracking-browser');
+const output=fs.mkdtempSync(path.join(os.tmpdir(),'tt-tracking-browser-'));
+const cssDir=path.join(root,'apps/web/.next/static/chunks');
+const rawModule=fs.readFileSync(path.join(root,'apps/web/src/app/t/[code]/order-tracker.module.css'),'utf8');
+const css=fs.readdirSync(cssDir).filter(f=>f.endsWith('.css')).map(f=>fs.readFileSync(path.join(cssDir,f),'utf8')).join('\n')+'\n'+rawModule.replace(/\.([A-Za-z][A-Za-z0-9_-]*)/g,'.tt-test-$1');
+const build=()=>new Promise((resolve,reject)=>webpack({mode:'production',context:root,entry:path.join(fixture,'fixture.tsx'),output:{path:output,filename:'bundle.js'},resolve:{extensions:['.ts','.tsx','.js'],alias:{'@':path.join(root,'apps/web/src'),'@tabletap/shared':path.join(fixture,'shared.ts')}},module:{rules:[{test:/\.tsx?$/,exclude:/node_modules/,use:path.join(fixture,'ts-loader.cjs')},{test:/\.module\.css$/,use:path.join(fixture,'css-loader.cjs')}]},optimization:{minimize:false},performance:{hints:false}},(error,stats)=>error||stats.hasErrors()?reject(error??new Error(stats.toString({errors:true}))):resolve()));
+const html='<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style></head><body><div id="root"></div><script src="/bundle.js"></script></body></html>';
+const server=http.createServer((req,res)=>{if(req.url==='/bundle.js'){res.setHeader('Content-Type','text/javascript');return res.end(fs.readFileSync(path.join(output,'bundle.js')));}res.setHeader('Content-Type','text/html');res.end(html);});
+const timer=page=>page.getByRole('timer').first();
+const seconds=s=>s.split(':').map(Number).reduce((m,s)=>m*60+s,0);
+(async()=>{
+  let browser;
+  try{
+    await build();await new Promise((resolve,reject)=>server.listen(0,'127.0.0.1',resolve).once('error',reject));
+    const origin='http://127.0.0.1:'+server.address().port;
+    browser=await chromium.launch({headless:true});
+    const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+    await context.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+    const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
+    await page.goto(origin);await page.getByText('Your food is being prepared',{exact:true}).waitFor();
+    for(const width of [320,360,390,430]){
+      await page.setViewportSize({width,height:844});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'horizontal overflow at '+width);
+      assert.equal(await page.locator('.tt-test-stepLabel').count(),5);
+      console.log('PASS mobile viewport',width);
+    }
+    const stir=page.locator('.tt-test-stir').first();
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector('.tt-test-stir')).animationPlayState==='running');
+    for(const name of ['stir','pan','steam','flame','blink']){
+      const state=await page.locator('.tt-test-'+name).first().evaluate(el=>getComputedStyle(el).animationName);
+      assert.notEqual(state,'none',name+' animation');
+    }
+    const before=await stir.evaluate(el=>getComputedStyle(el).transform);
+    await page.waitForTimeout(700);assert.notEqual(await stir.evaluate(el=>getComputedStyle(el).transform),before,'stir motion');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    assert.equal(await stir.evaluate(el=>getComputedStyle(el).animationName),'none');
+    await page.emulateMedia({reducedMotion:'no-preference'});console.log('PASS animation playback and system reduced-motion setting');
+    const stages=[['received','received your order'],['accepted','kitchen has accepted your order'],['preparing','Your food is being prepared'],['ready','Your food is ready!'],['served','Enjoy your meal!']];
+    for(const [stage,message] of stages){
+      await page.getByRole('button',{name:stage,exact:true}).click();await page.getByRole('heading',{name:new RegExp(message,'i')}).waitFor();
+      assert.equal(await page.locator('.tt-test-stepLabel').count(),5);
+    }
+    console.log('PASS all five status messages');
+    await page.getByRole('button',{name:'preparing',exact:true}).click();
+    await page.getByRole('button',{name:'ETA 5m'}).click();
+    await timer(page).waitFor();const start=seconds(await timer(page).innerText());
+    await page.waitForTimeout(1250);assert.ok(seconds(await timer(page).innerText())<start);
+    await page.reload();await timer(page).waitFor();assert.ok(seconds(await timer(page).innerText())<300);
+    console.log('PASS countdown tick, adjusted ETA and refresh');
+    await page.getByRole('button',{name:'ETA 3s'}).click();
+    await page.getByText('Almost ready! Thank you for your patience.',{exact:true}).waitFor({timeout:8000});
+    assert.equal(await page.getByText('Your food is being prepared',{exact:true}).count(),1);
+    console.log('PASS expiry does not change order state');
+    await page.getByRole('button',{name:'ETA 5m'}).click();await page.getByRole('button',{name:'Add order'}).click();
+    assert.equal(await page.getByRole('timer').count(),2);
+    const kitchen=await context.newPage();await kitchen.goto(origin);
+    await kitchen.getByLabel('Order',{exact:true}).selectOption('2');
+    await kitchen.getByRole('button',{name:'ready',exact:true}).click();
+    await page.getByRole('heading',{name:'Your food is ready!',exact:true}).waitFor();
+    assert.equal(await page.getByRole('timer').count(),1);
+    assert.equal(await page.getByText('Your food is being prepared',{exact:true}).count(),1);
+    assert.deepEqual(errors,[]);console.log('PASS independent orders and cross-tab snapshot simulation (not Supabase WebSocket)');
+    await context.close();
+  }finally{
+    if(browser)await browser.close();
+    if(server.listening)await new Promise(resolve=>server.close(resolve));
+    fs.rmSync(output,{recursive:true,force:true});
+  }
+})().catch(err=>{console.error(err);process.exitCode=1;});
