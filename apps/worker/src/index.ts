@@ -80,6 +80,35 @@ async function main(): Promise<void> {
   // has been waiting is a waiter who already walked past it.
   let pushNextAt = Date.now();
 
+  // Wake the durable queue on committed notification inserts. The existing
+  // scheduled sweep remains a recovery path if Realtime disconnects.
+  let pushBusy = false;
+  let pushPending = false;
+  async function wakePush(): Promise<void> {
+    pushPending = true;
+    if (pushBusy || stopping) return;
+    pushBusy = true;
+    try {
+      while (pushPending && !stopping) {
+        pushPending = false;
+        await runJob(client, 'push_queue');
+        await sendQueuedPush(client);
+      }
+    } catch (cause) {
+      log.error('push wake failed', { reason: cause instanceof Error ? cause.message : String(cause) });
+    } finally {
+      pushBusy = false;
+    }
+  }
+  const pushChannel = client.channel('worker-push-wake')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, () => {
+      void wakePush();
+    })
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') void wakePush();
+      else log.warn('push realtime status', { status });
+    });
+
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
       if (stopping) process.exit(130);
@@ -104,7 +133,7 @@ async function main(): Promise<void> {
       }
 
       if (!stopping && now >= pushNextAt) {
-        await sendQueuedPush(client);
+        void wakePush();
         pushNextAt = Date.now() + PUSH_EVERY_SECONDS * 1000;
       }
     } catch (cause) {
@@ -119,6 +148,8 @@ async function main(): Promise<void> {
     await sleep(1_000);
   }
 
+  await client.removeChannel(pushChannel);
+  while (pushBusy) await sleep(100);
   log.info('worker stopped');
 }
 
