@@ -383,9 +383,13 @@ function Features({ items, home, animate }: {
 }
 
 /* Why it is worth having, before what it is. A restaurant does not buy a
-   kitchen display; it buys an evening that goes better. Text only, in two
-   columns: these are the claims, and a picture beside a claim only makes it
-   look like an advertisement. */
+   kitchen display; it buys an evening that goes better.
+   This band was text only for a while, on the argument that a picture
+   beside a claim only makes it look like an advertisement. It has pictures
+   now, and the argument was answered rather than ignored: they are
+   photographs of rooms, food and hands, they say nothing the words do not,
+   and they are marked decorative so a screen reader is not read the claim
+   twice. What they must never become is evidence — see docs/website-photos.md. */
 function Benefits({ items, animate }: { items: SiteFeature[]; animate: boolean }) {
   return (
     <Band id="why" animate={animate} tone="paper" label="Why restaurants take it"
