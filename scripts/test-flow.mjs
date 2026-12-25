@@ -5351,12 +5351,25 @@ await test('a notification already read is not pushed afterwards', async () => {
   const n = await notifyStaff(kitchen.id, 'Already seen');
   await db.query(`update notifications set read_at = now() where id = $1`, [n]);
 
+  // Since 0096 the delivery row is queued the instant the notification is
+  // written, so the question is no longer whether a row exists — it does,
+  // and honestly so. The question is whether it is ever SENT. The claim
+  // closes out anything the screen got to first.
+  const mine = await one(`select id from notification_deliveries
+                           where notification_id = $1 and channel = 'web_push'`, [n]);
   await db.query(`select app.sweep_push_queue()`);
-  const d = await one(`select count(*)::int as n from notification_deliveries
+  const claimed = await one(`select claim_push_batch(500) as batch`);
+  // Other tests have left their own deliveries queued; the question is
+  // only whether THIS one was handed over.
+  assert(!claimed.batch.some((b) => Number(b.delivery_id) === Number(mine.id)),
+    'nothing is handed to the sender for a notification already read');
+
+  const d = await one(`select status, error_code from notification_deliveries
                         where notification_id = $1`, [n]);
   // Buzzing a phone about something the person is looking at is the fastest
   // way to teach them to turn notifications off.
-  assertEq(d.n, 0, 'the screen already told them');
+  assertEq(d.status, 'skipped', 'the screen already told them');
+  assertEq(d.error_code, 'seen', 'and the record says why, rather than going quiet');
 });
 
 await test('a stale notification is closed out rather than sent late', async () => {
@@ -7000,6 +7013,110 @@ await test('a visitor with no session and no login hears nothing at all', async 
   assert(!(await mayListen(`branch:${BRANCH}`)), 'not the branch');
   assert(!(await mayListen(`session:${sessionId}`)), 'not a session either');
   await actAsService();
+});
+
+// --- a push is queued on the event, not on a clock --------------------
+let probe1 = null;
+//
+// Migration 0096 moved the queueing off app.sweep_push_queue and onto a
+// trigger on notifications. The sweep is still there as a net, so a test
+// that just checked "the row exists eventually" would pass either way.
+// These check that it exists BEFORE any sweep runs.
+await test('a notification queues its own push, with no sweep in between', async () => {
+  await actAsService();
+  probe1 = `https://push.example/probe-1-${Date.now()}`;
+  await subscribeDevice(STAFF.waiter1, probe1);
+
+  const n = await one(
+    `insert into notifications (restaurant_id, branch_id, event_key, recipient_staff_id,
+                                title, body, priority, payload)
+     values ($1, $2, 'item.ready', $3, 'Probe', null, 1, '{}'::jsonb) returning id`,
+    [REST, BRANCH, STAFF.waiter1]);
+
+  const d = await one(
+    `select status from notification_deliveries
+      where notification_id = $1 and channel = 'web_push'`, [n.id]);
+  assert(d !== undefined, 'the delivery row is there the instant the notification is');
+  assertEq(d.status, 'queued', 'and it is queued, ready for the worker to claim');
+
+  // The stand-in has no realtime.send, so the announce block raised and was
+  // swallowed. The delivery row surviving that is the whole point of
+  // splitting the trigger into two blocks: a savepoint rollback in one must
+  // not undo the other.
+  await db.query(`delete from notifications where id = $1`, [n.id]);
+});
+
+await test('a staff member with no device subscribed queues nothing', async () => {
+  await actAsService();
+  await db.query(`update push_subscriptions set is_active = false where staff_id = $1`,
+    [STAFF.waiter2]);
+
+  const n = await one(
+    `insert into notifications (restaurant_id, branch_id, event_key, recipient_staff_id,
+                                title, body, priority, payload)
+     values ($1, $2, 'item.ready', $3, 'Probe', null, 1, '{}'::jsonb) returning id`,
+    [REST, BRANCH, STAFF.waiter2]);
+
+  const d = await q(`select 1 from notification_deliveries
+                      where notification_id = $1 and channel = 'web_push'`, [n.id]);
+  assertEq(d.length, 0, 'nothing is queued for a phone that is not listening');
+  await db.query(`delete from notifications where id = $1`, [n.id]);
+});
+
+await test('a muted device is left alone until its mute runs out', async () => {
+  await actAsService();
+  // A fresh device of their own, muted, and no other device listening:
+  // the trigger asks whether ANY of this person's devices wants it.
+  await db.query(`update push_subscriptions set is_active = false where staff_id = $1`,
+    [STAFF.waiter3 ?? STAFF.waiter1]);
+  const mutedEndpoint = `https://push.example/muted-${Date.now()}`;
+  await subscribeDevice(STAFF.waiter1, mutedEndpoint,
+    { muted: new Date(Date.now() + 3600_000).toISOString() });
+
+  const quiet = await one(
+    `insert into notifications (restaurant_id, branch_id, event_key, recipient_staff_id,
+                                title, body, priority, payload)
+     values ($1, $2, 'item.ready', $3, 'Probe', null, 1, '{}'::jsonb) returning id`,
+    [REST, BRANCH, STAFF.waiter1]);
+  assertEq((await q(`select 1 from notification_deliveries
+                      where notification_id = $1 and channel = 'web_push'`, [quiet.id])).length,
+    0, 'muted means muted, on the trigger as well as in the sweep');
+
+  await db.query(`update push_subscriptions set muted_until = null where endpoint = $1`,
+    [mutedEndpoint]);
+  const loud = await one(
+    `insert into notifications (restaurant_id, branch_id, event_key, recipient_staff_id,
+                                title, body, priority, payload)
+     values ($1, $2, 'item.ready', $3, 'Probe', null, 1, '{}'::jsonb) returning id`,
+    [REST, BRANCH, STAFF.waiter1]);
+  assertEq((await q(`select 1 from notification_deliveries
+                      where notification_id = $1 and channel = 'web_push'`, [loud.id])).length,
+    1, 'and once the mute is over it queues again');
+
+  await db.query(`delete from notifications where id = any($1)`, [[quiet.id, loud.id]]);
+  await db.query(`delete from push_subscriptions where endpoint = any($1)`, [[mutedEndpoint, probe1]]);
+});
+
+await test('the sweep is still a net, and finds nothing the trigger already did', async () => {
+  await actAsService();
+  const probe2 = `https://push.example/probe-2-${Date.now()}`;
+  await subscribeDevice(STAFF.waiter1, probe2);
+  const n = await one(
+    `insert into notifications (restaurant_id, branch_id, event_key, recipient_staff_id,
+                                title, body, priority, payload)
+     values ($1, $2, 'item.ready', $3, 'Probe', null, 1, '{}'::jsonb) returning id`,
+    [REST, BRANCH, STAFF.waiter1]);
+
+  await actAs(ADMIN_AUTH);
+  const swept = await one(`select run_job_now('push_queue') as r`);
+  assertEq(Number(swept.r.queued), 0, 'the trigger got there first, so the net queues nothing');
+
+  await actAsService();
+  assertEq((await q(`select 1 from notification_deliveries
+                      where notification_id = $1 and channel = 'web_push'`, [n.id])).length,
+    1, 'and there is still exactly one delivery row, not two');
+  await db.query(`delete from notifications where id = $1`, [n.id]);
+  await db.query(`delete from push_subscriptions where endpoint = $1`, [probe2]);
 });
 
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);

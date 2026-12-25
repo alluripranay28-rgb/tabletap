@@ -4,6 +4,7 @@ import { log } from './log.ts';
 import { loadSchedule, runJob, type ScheduledJob } from './jobs.ts';
 import { pushPosSyncs } from './pos.ts';
 import { sendQueuedPush } from './push.ts';
+import { listenForPush } from './listen.ts';
 import { forgetConnectionCache, sendQueuedWhatsApp } from './whatsapp.ts';
 
 /**
@@ -34,7 +35,15 @@ const client = createClient(env.supabaseUrl, env.serviceRoleKey, {
 
 /** The WhatsApp pass is not in v_job_schedule, because it is not a sweep. */
 const WHATSAPP_EVERY_SECONDS = 20;
-const PUSH_EVERY_SECONDS = 10;
+/**
+ * Not how a push is sent any more — see listen.ts and migration 0096. A
+ * push goes the moment the notification is written, on a topic this
+ * process is already sitting on. This clock is the net underneath that:
+ * a broadcast is fire-and-forget, so if one is ever dropped, this is what
+ * stops the push being lost rather than late. It finds nothing to do on
+ * virtually every pass, which is exactly what a net should do.
+ */
+const PUSH_EVERY_SECONDS = 60;
 
 let stopping = false;
 
@@ -58,6 +67,7 @@ async function main(): Promise<void> {
   log.info('worker starting', {
     jobs: schedule.map((j) => `${j.job_name}/${j.every_seconds}s`),
     whatsapp: env.whatsappToken ? 'enabled' : 'no token — sender is off',
+    push: once ? 'single pass' : 'on the event, with a 60s net',
     mode: once ? 'single pass' : 'resident',
   });
 
@@ -79,6 +89,9 @@ async function main(): Promise<void> {
   // a minute late is a receipt; a waiter told a minute late that table four
   // has been waiting is a waiter who already walked past it.
   let pushNextAt = Date.now();
+
+  // The live ear. Everything below this line is the net; this is the path.
+  const stopListening = listenForPush(client, () => sendQueuedPush(client));
 
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
@@ -119,6 +132,7 @@ async function main(): Promise<void> {
     await sleep(1_000);
   }
 
+  stopListening();
   log.info('worker stopped');
 }
 
