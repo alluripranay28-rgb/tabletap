@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { formatPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeFeed } from '@/lib/realtime';
+import { useRefreshQueue } from '@/lib/use-refresh-queue';
 import {
   assignTableWaiter,
   mergeSessions,
@@ -78,7 +79,7 @@ export function FloorBoard({
   const [controlError, setControlError] = useState<string | null>(null);
   const seq = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const readSnapshot = useCallback(async () => {
     const mine = ++seq.current;
     const [floor, staff, br] = await Promise.all([
       supabase.from('v_floor_plan').select('*').eq('branch_id', branchId).order('label'),
@@ -100,9 +101,13 @@ export function FloorBoard({
     if (br.data) setBranch(br.data as BranchControls);
   }, [supabase, branchId]);
 
+  const refresh = useRefreshQueue(readSnapshot);
+
   const { state } = useRealtimeFeed({
     scope: 'branch',
     scopeId: branchId,
+    onRecover: refresh,
+    snapshotOnly: true,
     onEvent: (e) => {
       if (
         e.event_key.startsWith('table') ||
@@ -117,14 +122,6 @@ export function FloorBoard({
       }
     },
   });
-
-  // Occupied minutes come from the view, so they are only as fresh as the
-  // last fetch. A quiet floor emits no events; without this the clock on a
-  // long-running table would silently stop.
-  useEffect(() => {
-    const id = setInterval(() => void refresh(), 60_000);
-    return () => clearInterval(id);
-  }, [refresh]);
 
   async function run(work: () => Promise<unknown>, onError: (msg: string) => void) {
     setBusy(true);

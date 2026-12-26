@@ -46,6 +46,29 @@ const WHATSAPP_EVERY_SECONDS = 20;
 const PUSH_EVERY_SECONDS = 60;
 
 let stopping = false;
+let pushDrain: Promise<void> | null = null;
+let pushPending = false;
+
+// The live listener and the fallback timer converge here. A nudge during
+// the current claim is serviced once more, never by an overlapping drain.
+function drainPush(): Promise<void> {
+  pushPending = true;
+  if (!pushDrain) {
+    pushDrain = Promise.resolve().then(async () => {
+      try {
+        do {
+          pushPending = false;
+          const started = Date.now();
+          await sendQueuedPush(client);
+          log.info('push drain completed', { elapsed_ms: Date.now() - started });
+        } while (pushPending && !stopping);
+      } finally {
+        pushDrain = null;
+      }
+    });
+  }
+  return pushDrain;
+}
 
 async function pass(due: { job: ScheduledJob; nextAt: number }[], now: number): Promise<void> {
   for (const entry of due) {
@@ -66,7 +89,7 @@ async function main(): Promise<void> {
 
   log.info('worker starting', {
     jobs: schedule.map((j) => `${j.job_name}/${j.every_seconds}s`),
-    whatsapp: env.whatsappToken ? 'enabled' : 'no token — sender is off',
+    whatsapp: env.whatsappEnabled ? 'opted in' : 'sender disabled',
     push: once ? 'single pass' : 'on the event, with a 60s net',
     mode: once ? 'single pass' : 'resident',
   });
@@ -74,7 +97,7 @@ async function main(): Promise<void> {
   if (once) {
     // Everything, regardless of interval: whoever called this is the clock.
     for (const job of schedule) await runJob(client, job.job_name);
-    await sendQueuedWhatsApp(client);
+    if (env.whatsappEnabled) await sendQueuedWhatsApp(client);
     await pushPosSyncs(client);
     await sendQueuedPush(client);
     log.info('single pass complete');
@@ -91,7 +114,7 @@ async function main(): Promise<void> {
   let pushNextAt = Date.now();
 
   // The live ear. Everything below this line is the net; this is the path.
-  const stopListening = listenForPush(client, () => sendQueuedPush(client));
+  const stopListening = listenForPush(client, drainPush);
 
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
@@ -107,8 +130,8 @@ async function main(): Promise<void> {
       await pass(due, now);
 
       if (!stopping && now >= whatsappNextAt) {
-        forgetConnectionCache();
-        await sendQueuedWhatsApp(client);
+        if (env.whatsappEnabled) forgetConnectionCache();
+        if (env.whatsappEnabled) await sendQueuedWhatsApp(client);
         // Same tick as the WhatsApp drain: both are "carry queued rows out of
         // the database", and a bill reaching the POS a minute after it is
         // settled is well within what an accountant notices.
@@ -117,7 +140,7 @@ async function main(): Promise<void> {
       }
 
       if (!stopping && now >= pushNextAt) {
-        await sendQueuedPush(client);
+        await drainPush();
         pushNextAt = Date.now() + PUSH_EVERY_SECONDS * 1000;
       }
     } catch (cause) {
@@ -133,6 +156,7 @@ async function main(): Promise<void> {
   }
 
   stopListening();
+  if (pushDrain) await pushDrain;
   log.info('worker stopped');
 }
 

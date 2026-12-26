@@ -45,6 +45,7 @@ export const env = {
   // Optional: without a token the sender is skipped rather than failing on
   // every pass. A restaurant that has not connected WhatsApp is the normal
   // case, not an error.
+  whatsappEnabled: process.env.WHATSAPP_ENABLED === 'true',
   whatsappBase: process.env.WHATSAPP_API_BASE ?? 'https://graph.facebook.com/v21.0',
   whatsappToken: process.env.WHATSAPP_ACCESS_TOKEN ?? null,
   whatsappBatch: Number(process.env.WHATSAPP_BATCH ?? 25),

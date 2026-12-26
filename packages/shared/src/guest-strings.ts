@@ -131,6 +131,21 @@ const STRINGS = {
   },
   stillComing: { en: 'still coming', te: 'ఇంకా రావాల్సి ఉంది', hi: 'अभी आना बाकी' },
 
+  trackingReceived: { en: 'Received', te: 'అందింది', hi: 'प्राप्त' },
+  trackingPreparing: { en: 'Preparing', te: 'తయారవుతోంది', hi: 'तैयारी' },
+  trackingReady: { en: 'Ready', te: 'సిద్ధం', hi: 'तैयार' },
+  trackingReceivedMessage: { en: "We've received your order.", te: 'మీ ఆర్డర్ మాకు అందింది.', hi: 'हमें आपका ऑर्डर मिल गया है।' },
+  trackingAcceptedMessage: { en: 'The kitchen has accepted your order.', te: 'వంటగది మీ ఆర్డర్‌ను స్వీకరించింది.', hi: 'रसोई ने आपका ऑर्डर स्वीकार कर लिया है।' },
+  trackingPreparingMessage: { en: 'Your food is being prepared', te: 'మీ ఆహారం తయారవుతోంది', hi: 'आपका खाना तैयार हो रहा है' },
+  trackingReadyMessage: { en: 'Your food is ready!', te: 'మీ ఆహారం సిద్ధంగా ఉంది!', hi: 'आपका खाना तैयार है!' },
+  trackingServedMessage: { en: 'Enjoy your meal!', te: 'మీ భోజనాన్ని ఆస్వాదించండి!', hi: 'अपने भोजन का आनंद लें!' },
+  trackingAlmostReady: { en: 'Almost ready! Thank you for your patience.', te: 'దాదాపు సిద్ధం! మీ ఓపికకు ధన్యవాదాలు.', hi: 'लगभग तैयार! आपके धैर्य के लिए धन्यवाद।' },
+  trackingReadyAround: { en: 'Ready around {time}', te: 'సుమారు {time}కి సిద్ధం', hi: 'लगभग {time} बजे तैयार' },
+  trackingNoEstimate: { en: 'The kitchen is confirming a time.', te: 'వంటగది సమయాన్ని నిర్ధారిస్తోంది.', hi: 'रसोई समय की पुष्टि कर रही है।' },
+  trackingRemaining: { en: 'Estimated time remaining', te: 'అంచనా మిగిలిన సమయం', hi: 'अनुमानित शेष समय' },
+  trackingPlaced: { en: 'Placed {time}', te: '{time}కి ఆర్డర్ ఇచ్చారు', hi: '{time} पर दिया गया' },
+  trackingAdditional: { en: 'Additional order {n}', te: 'అదనపు ఆర్డర్ {n}', hi: 'अतिरिक्त ऑर्डर {n}' },
+
   // --- the bill -----------------------------------------------------------
   yourBill: { en: 'Your bill', te: 'మీ బిల్లు', hi: 'आपका बिल' },
   billItems: { en: 'Items', te: 'వస్తువులు', hi: 'वस्तुएँ' },

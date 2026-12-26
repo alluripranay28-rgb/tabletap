@@ -13,6 +13,7 @@ import {
 import { Pill } from '@/components/ui';
 import { DishSheet } from './dish-sheet';
 import { createGuestClient } from '@/lib/supabase/guest';
+import { createGuestTokenLease, GuestRenewalDenied, type GuestToken } from '@/lib/guest-token-lease';
 import {
   placeOrder,
   createServiceRequest,
@@ -24,9 +25,11 @@ import {
   type PlaceOrderResult,
 } from '@/lib/rpc';
 import { useRealtimeFeed } from '@/lib/realtime';
+import { useRefreshQueue } from '@/lib/use-refresh-queue';
 import { ReviewSheet, type ReviewLine } from './review-sheet';
 import type { Suggestion } from './upsell-strip';
 import { OrderTracker, type TrackedOrder } from './order-tracker';
+import { serverClockAnchor, type ClockAnchor } from '@/lib/order-tracking';
 import { ServiceSheet, type RequestType, type OpenRequest } from './service-sheet';
 import { BillPanel, type BillPreview } from './bill-panel';
 import { PaymentPanel, type GuestPayment } from './payment-panel';
@@ -280,7 +283,7 @@ function GuestAppBody({
 }) {
   const { t, f, own, locale, chosen } = useLocale();
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [tokenLease, setTokenLease] = useState<ReturnType<typeof createGuestTokenLease> | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [geo, setGeo] = useState<GeoState>({ status: 'idle' });
@@ -306,6 +309,7 @@ function GuestAppBody({
   const [orderError, setOrderError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<PlaceOrderResult | null>(null);
   const [orders, setOrders] = useState<TrackedOrder[]>([]);
+  const [trackingClock, setTrackingClock] = useState<ClockAnchor | null>(null);
 
   /* The menu and everything about this table's orders used to be one long
      scroll: tracker, bill, payment, then the search box and the dishes. A
@@ -338,7 +342,7 @@ function GuestAppBody({
   const requestId = useRef<string>(newRequestId());
 
   /** PostgREST and Realtime both authorised by the session's own JWT. */
-  const client = useMemo(() => (accessToken ? createGuestClient(accessToken) : null), [accessToken]);
+  const client = useMemo(() => (tokenLease ? createGuestClient(tokenLease.getToken) : null), [tokenLease]);
 
   /**
    * The translator, held in a ref for the handful of places that only need it
@@ -371,7 +375,18 @@ function GuestAppBody({
           return;
         }
         setSessionId(body.session_id);
-        setAccessToken(body.access_token);
+        setTokenLease(createGuestTokenLease(body as GuestToken, async (id) => {
+          const renewal = await fetch('/api/session', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ session_id: id }),
+            cache: 'no-store',
+            signal: AbortSignal.timeout(8_000),
+          });
+          if (renewal.status === 401) throw new GuestRenewalDenied('Guest credential expired');
+          if (!renewal.ok) throw new Error('Guest renewal temporarily unavailable');
+          return await renewal.json() as GuestToken;
+        }));
       } catch {
         if (!cancelled) setSessionError(translate.current('cannotReach'));
       }
@@ -430,128 +445,146 @@ function GuestAppBody({
     });
   }, [branch]);
 
-  /**
-   * The guest's own orders.
-   *
-   * No session filter: the guest policies in 0020 already confine this to the
-   * caller's bill group, and at a merged table that group is several sessions
-   * — which is exactly what the guest should see on one screen (module 19).
-   */
-  const fetchOrders = useCallback(async (): Promise<TrackedOrder[] | null> => {
-    if (!client) return null;
-    const { data } = await client
-      .from('orders')
-      .select(
-        'id, order_number, sequence_in_session, status, placed_at, promised_minutes, order_items(id, item_name_snapshot, variant_name_snapshot, quantity, status, line_total_paise)',
-      )
-      .order('sequence_in_session', { ascending: true });
-    return (data as TrackedOrder[] | null) ?? null;
-  }, [client]);
-
-  /**
-   * The bill gate, read straight from the view so the button's enabled state
-   * and the server's own verdict come from one expression. The view is
-   * security_invoker, so this returns the caller's session and no other —
-   * and at a merged table, every session in the bill group.
-   */
-  const fetchPreview = useCallback(async (): Promise<BillPreview | null> => {
-    if (!client) return null;
-    const { data } = await client
-      .from('v_session_bill_preview')
-      .select(
-        'session_id, table_label, session_status, bill_requested_at, total_items, served_items, outstanding_items, billing_eligible, gross_paise, estimated_tax_paise, estimated_total_paise, invoice_id, invoice_number, invoice_status, invoice_total_paise, invoice_balance_paise',
-      )
-      .eq('session_id', sessionId ?? '')
-      .maybeSingle();
-    return (data as BillPreview | null) ?? null;
-  }, [client, sessionId]);
-
-  const fetchOpenRequests = useCallback(async (): Promise<OpenRequest[] | null> => {
-    if (!client) return null;
-    const { data } = await client
-      .from('service_requests')
-      .select('id, type_label_snapshot, status, requested_at')
-      .in('status', ['open', 'acknowledged', 'escalated'])
-      .order('requested_at', { ascending: true });
-    if (!data) return null;
-    return (data as Array<{ id: string; type_label_snapshot: string; status: string; requested_at: string }>).map(
-      (row) => ({
-        id: row.id,
-        type_label: row.type_label_snapshot,
-        status: row.status,
-        requested_at: row.requested_at,
-      }),
-    );
-  }, [client]);
-
-  const fetchPayments = useCallback(async (): Promise<GuestPayment[] | null> => {
-    if (!client) return null;
-    const { data } = await client
-      .from('payments')
-      .select(
-        'id, method, status, amount_paise, payment_reference, upi_intent_url, upi_payee_snapshot, claimed_at, claimed_utr, rejection_reason',
-      )
-      .order('created_at', { ascending: false });
-    return (data as GuestPayment[] | null) ?? null;
-  }, [client]);
-
-  /**
-   * A burst of status changes can put several reads in flight at once, and
-   * they do not necessarily come back in order. Only the newest read is
-   * allowed to commit, so a slow earlier response cannot roll the screen
-   * back to a staler picture of the kitchen.
-   *
-   * Orders, the bill gate and the open requests are read together because
-   * they move together: serving the last item changes all three at once, and
-   * refreshing them separately would briefly show a bill the gate still says
-   * is not available.
-   */
+  // One SECURITY INVOKER snapshot, scoped by the signed guest JWT.
+  // All four panels see the same database statement, with existing RLS.
   const refreshSeq = useRef(0);
-  const refreshAll = useCallback(async () => {
+  const snapshotVersion = useRef<string | null>(null);
+  const readSnapshot = useCallback(async () => {
+    if (!client || !sessionId) return;
     const seq = ++refreshSeq.current;
-    const [rows, bill, requests, pays] = await Promise.all([
-      fetchOrders(),
-      fetchPreview(),
-      fetchOpenRequests(),
-      fetchPayments(),
-    ]);
-    if (seq !== refreshSeq.current) return;
-    if (rows) setOrders(rows);
-    if (bill) setPreview(bill);
-    if (requests) setOpenRequests(requests);
-    if (pays) setPayments(pays);
-  }, [fetchOrders, fetchPreview, fetchOpenRequests, fetchPayments]);
+    const started = performance.now();
+    const result = await client.rpc('guest_session_snapshot').then(r => r, () => null);
+    const received = performance.now();
+    if (!result) return;
+    const { data, error } = result;
+    if (seq !== refreshSeq.current || error || !data) return;
+    const snapshot = data as {
+      version?: string | null;
+      server_now?: string;
+      orders: TrackedOrder[];
+      preview: BillPreview | null;
+      requests: OpenRequest[];
+      payments: GuestPayment[];
+    };
+    snapshotVersion.current = snapshot.version ?? null;
+    if (snapshot.server_now) setTrackingClock(serverClockAnchor(snapshot.server_now, started, received));
+    setOrders(snapshot.orders);
+    setPreview(snapshot.preview);
+    setOpenRequests(snapshot.requests);
+    setPayments(snapshot.payments);
+  }, [client, sessionId]);
+  const refreshAll = useRefreshQueue(readSnapshot);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const seq = ++refreshSeq.current;
-      const [rows, bill, requests, pays] = await Promise.all([
-        fetchOrders(),
-        fetchPreview(),
-        fetchOpenRequests(),
-        fetchPayments(),
-      ]);
-      if (cancelled || seq !== refreshSeq.current) return;
-      if (rows) setOrders(rows);
-      if (bill) setPreview(bill);
-      if (requests) setOpenRequests(requests);
-      if (pays) setPayments(pays);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [fetchOrders, fetchPreview, fetchOpenRequests, fetchPayments]);
+    snapshotVersion.current = null;
+    void refreshAll();
+    return () => { refreshSeq.current += 1; };
+  }, [refreshAll]);
 
-  // The kitchen moves items while the guest watches. Every status change is
-  // already on the session channel, so re-read on anything that touches an
-  // order rather than trying to patch rows in place.
+  // A quiet menu/browser need not hold a socket. Existing orders (including
+  // shared tables), an active service request or a bill keep it connected.
+  // The orders tab always connects, even before the first order is placed.
+  const finished = preview?.session_status === 'closed' || preview?.session_status === 'abandoned';
+  const needsRealtime = !finished && (
+    tab === 'orders' || orders.length > 0 || openRequests.length > 0 ||
+    payments.length > 0 || Boolean(preview?.bill_requested_at) ||
+    Boolean(confirmation) || submitting || Boolean(busyTypeId) ||
+    requestingBill || Boolean(payBusy)
+  );
+
+  // Keep the same client/socket and renew its token before expiry. HTTP
+  // requests and channel reauthentication share the single-flight lease.
+  useEffect(() => {
+    if (!client || !tokenLease || finished) return;
+    let stopped = false;
+    let checking = false;
+    const renew = async () => {
+      if (stopped || checking || document.visibilityState !== 'visible' || !navigator.onLine) return;
+      checking = true;
+      try {
+        await tokenLease.getToken();
+        if (!stopped && needsRealtime) await client.realtime.setAuth();
+      } catch {
+        if (!stopped && tokenLease.isDenied()) setSessionError(translate.current('tableUnavailable'));
+      } finally { checking = false; }
+    };
+    const timer = setInterval(() => void renew(), 45_000 + Math.random() * 15_000);
+    const wake = () => void renew();
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
+    window.addEventListener('pageshow', wake);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
+      window.removeEventListener('pageshow', wake);
+    };
+  }, [client, tokenLease, finished, needsRealtime]);
+
+  // Idle browsing uses a tiny version read, not the full bill. Adaptive and
+  // jittered checks keep the existing <=15s visible-idle discovery bound.
+  // Active guest sockets still reconcile periodically if a broadcast is lost.
+  useEffect(() => {
+    if (!client || !sessionId || finished) return;
+    let stopped = false;
+    let checking = false;
+    let unchanged = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function schedule() {
+      if (stopped) return;
+      clearTimeout(timer);
+      const delay = needsRealtime ? 30_000 + Math.random() * 15_000
+        : Math.min(12_000, 7_000 + unchanged * 1_000) + Math.random() * 3_000;
+      timer = setTimeout(() => void check(), delay);
+    }
+    async function check() {
+      if (stopped || checking) return;
+      if (document.visibilityState !== 'visible' || !navigator.onLine) { schedule(); return; }
+      checking = true;
+      try {
+        const { data, error } = await client!.rpc('guest_session_version');
+        if (stopped) return;
+        if (!error && typeof data === 'string' && data === snapshotVersion.current) {
+          unchanged += 1;
+        } else if (!error && typeof data === 'string') {
+          unchanged = 0;
+          await refreshAll();
+        } else {
+          // A failed version check cannot prove the screen is fresh.
+          unchanged = 0;
+          await refreshAll();
+        }
+      } catch {
+        unchanged = 0;
+      } finally {
+        checking = false;
+        schedule();
+      }
+    }
+    const wake = () => { if (document.visibilityState === 'visible') void check(); };
+    schedule();
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
+    window.addEventListener('pageshow', wake);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
+      window.removeEventListener('pageshow', wake);
+    };
+  }, [client, sessionId, needsRealtime, finished, refreshAll]);
+
   useRealtimeFeed({
     scope: 'session',
     scopeId: sessionId ?? '',
-    enabled: Boolean(sessionId && client),
+    enabled: Boolean(sessionId && client && needsRealtime),
     client,
-    onEvent: (event) => {
+    onRecover: refreshAll,
+    snapshotOnly: true,
+    onEvent: (event, replayed) => {
+      if (replayed) return; // recovery reads one authoritative snapshot
       const key = event.event_key;
       if (
         key.startsWith('order.') ||
@@ -559,7 +592,10 @@ function GuestAppBody({
         key.startsWith('service.') ||
         key.startsWith('bill.') ||
         key.startsWith('invoice.') ||
-        key.startsWith('payment.')
+        key.startsWith('payment.') ||
+        key.startsWith('table.') ||
+        key.startsWith('tables.') ||
+        key.startsWith('session.')
       ) {
         void refreshAll();
       }
@@ -1204,7 +1240,7 @@ function GuestAppBody({
       {tab === 'orders' && (
         <>
       <div id="your-orders">
-        <OrderTracker orders={orders} />
+        <OrderTracker orders={orders} clock={trackingClock} timezone={branch.timezone} tableLabel={preview?.table_label ?? table.label} />
       </div>
 
       {preview && preview.total_items > 0 && (

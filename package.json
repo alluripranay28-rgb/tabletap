@@ -10,14 +10,15 @@
   "scripts": {
     "db:verify": "node scripts/verify-schema.mjs",
     "db:test": "node scripts/test-flow.mjs",
-    "db:check": "npm run db:verify && npm run db:test && npm run test:units",
+    "db:check": "npm run db:verify && npm run db:test && npm run test:units && npm run test:performance",
     "dev": "npm run dev --workspace @tabletap/web",
     "build": "npm run build --workspace @tabletap/web",
     "typecheck": "npm run typecheck --workspace @tabletap/web && npm run typecheck --workspace @tabletap/worker",
     "lint": "npm run lint --workspace @tabletap/web",
     "worker": "npm start --workspace @tabletap/worker",
     "worker:once": "npm run once --workspace @tabletap/worker",
-    "test:units": "node scripts/test-units.mjs"
+    "test:units": "node scripts/test-units.mjs",
+    "test:performance": "node --test scripts/test-performance.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.11",

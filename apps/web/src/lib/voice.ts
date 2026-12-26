@@ -45,7 +45,7 @@ export function useVoiceAnnouncer(opts: {
   // Clips change about as often as a restaurant records new ones, so the
   // same lookup during one service is a wasted round trip on a device
   // that may be on a phone network at the back of a kitchen.
-  const cache = useRef<Map<string, Announcement[]>>(new Map());
+  const cache = useRef<Map<string, Promise<Announcement[]>>>(new Map());
   const queue = useRef<Announcement[][]>([]);
 
   useEffect(() => {
@@ -76,7 +76,14 @@ export function useVoiceAnnouncer(opts: {
           await new Promise<void>((resolve) => {
             const audio = new Audio(clip.audio_url);
             // Never let one missing file stall the queue behind it.
-            const finish = () => resolve();
+            let finished = false;
+            const timer = setTimeout(() => { audio.pause(); finish(); }, 30_000);
+            const finish = () => {
+              if (finished) return;
+              finished = true;
+              clearTimeout(timer);
+              resolve();
+            };
             audio.addEventListener('ended', finish, { once: true });
             audio.addEventListener('error', finish, { once: true });
             void audio.play().catch(finish);
@@ -100,19 +107,24 @@ export function useVoiceAnnouncer(opts: {
       if (!label) return;
 
       const key = `${language}|${event.event_key}|${label}`;
-      let clips = cache.current.get(key);
-
-      if (!clips) {
-        const { data, error } = await supabase.rpc('voice_announcement', {
-          p_event_key: event.event_key,
-          p_table_label: label,
-          p_language: language,
-        });
-        // An empty array is a real answer — this restaurant has not
-        // recorded that event — and is cached as one, so a busy service
-        // does not ask the same question a hundred times.
-        clips = error || !Array.isArray(data) ? [] : (data as Announcement[]);
-        cache.current.set(key, clips);
+      let lookup = cache.current.get(key);
+      if (!lookup) {
+        lookup = (async () => {
+          const { data, error } = await supabase.rpc('voice_announcement', {
+            p_event_key: event.event_key,
+            p_table_label: label,
+            p_language: language,
+          });
+          if (error) throw new Error('Voice lookup failed');
+          return Array.isArray(data) ? data as Announcement[] : [];
+        })();
+        cache.current.set(key, lookup);
+      }
+      let clips: Announcement[];
+      try { clips = await lookup; }
+      catch {
+        if (cache.current.get(key) === lookup) cache.current.delete(key);
+        return;
       }
 
       if (!clips.length) return;

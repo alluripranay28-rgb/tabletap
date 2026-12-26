@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import { formatPaise, parseRupeesToPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeFeed } from '@/lib/realtime';
+import { useRefreshQueue } from '@/lib/use-refresh-queue';
 import { resolveComplaint } from '@/lib/rpc';
 
 export type ComplaintRow = {
@@ -69,7 +70,7 @@ export function Complaints({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const seq = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const readSnapshot = useCallback(async () => {
     const mine = ++seq.current;
     const { data } = await supabase
       .from('complaints')
@@ -84,9 +85,13 @@ export function Complaints({
     if (data) setRows(data as ComplaintRow[]);
   }, [supabase, branchId]);
 
+  const refresh = useRefreshQueue(readSnapshot);
+
   useRealtimeFeed({
     scope: 'branch',
     scopeId: branchId,
+    onRecover: refresh,
+    snapshotOnly: true,
     onEvent: (e) => {
       if (e.event_key.startsWith('complaint')) void refresh();
     },

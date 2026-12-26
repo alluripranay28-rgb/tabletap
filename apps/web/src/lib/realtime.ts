@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import type { RealtimeEvent } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
+import { replayPages } from './replay-pages';
 
 export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'offline';
 
@@ -96,6 +97,7 @@ type Entry = {
    * retry against the healthy channel that just replaced it — see connect().
    */
   gen: number;
+  connecting: boolean;
 };
 
 // Keyed by client first: the staff singleton and a guest's own token-bearing
@@ -104,6 +106,17 @@ const registries = new WeakMap<SupabaseClient, Map<string, Entry>>();
 
 // A WeakMap cannot be walked, and waking every subscription needs a walk.
 const living = new Set<Entry>();
+// A quick disable/re-enable must not get the channel being removed.
+const removals = new WeakMap<SupabaseClient, Map<string, Promise<unknown>>>();
+function removeTracked(entry: Entry, channel: RealtimeChannel) {
+  let slots = removals.get(entry.client);
+  if (!slots) { slots = new Map(); removals.set(entry.client, slots); }
+  const held = slots;
+  const pending = Promise.resolve(entry.client.removeChannel(channel)).catch(() => undefined);
+  held.set(entry.topic, pending);
+  void pending.finally(() => { if (held.get(entry.topic) === pending) held.delete(entry.topic); });
+  return pending;
+}
 
 function announce(entry: Entry, next: ConnectionState) {
   entry.status = next;
@@ -119,6 +132,7 @@ function backoffMs(attempt: number): number {
 
 function scheduleRetry(entry: Entry) {
   if (entry.torn || entry.timer) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) { announce(entry, 'offline'); return; }
   const wait = backoffMs(entry.attempt);
   entry.attempt += 1;
   entry.timer = setTimeout(() => {
@@ -128,7 +142,19 @@ function scheduleRetry(entry: Entry) {
 }
 
 async function connect(entry: Entry) {
+  if (entry.torn || entry.connecting) return;
+  entry.connecting = true;
+  try {
+    await removals.get(entry.client)?.get(entry.topic);
+    await connectChannel(entry);
+  } finally {
+    entry.connecting = false;
+  }
+}
+
+async function connectChannel(entry: Entry) {
   if (entry.torn) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) { announce(entry, 'offline'); return; }
   if (entry.timer) {
     clearTimeout(entry.timer);
     entry.timer = null;
@@ -157,7 +183,7 @@ async function connect(entry: Entry) {
   entry.channel = null;
   if (previous) {
     try {
-      await entry.client.removeChannel(previous);
+      await removeTracked(entry, previous);
     } catch {
       // Already gone, or the socket is down. Either way there is nothing to
       // remove and nothing to report: the point was to stop reusing it.
@@ -216,7 +242,7 @@ function reviveAll() {
   for (const entry of living) {
     if (entry.torn || entry.status === 'live') continue;
     entry.attempt = 0;
-    void connect(entry);
+    scheduleRetry(entry);
   }
 }
 
@@ -225,6 +251,12 @@ if (typeof document !== 'undefined') {
     if (document.visibilityState === 'visible') reviveAll();
   });
   window.addEventListener('online', reviveAll);
+  window.addEventListener('offline', () => {
+    for (const entry of living) {
+      if (entry.timer) { clearTimeout(entry.timer); entry.timer = null; }
+      announce(entry, 'offline');
+    }
+  });
   // A socket the browser closed while the page was in the back/forward
   // cache reports neither of the above on the way back in.
   window.addEventListener('pageshow', reviveAll);
@@ -255,6 +287,7 @@ function subscribeShared(
       timer: null,
       torn: false,
       gen: 0,
+      connecting: false,
     };
     byTopic.set(topic, entry);
     living.add(entry);
@@ -280,7 +313,7 @@ function subscribeShared(
     }
     living.delete(held);
     byTopic.delete(topic);
-    if (held.channel) void client.removeChannel(held.channel);
+    if (held.channel) void removeTracked(held, held.channel);
   };
 }
 
@@ -306,52 +339,127 @@ function subscribeShared(
 export function useRealtimeFeed(opts: {
   scope: 'branch' | 'session';
   scopeId: string;
-  onEvent: (event: RealtimeEvent) => void;
+  onEvent: (event: RealtimeEvent, replayed?: boolean) => void;
+  onRecover?: () => void | Promise<void>;
+  /** Snapshot-only consumers do not need historical notification rows. */
+  snapshotOnly?: boolean;
   enabled?: boolean;
   client?: SupabaseClient | null;
 }) {
-  const { scope, scopeId, onEvent, enabled = true, client = null } = opts;
+  const { scope, scopeId, onEvent, onRecover, snapshotOnly = false, enabled = true, client = null } = opts;
   const [state, setState] = useState<ConnectionState>('connecting');
   const cursor = useRef<number>(0);
-  const seen = useRef<Set<string>>(new Set());
+  const seen = useRef<Map<string, number>>(new Map());
+  const baseline = useRef<number | null>(null);
   const handler = useRef(onEvent);
+  const recovery = useRef(onRecover);
+  const identity = useRef<{ scope: string; scopeId: string; client: SupabaseClient | null } | null>(null);
   // Kept in a ref so a caller passing a fresh closure each render does not
   // tear down and rebuild the channel. Assigned in an effect, not during
   // render: React may render without committing, and a ref written on a
   // discarded render would point at a handler that never mounted.
   useEffect(() => {
     handler.current = onEvent;
+    recovery.current = onRecover;
   });
 
-  const dispatch = useCallback((event: RealtimeEvent) => {
+  const dispatch = useCallback((event: RealtimeEvent, replayed = false) => {
     if (seen.current.has(event.event_uid)) return;
-    seen.current.add(event.event_uid);
-    // Bound the de-duplication set; a long dinner service can produce
-    // thousands of events and this runs in a tab left open all day.
-    if (seen.current.size > 2000) {
-      seen.current = new Set(Array.from(seen.current).slice(-1000));
+    seen.current.set(event.event_uid, event.id);
+    // Snapshot-only consumers have no historical alert replay to protect.
+    if (snapshotOnly && seen.current.size > 2000) {
+      seen.current = new Map(Array.from(seen.current).slice(-1000));
     }
-    if (event.id > cursor.current) cursor.current = event.id;
-    handler.current(event);
-  }, []);
+    // Live broadcasts must not move the replay checkpoint ahead of gaps.
+    handler.current(event, replayed);
+  }, [snapshotOnly]);
 
   useEffect(() => {
     if (!enabled || !scopeId) return;
     const supabase = client ?? createClient();
     let cancelled = false;
+    if (identity.current?.scope !== scope || identity.current.scopeId !== scopeId || identity.current.client !== client) {
+      cursor.current = 0;
+      seen.current.clear();
+      baseline.current = null;
+      identity.current = { scope, scopeId, client };
+    }
+    let replaying = false;
+    let pending = false;
+    let continuation: ReturnType<typeof setTimeout> | undefined;
+    let periodic: ReturnType<typeof setTimeout> | undefined;
 
     async function catchUp() {
-      const { data, error } = await supabase
-        .from('realtime_events')
-        .select('*')
-        .eq('scope', scope)
-        .eq('scope_id', scopeId)
-        .gt('id', cursor.current)
-        .order('id', { ascending: true })
-        .limit(500);
-      if (cancelled || error || !data) return;
-      for (const row of data) dispatch(row as RealtimeEvent);
+      pending = true;
+      if (replaying || cancelled) return;
+      replaying = true;
+      try {
+        pending = false;
+        // The authoritative screen snapshot covers state before the first
+        // subscription. Do not play yesterday's kitchen voice alerts on
+        // initial entry; checkpoint the existing ledger head instead.
+        if (!snapshotOnly && baseline.current === null && recovery.current) {
+          const { data, error } = await supabase.from('realtime_events')
+            .select('id').eq('scope', scope).eq('scope_id', scopeId)
+            .order('id', { ascending: false }).limit(1);
+          if (cancelled) return;
+          if (!error && data) {
+            baseline.current = Number(data[0]?.id ?? 0);
+            cursor.current = baseline.current;
+          }
+        }
+
+        if (!snapshotOnly && (!recovery.current || baseline.current !== null)) {
+          // An overlap catches lower IDs committed after a higher sequence
+          // number, while the snapshot remains the correctness fallback.
+          const checkpoint = { current: Math.max(baseline.current ?? 0, cursor.current - 1000) };
+          const complete = await replayPages<RealtimeEvent>(
+            checkpoint,
+            async (after) => {
+              const { data, error } = await supabase.from('realtime_events')
+                .select('*').eq('scope', scope).eq('scope_id', scopeId)
+                .gt('id', after).order('id', { ascending: true }).limit(500);
+              return error || !data ? null : data as RealtimeEvent[];
+            },
+            (event) => dispatch(event, true),
+            () => cancelled,
+            500,
+            4,
+          );
+          if (!cancelled) {
+            cursor.current = Math.max(cursor.current, checkpoint.current);
+            // Only evict events older than the next replay overlap. Live
+            // broadcasts beyond the checkpoint must stay deduplicated.
+            for (const [uid, id] of seen.current) {
+              if (id <= Math.max(baseline.current ?? 0, cursor.current - 1000)) seen.current.delete(uid);
+            }
+            if (complete === 'more') pending = true;
+          }
+        }
+        if (!cancelled) await recovery.current?.();
+      } catch {
+        // A network failure must not leave an unhandled rejection or a
+        // permanently locked recovery. The periodic/wake path retries.
+      } finally {
+        replaying = false;
+        if (pending && !cancelled) {
+          clearTimeout(continuation);
+          continuation = setTimeout(() => void catchUp(), 100);
+        }
+      }
     }
+
+    // Visible staff reconcile periodically even if a broadcast disappears
+    // without a channel disconnect. Guest version reconciliation is cheaper
+    // and already handled in the guest screen.
+    function scheduleReconcile() {
+      if (cancelled || scope !== 'branch') return;
+      periodic = setTimeout(async () => {
+        if (document.visibilityState === 'visible' && navigator.onLine) await catchUp();
+        scheduleReconcile();
+      }, 45_000 + Math.random() * 15_000);
+    }
+    scheduleReconcile();
 
     const leave = subscribeShared(supabase, scope, scopeId, {
       onEvent: (event) => {
@@ -374,14 +482,18 @@ export function useRealtimeFeed(opts: {
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onVisible);
+    window.addEventListener('pageshow', onVisible);
 
     return () => {
       cancelled = true;
+      clearTimeout(continuation);
+      clearTimeout(periodic);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onVisible);
+      window.removeEventListener('pageshow', onVisible);
       leave();
     };
-  }, [scope, scopeId, enabled, client, dispatch]);
+  }, [scope, scopeId, enabled, client, dispatch, snapshotOnly]);
 
   return { state, cursor };
 }

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { formatPaise, parseRupeesToPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeFeed } from '@/lib/realtime';
+import { useRefreshQueue } from '@/lib/use-refresh-queue';
 import { useVoiceAnnouncer } from '@/lib/voice';
 import {
   markItemServed,
@@ -136,7 +137,7 @@ export function Worklist({
   const [, startTransition] = useTransition();
 
   const seq = useRef(0);
-  const refresh = useCallback(async () => {
+  const readSnapshot = useCallback(async () => {
     const mine = ++seq.current;
     const [work, floor] = await Promise.all([
       supabase
@@ -156,12 +157,16 @@ export function Worklist({
     if (floor.data) setTables(floor.data as FloorTable[]);
   }, [supabase]);
 
+  const refresh = useRefreshQueue(readSnapshot);
+
   const { state } = useRealtimeFeed({
     scope: 'branch',
     scopeId: branchId,
     enabled: Boolean(branchId),
-    onEvent: (event) => {
+    onRecover: refresh,
+    onEvent: (event, replayed) => {
       void announce(event);
+      if (replayed) return;
       const key = event.event_key;
       if (
         key.startsWith('item.') ||

@@ -135,6 +135,111 @@ const OUTSIDE = { lat: 12.985000, lon: 77.660000, acc: 15 };  // ~2.4 km away
 let sessionId, sessionToken, orderItems = [], invoiceId, paymentId, bankRef = 'UTR9988776655';
 let mergedSessionId, mergedInvoiceId;
 
+await test('public menu revisions invalidate edited restaurants and shared images, without client access', async () => {
+  await actAsService();
+  const version = async (id) => (await one('select public_menu_cache_version($1) as v', [id])).v;
+  const rival = '2a2a2a2a-0000-0000-0000-000000000009';
+  await db.exec('begin');
+  try {
+    const before = await version(REST), other = await version(rival);
+    await db.query('update menu_categories set name = name where restaurant_id = $1', [REST]);
+    const afterCategory = await version(REST);
+    assert(afterCategory !== before, 'category edits invalidate');
+    assertEq(await version(rival), other, 'rival version unaffected');
+    await db.query('update menu_items set is_available = is_available where restaurant_id = $1', [REST]);
+    const afterItem = await version(REST);
+    assert(afterItem !== afterCategory, 'availability edits invalidate');
+    // Statement-level shared image triggers cover edits even when a shared
+    // photo is not currently used. No stale image survives a library update.
+    await db.exec('update dish_images set image_url = image_url');
+    assert((await version(REST)) !== afterItem, 'shared images invalidate menu');
+    assert((await version(rival)) !== other, 'shared images invalidate all restaurants');
+    const privileges = await one("select has_function_privilege('anon', 'public_menu_cache_version(uuid)', 'execute') as guest, has_function_privilege('authenticated', 'public_menu_cache_version(uuid)', 'execute') as staff");
+    assert(!privileges.guest && !privileges.staff, 'version lookup service role only');
+  } finally { await db.exec('rollback'); }
+});
+
+await test('QR menu snapshot keeps the original public fields and never writes a scan or session', async () => {
+  await actAsService();
+  const read = async (code, full) => (await one('select qr_menu_snapshot($1,$2) as s',[code,full])).s;
+  const before = await one("select scan_count, (select count(*) from dining_sessions) as sessions, (select count(*) from qr_scan_events) as scans from table_qr_codes where public_code='SG001IND'");
+  const slim = await read('SG001IND',false), full = await read('SG001IND',true);
+  assertEq(slim.menu,null,'warm lookup carries no menu');
+  assertEq(slim.restaurant.id,REST,'restaurant scope');
+  assertEq(slim.branch.id,BRANCH,'branch scope');
+  assertEq(slim.table.label,'1','correct table');
+  assertEq((await read('SG002IND',false)).table.label,'2','different table context');
+  assertEq(slim.menu_version,full.menu_version,'version matches');
+  assertEq(JSON.stringify({...full,menu:null}),JSON.stringify(slim),'context is identical');
+  const ids = (await q('select id from menu_items where restaurant_id=$1 and is_active order by sort_order,id',[REST])).map(x=>x.id);
+  assertEq(full.menu.items.map(x=>x.id).join(','),ids.join(','),'same complete ordered active menu');
+  const sample = full.menu.items.find(x=>x.menu_item_variants.length);
+  assert(sample, 'variants included');
+  const expected = await q('select id,name,price_paise,is_default,is_available from menu_item_variants where item_id=$1 order by sort_order,id',[sample.id]);
+  assertEq(sample.menu_item_variants.map(x=>x.id).join(','),expected.map(x=>x.id).join(','),'variant list and order');
+  assertEq(sample.menu_item_variants[0].price_paise,expected[0].price_paise,'variant price');
+  assert(!('restaurant_id' in sample) && !('tax_rate_bp' in sample),'only public item fields');
+  assert(!('customer_token_hash' in slim.table) && !('current_session_id' in slim.table),'no private table state');
+  const after = await one("select scan_count, (select count(*) from dining_sessions) as sessions, (select count(*) from qr_scan_events) as scans from table_qr_codes where public_code='SG001IND'");
+  assertEq(JSON.stringify(before),JSON.stringify(after),'read-only, scan analytics unchanged');
+  const grants = await one("select has_function_privilege('anon','qr_menu_snapshot(text,boolean)','execute') as guest, has_function_privilege('authenticated','qr_menu_snapshot(text,boolean)','execute') as staff, has_function_privilege('service_role','qr_menu_snapshot(text,boolean)','execute') as server");
+  assert(!grants.guest && !grants.staff && grants.server,'server only');
+  assertEq(await read('NOPE000XXX',true),null,'unknown QR refused');
+});
+
+await test('QR context stays live after menu, availability and table changes; invalid codes never get cached data', async () => {
+  await actAsService();
+  const read = async (code, full) => (await one('select qr_menu_snapshot($1,$2) as s',[code,full])).s;
+  await db.exec('begin');
+  try {
+    const before = await read('SG001IND',true);
+    const item = before.menu.items[0];
+    const category = before.menu.categories[0];
+    await db.query('update menu_items set is_available=false where id=$1',[item.id]);
+    await db.query('update menu_categories set is_paused=true where id=$1',[category.id]);
+    await db.query("update branches set ordering_paused=true, customer_announcement='Live test' where id=$1",[BRANCH]);
+    await db.query('update restaurant_tables set ordering_disabled=true where id=$1',[before.table.id]);
+    const after = await read('SG001IND',true);
+    assert(after.menu_version!==before.menu_version,'menu change invalidates revision');
+    assertEq(after.menu.items.find(x=>x.id===item.id).is_available,false,'sold-out item still shown');
+    assertEq(after.menu.categories.find(x=>x.id===category.id).is_paused,true,'paused category remains visible');
+    assertEq(after.branch.ordering_paused,true,'branch pause is live');
+    assertEq(after.branch.customer_announcement,'Live test','announcement is live');
+    assertEq(after.table.ordering_disabled,true,'table pause is live');
+    const bump = after.menu_version;
+    await db.query("update menu_items set is_active=false where id=$1",[item.id]);
+    const hidden = await read('SG001IND',true);
+    assert(hidden.menu_version!==bump,'active flag invalidates');
+    assert(!hidden.menu.items.some(x=>x.id===item.id),'inactive item omitted');
+    await db.query("update table_qr_codes set is_active=false where public_code='SG001IND'");
+    assertEq(await read('SG001IND',false),null,'deactivated code denied');
+    assertEq(await read('SG001IND',true),null,'no full payload for deactivated code');
+    assertEq((await read('SG002IND',false)).table.label,'2','another table unaffected');
+  } finally { await db.exec('rollback'); }
+});
+
+await test('QR menu resolution cannot mix restaurant, branch or tenant payloads', async () => {
+  await actAsService();
+  await db.exec('begin');
+  try {
+    const rival='2a2a2a2a-0000-0000-0000-000000000009', branch='3a3a3a3a-0000-0000-0000-000000000009';
+    const t=(await one("insert into restaurant_tables(restaurant_id,branch_id,label) values($1,$2,'R1') returning id",[rival,branch])).id;
+    await db.query("insert into table_qr_codes(restaurant_id,branch_id,table_id,public_code) values($1,$2,$3,'RIVAL001')",[rival,branch,t]);
+    const c=(await one("insert into menu_categories(restaurant_id,name) values($1,'Rival category') returning id",[rival])).id;
+    const item=(await one("insert into menu_items(restaurant_id,category_id,name,base_price_paise) values($1,$2,'Rival item',10000) returning id",[rival,c])).id;
+    const a=(await one("select qr_menu_snapshot('SG001IND',true) as s")).s;
+    const b=(await one("select qr_menu_snapshot('RIVAL001',true) as s")).s;
+    assertEq(b.restaurant.id,rival,'rival restaurant');
+    assertEq(b.branch.id,branch,'rival branch');
+    assertEq(b.menu.items.length,1,'only rival item');
+    assertEq(b.menu.items[0].id,item,'rival item');
+    assert(!a.menu.items.some(x=>x.id===item),'no other restaurant data');
+    assertEq(b.menu.categories.length,1,'only rival category');
+    await db.query("update restaurants set is_active=false where id=$1",[rival]);
+    assertEq((await one("select qr_menu_snapshot('RIVAL001',true) as s")).s,null,'inactive restaurant denied');
+  } finally { await db.exec('rollback'); }
+});
+
 // --- scanning ---------------------------------------------------------
 console.log('\nScanning the table QR');
 
@@ -182,6 +287,50 @@ await test('a second guest at the same table joins rather than opening a second 
   assertEq(n.n, 1, 'exactly one live session per table');
   // The rotated token invalidates the first one, which is the intent.
   sessionToken = r.s.session_token;
+});
+
+await test('device renewal is independent per scan, hashed, scoped, expiring and service-only', async () => {
+  await actAsService();
+  await db.exec('begin');
+  try {
+    const a = (await one("select open_guest_device('SG001IND') as s")).s;
+    const b = (await one("select open_guest_device('SG001IND') as s")).s;
+    assertEq(a.session_id, sessionId, 'first device joins same table');
+    assertEq(b.session_id, sessionId, 'second device joins same table');
+    assert(a.session_token !== b.session_token, 'independent device secrets');
+    const renew = async (id, token) => (await one('select renew_guest_device($1,$2) as r', [id,token])).r;
+    assertEq((await renew(sessionId,a.session_token)).id, sessionId, 'first device still renews');
+    assertEq((await renew(sessionId,b.session_token)).id, sessionId, 'second device renews');
+    assertEq(await renew('00000000-0000-0000-0000-0000000000ff',a.session_token), null, 'cross-session denied');
+    assertEq(await renew(sessionId,'forged'), null, 'forgery denied');
+    assertEq((await one('select count(*)::int as n from app.guest_device_credentials where token_hash = $1::bytea', [Buffer.from(a.session_token)])).n, 0, 'no raw secret');
+    await db.query("update app.guest_device_credentials set revoked_at=now() where token_hash=digest($1,'sha256')",[a.session_token]);
+    assertEq(await renew(sessionId,a.session_token), null, 'revocation denied');
+    assertEq((await renew(sessionId,b.session_token)).id, sessionId, 'other device unaffected');
+    await db.query("update app.guest_device_credentials set expires_at=now() where session_id=$1",[sessionId]);
+    assertEq(await renew(sessionId,b.session_token), null, 'expiry denied');
+    const privileges = await one("select has_function_privilege('anon','renew_guest_device(uuid,text)','execute') as guest, has_function_privilege('authenticated','open_guest_device(text,smallint)','execute') as staff, has_function_privilege('service_role','renew_guest_device(uuid,text)','execute') as server");
+    assert(!privileges.guest && !privileges.staff && privileges.server, 'server-only renewal and issuance');
+  } finally { await db.exec('rollback'); }
+});
+
+await test('guest version is stable, session-scoped and changes with snapshot inputs', async () => {
+  await actAsService();
+  await db.exec('begin');
+  try {
+    await actAsGuest(sessionId);
+    const before = (await one('select guest_session_version() as v')).v;
+    assert(before, 'a known session has a version');
+    assertEq((await one('select guest_session_snapshot() as s')).s.version, before, 'snapshot version matches');
+    await actAsService();
+    await db.query("update restaurant_tables set label=label || ' test' where id=(select table_id from dining_sessions where id=$1)", [sessionId]);
+    await actAsGuest(sessionId);
+    assert((await one('select guest_session_version() as v')).v !== before, 'table change invalidates');
+    await actAsGuest('00000000-0000-0000-0000-0000000000ff');
+    assertEq((await one('select guest_session_version() as v')).v, null, 'unknown session sees no version');
+    await actAsAnon();
+    assertEq((await one('select guest_session_version() as v')).v, null, 'visitor sees no version');
+  } finally { await actAsService(); await db.exec('rollback'); }
 });
 
 await test('the table now reads as occupied on the floor plan', async () => {
@@ -243,6 +392,43 @@ await test('an order from inside the geofence is accepted and priced from the me
   // Paneer Tikka 320 + Butter Chicken (default Full 420) x2 + Naan 70 x4 = 1440.00
   assertEq(o.subtotal_paise, 144000, 'subtotal computed server-side');
   assertEq(o.sequence, 1, 'first order of the session');
+});
+
+await test('guest estimates use server time and kitchen can adjust ETA only for its own active order', async () => {
+  await actAsService();
+  const original = await one('select id,status,promised_minutes,placed_at,subtotal_paise from orders where session_id=$1',[sessionId]);
+  await actAsGuest(sessionId);
+  const snapshot = (await one('select guest_session_snapshot() as s')).s;
+  const order = snapshot.orders.find(o=>o.id===original.id);
+  assert(snapshot.server_now,'authoritative clock present');
+  assertEq(Date.parse(order.estimated_ready_at),Date.parse(order.placed_at)+original.promised_minutes*60000,'placement promise');
+  const beforeVersion = snapshot.version;
+  await expectError(()=>db.query('select adjust_order_eta($1,15)',[original.id]),'permission denied','guest cannot adjust ETA');
+  await actAs(RIVAL_AUTH);
+  await expectError(()=>db.query('select adjust_order_eta($1,15)',[original.id]),'not permitted','cross-tenant ETA denied');
+  await actAs(AUTH.kitchen);
+  await expectError(()=>db.query('select adjust_order_eta($1,0)',[original.id]),'between 1 and 360','invalid adjustment denied');
+  await db.exec('begin');
+  try {
+    const result=(await one('select adjust_order_eta($1,22) as r',[original.id])).r;
+    await actAsGuest(sessionId);
+    const changed=(await one('select guest_session_snapshot() as s')).s;
+    const updated=changed.orders.find(o=>o.id===original.id);
+    assert(changed.version!==beforeVersion,'ETA bumps guest snapshot revision');
+    assertEq(updated.estimated_ready_at,result.estimated_ready_at,'adjusted timestamp reaches guest');
+    assertEq(updated.status,original.status,'no status change');
+    assertEq(updated.promised_minutes,original.promised_minutes,'original promise retained');
+    assert(Math.abs(Date.parse(updated.estimated_ready_at)-Date.parse(changed.server_now)-22*60000)<3000,'new estimate is relative to server time');
+    await actAs(AUTH.kitchen);
+    const kitchen=await one('select estimated_ready_at from v_kitchen_queue where order_id=$1 limit 1',[original.id]);
+    assert(Math.abs(Date.parse(kitchen.estimated_ready_at)-Date.parse(updated.estimated_ready_at))<1000,'same ETA in kitchen and guest');
+    await actAsService();
+    const events=await q("select scope,scope_id from realtime_events where subject_id=$1 and event_key='order.eta_updated'",[original.id]);
+    assertEq(events.length,2,'private session and branch events');
+    assert(events.some(e=>e.scope==='session' && e.scope_id===sessionId),'guest receives invalidation');
+    assertEq((await one('select subtotal_paise from orders where id=$1',[original.id])).subtotal_paise,original.subtotal_paise,'billing unchanged');
+    assertEq((await one("select count(*)::int as n from audit_logs where entity_id=$1 and action='order.eta_updated'",[original.id])).n,1,'recorded staff adjustment');
+  } finally { await actAsService(); await db.exec('rollback'); }
 });
 
 await test('a repeated submission returns the same order instead of a second one', async () => {
@@ -639,6 +825,29 @@ await test('a guest sees their own open requests and no one else’s', async () 
   assertEq(theirs.length, 0, 'a stranger’s token sees nothing');
 });
 
+await test('the guest snapshot matches existing RLS-scoped reads and blocks other sessions', async () => {
+  await actAsGuest(sessionId);
+  const snapshot = (await one('select guest_session_snapshot() as snapshot')).snapshot;
+  assertEq(snapshot.preview.session_id, sessionId, 'only own bill preview');
+  const orders = await q('select id from orders order by sequence_in_session, id');
+  assertEq(snapshot.orders.map((o) => o.id).join(','), orders.map((o) => o.id).join(','), 'same visible orders');
+  for (const order of snapshot.orders) {
+    const items = await q('select id from order_items where order_id = $1 order by id', [order.id]);
+    assertEq(order.order_items.map((i) => i.id).join(','), items.map((i) => i.id).join(','), 'same visible items');
+  }
+  const requests = await q("select id from service_requests where status in ('open','acknowledged','escalated') order by requested_at, id");
+  assertEq(snapshot.requests.map((r) => r.id).join(','), requests.map((r) => r.id).join(','), 'same open requests');
+  await actAsGuest('00000000-0000-0000-0000-0000000000ff');
+  const stranger = (await one('select guest_session_snapshot() as snapshot')).snapshot;
+  assertEq(stranger.orders.length + stranger.requests.length + stranger.payments.length, 0, 'stranger sees no records');
+  assertEq(stranger.preview, null, 'stranger sees no bill');
+  await actAsAnon();
+  assertEq((await one('select guest_session_snapshot() as snapshot')).snapshot, null, 'unscoped anon sees nothing');
+  await actAsService();
+  const access = await one("select has_function_privilege('authenticated', 'guest_session_snapshot()', 'execute') as allowed");
+  assertEq(access.allowed, false, 'staff role cannot call guest-only RPC');
+});
+
 await test('repeat taps within the reminder window collapse into one request', async () => {
   await actAsService();
   const typeId = (await one(`select id from service_request_types where key = 'water'`)).id;
@@ -844,6 +1053,17 @@ await test('"I have paid" records a claim and does not mark the bill paid', asyn
   assertEq(inv.paid_paise, 0, 'nothing collected yet');
 });
 
+await test('guest snapshot includes claimed payment and exact bill balance', async () => {
+  await actAsGuest(sessionId);
+  const snapshot = (await one('select guest_session_snapshot() as snapshot')).snapshot;
+  const pay = snapshot.payments.find((p) => p.id === paymentId);
+  assertEq(pay.status, 'awaiting_verification', 'claim not verified');
+  assertEq(pay.claimed_utr, bankRef, 'same claimed reference');
+  assertEq(snapshot.preview.invoice_id, invoiceId, 'same invoice');
+  const balance = await one('select invoice_balance_paise from v_session_bill_preview where session_id = $1', [sessionId]);
+  assertEq(snapshot.preview.invoice_balance_paise, balance.invoice_balance_paise, 'same balance');
+});
+
 await test('a guest cannot verify their own payment', async () => {
   await actAsGuest(sessionId);
   await expectError(() => db.query(`select verify_payment($1, true, 'UTR000')`, [paymentId]),
@@ -1006,6 +1226,19 @@ await test('merging two tables groups them for one consolidated bill', async () 
   assertEq(group.length, 2, 'the bill group spans both tables');
   const gate = await one(`select * from app.session_billing_eligible($1)`, [a]);
   assertEq(gate.total_items, 2, 'the gate counts items across the whole group');
+  await actAsGuest(a);
+  const merged = (await one('select guest_session_snapshot() as snapshot')).snapshot;
+  assertEq(merged.orders.length, 2, 'both merged-table orders visible');
+  assertEq(merged.preview.session_id, a, 'preview stays on own session');
+  assertEq((await one('select guest_session_version() as v')).v, merged.version, 'merged snapshot version matches');
+  await actAsService();
+  await db.query('update order_items set item_name_snapshot=item_name_snapshot where session_id=$1',[b]);
+  await actAsGuest(a);
+  assert((await one('select guest_session_version() as v')).v !== merged.version, 'peer mutation invalidates own version');
+  await actAsGuest(b);
+  assertEq((await one('select guest_session_snapshot() as s')).s.orders.length, 2, 'both peers see merged orders');
+
+
 
   // And the merged bill covers both.
   await actAsService();
@@ -5974,8 +6207,8 @@ await test('hours are counted inside the period asked for, not since hiring', as
   for (const [days, mins] of [[40, 300], [1, 480], [0, 120]]) {
     await db.query(
       `insert into staff_duty_sessions (restaurant_id, branch_id, staff_id, started_at, ended_at, end_reason)
-       values ($1, $2, $3, now() - make_interval(days => $4::int),
-               now() - make_interval(days => $4::int) + make_interval(mins => $5::int), 'self')`,
+       values ($1, $2, $3, (((now() at time zone (select timezone from branches where id = $2))::date - $4::int)::timestamp at time zone (select timezone from branches where id = $2)),
+               (((now() at time zone (select timezone from branches where id = $2))::date - $4::int)::timestamp at time zone (select timezone from branches where id = $2)) + make_interval(mins => $5::int), 'self')`,
       [REST, BRANCH, STAFF.waiter1, days, mins]);
   }
   // The wider window below has to be stated in the branch's own timezone,
