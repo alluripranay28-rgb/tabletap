@@ -45,7 +45,7 @@ function Fixture(){
       {stages.map(s=><button key={s} onClick={()=>stage(s)}>{s}</button>)}
       <button onClick={()=>estimate(3)}>ETA 3s</button><button onClick={()=>estimate(300)}>ETA 5m</button>
       <button onClick={()=>change([...orders,sample(2,480)])} disabled={orders.length>1}>Add order</button>
-      <label>Order<select value={selected} onChange={e=>setSelected(e.target.value)}>{orders.map(o=><option key={o.id}>{o.id}</option>)}</select></label>
+      <label>Order<select aria-label="Order to simulate" value={selected} onChange={e=>setSelected(e.target.value)}>{orders.map(o=><option key={o.id} value={o.id}>{o.id}</option>)}</select></label>
     </div>
   </div>;
 }
