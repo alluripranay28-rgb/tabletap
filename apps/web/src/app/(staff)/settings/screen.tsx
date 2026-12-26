@@ -157,6 +157,16 @@ export function SettingsScreen({ allowed, restaurant, branches, upi, whatsapp, r
       ) : null}
 
       {allowed.branding && branches.length > 0 ? (
+        <Card title="Receipt address and GSTIN">
+          <p className="mb-3 text-xs text-ink-500">These details appear on new receipts and invoices. Blank branch GSTIN uses the restaurant GSTIN. Existing bills keep their original details.</p>
+          <div className="space-y-4">{branches.map(branch => (
+            <ReceiptIdentityBranch key={branch.id} branch={branch} busy={busy}
+              onPatch={(patch) => run('Receipt details saved.', () => supabase.from('branches').update(patch).eq('id', branch.id).eq('restaurant_id', restaurantId))} />
+          ))}</div>
+        </Card>
+      ) : null}
+
+      {allowed.branding && branches.length > 0 ? (
         <HoursSection branches={branches} onChanged={() => router.refresh()} />
       ) : null}
 
@@ -447,6 +457,31 @@ function WhatsAppSection({
         </p>
       </div>
     </Card>
+  );
+}
+
+function ReceiptIdentityBranch({ branch, busy, onPatch }: {
+  branch: BranchRow; busy: boolean; onPatch: (patch: Partial<BranchRow>) => void;
+}) {
+  const [draft, setDraft] = useState(branch);
+  const fields = [
+    ['address_line1', 'Address line 1'], ['address_line2', 'Address line 2'],
+    ['city', 'City'], ['state', 'State'], ['postal_code', 'Postal code'], ['gstin', 'Branch GSTIN (optional)'],
+  ] as const;
+  return (
+    <form className="space-y-2 rounded-md border border-ink-200 p-3" onSubmit={e => {
+      e.preventDefault();
+      const patch = Object.fromEntries(fields.map(([key]) => [key, draft[key]?.trim() || null])) as Partial<BranchRow>;
+      if (patch.gstin) patch.gstin = patch.gstin.toUpperCase();
+      onPatch(patch);
+    }}>
+      <p className="font-medium">{branch.name}</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {fields.map(([key, label]) => <Text key={key} label={label} value={draft[key] ?? ''}
+          onChange={value => setDraft({ ...draft, [key]: value })} />)}
+      </div>
+      <button type="submit" disabled={busy} className="rounded-md bg-[var(--action)] px-3 py-2 text-sm text-[var(--on-action)] disabled:opacity-40">Save receipt details</button>
+    </form>
   );
 }
 

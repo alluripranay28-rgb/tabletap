@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { formatPaise, themeVars } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
+import { downloadReceiptPdf, receiptDate } from '@/lib/receipt-pdf';
 import { googleReviewHref } from '@/lib/google-review-link';
 
 export type ReceiptData = {
@@ -20,6 +21,8 @@ export type ReceiptData = {
   brand_accent: string | null;
   branch_name: string | null;
   branch_address: string | null;
+  gstin?: string | null;
+  timezone?: string | null;
   branch_phone: string | null;
   table_label: string | null;
   review_url: string | null;
@@ -39,19 +42,20 @@ const METHOD: Record<string, string> = {
  */
 export function Receipt({ token, data }: { token: string; data: ReceiptData }) {
   const [supabase] = useState(createClient);
-  const [details, setDetails] = useState(false);
   const [ratingOpen, setRatingOpen] = useState(false);
   const [rating, setRating] = useState(0);
   const [note, setNote] = useState('');
   const [submitted, setSubmitted] = useState(Boolean(data.has_visit_rating));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState(false);
 
   const vars = themeVars(data.menu_theme_key, {
     primary: data.brand_primary, accent: data.brand_accent,
   });
   const reviewUrl = googleReviewHref(data.review_url);
   const action = { background: 'var(--action)', color: 'var(--on-action)' };
+  const lineTotal = data.lines.reduce((sum, item) => sum + Number(item.total_paise), 0);
 
   async function submitRating() {
     if (!rating || busy || submitted) return;
@@ -75,74 +79,54 @@ export function Receipt({ token, data }: { token: string; data: ReceiptData }) {
   return (
     <div className="themed min-h-dvh px-4 py-6 sm:py-10" style={vars as React.CSSProperties}>
       <main className="mx-auto max-w-md space-y-4">
-        <header className="flex items-center gap-3 px-1">
-          {data.logo_url && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={data.logo_url} alt="" width={48} height={48} className="size-12 shrink-0 rounded-xl object-cover" />
-          )}
-          <div className="min-w-0">
-            <h1 className="break-words text-xl font-bold text-ink-900">{data.restaurant_name}</h1>
-            <p className="text-sm text-ink-500">
-              {[data.branch_name, data.table_label ? `Table ${data.table_label}` : null].filter(Boolean).join(' · ')}
-            </p>
-          </div>
+        <header className="flex items-center justify-between gap-3 px-1">
+          <h1 className="text-2xl font-bold text-ink-900">Receipt</h1>
+          <span className="rounded-full bg-ok-tint px-4 py-2 text-sm font-bold text-ok">✓ Paid</span>
         </header>
 
-        <section className="surface overflow-hidden rounded-2xl border border-ink-200 shadow-sm" aria-label="Paid bill">
-          <div className="p-5 text-center">
-            <div className="mx-auto grid size-14 place-items-center rounded-full bg-ok-tint text-3xl font-bold text-ok ring-1 ring-ok-soft" aria-hidden="true">✓</div>
-            <p className="mt-3 text-sm font-semibold text-ok">Paid</p>
-            <p className="mt-1 break-words text-4xl font-bold tabular tracking-tight text-ink-900">{formatPaise(data.total_paise)}</p>
-            <p className="mt-2 text-sm font-medium text-ok">
-              {data.payment_methods.length ? 'Payment confirmed by the restaurant.' : 'Bill settled by the restaurant.'}
-            </p>
+        <section className="relative overflow-hidden rounded-t-sm bg-white px-4 py-6 text-neutral-900 shadow-lg sm:px-6" aria-label="Paid bill"
+          style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', borderBottom: '5px dotted #dedbd5' }}>
+          <div className="text-center">
+            <h2 className="break-words text-xl font-extrabold uppercase tracking-wide sm:text-2xl">{data.restaurant_name}</h2>
+            {data.branch_address && <p className="mt-2 break-words text-xs leading-relaxed">{data.branch_address}</p>}
+            {data.gstin && <p className="mt-1 break-words text-xs">GSTIN: {data.gstin}</p>}
           </div>
-          <div className="border-t border-ink-100 px-5 py-4">
-            <dl className="space-y-2 text-sm">
-              <div className="flex justify-between gap-4">
-                <dt className="text-ink-500">{data.invoice_number ? 'Bill number' : 'Receipt number'}</dt>
-                <dd className="break-all text-right font-medium tabular text-ink-900">{data.invoice_number ?? data.receipt_number}</dd>
-              </div>
-              {data.payment_methods.length > 0 && (
-                <div className="flex justify-between gap-4">
-                  <dt className="text-ink-500">Payment</dt>
-                  <dd className="text-right font-medium text-ink-900">{data.payment_methods.map((m) => METHOD[m] ?? m).join(' + ')}</dd>
-                </div>
-              )}
-            </dl>
-            <button type="button" aria-expanded={details} aria-controls="receipt-details"
-              onClick={() => setDetails((open) => !open)}
-              className="mt-4 min-h-[48px] w-full rounded-xl px-4 py-3 text-sm font-semibold" style={action}>
-              {details ? 'Hide receipt' : 'View receipt'}
-            </button>
-            <div id="receipt-details" hidden={!details} className="mt-4 border-t border-dashed border-ink-200 pt-4">
-              <div className="flex flex-wrap justify-between gap-2 text-xs text-ink-500">
-                <span className="break-all tabular">{data.receipt_number}</span>
-                <time dateTime={data.issued_at} className="tabular">{new Date(data.issued_at).toLocaleString('en-IN', {
-                  day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-                })}</time>
-              </div>
-              {data.branch_address && <p className="mt-2 text-xs text-ink-500">{data.branch_address}</p>}
-              {data.branch_phone && <a href={`tel:${data.branch_phone}`} className="text-xs text-ink-500 underline">{data.branch_phone}</a>}
-              <ul className="mt-3 divide-y divide-ink-100">
-                {data.lines.map((l, i) => (
-                  <li key={`${l.description}-${i}`} className="flex items-start gap-3 py-2 text-sm">
-                    <span className="shrink-0 tabular text-ink-500">{l.quantity}×</span>
-                    <span className="min-w-0 flex-1 break-words text-ink-900">
-                      {l.description}
-                      {(l.variant || l.addons) && <span className="block text-xs text-ink-500">{[l.variant, l.addons].filter(Boolean).join(' · ')}</span>}
-                    </span>
-                    <span className="shrink-0 tabular text-ink-900">{formatPaise(l.total_paise)}</span>
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-3 flex justify-between gap-3 border-t border-ink-200 pt-3">
-                <span className="font-medium text-ink-900">Total paid</span>
-                <span className="font-semibold tabular text-ink-900">{formatPaise(data.total_paise)}</span>
-              </div>
-            </div>
+          <div className="my-4 border-t-2 border-dashed border-neutral-400" />
+          <h3 className="text-center text-base font-bold tracking-wide">PAYMENT RECEIPT</h3>
+          <dl className="mt-4 space-y-1 text-xs sm:text-sm">
+            <div className="flex gap-2"><dt className="shrink-0">Bill:</dt><dd className="min-w-0 break-all">{data.invoice_number ?? data.receipt_number}</dd></div>
+            {data.table_label && <div className="flex gap-2"><dt>Table:</dt><dd className="break-words">{data.table_label}</dd></div>}
+            <div className="flex gap-2"><dt>Date:</dt><dd><time dateTime={data.issued_at}>{receiptDate(data.issued_at, data.timezone)}</time></dd></div>
+          </dl>
+          <div className="my-4 border-t-2 border-dashed border-neutral-400" />
+          <table className="w-full table-fixed text-xs sm:text-sm">
+            <thead className="border-b-2 border-dashed border-neutral-400">
+              <tr><th scope="col" className="w-[52%] pb-2 text-left">ITEM</th><th scope="col" className="w-[13%] pb-2 text-center">QTY</th><th scope="col" className="w-[35%] pb-2 text-right">AMOUNT</th></tr>
+            </thead>
+            <tbody>
+              {data.lines.map((l, i) => (
+                <tr key={i} className="align-top">
+                  <td className="break-words py-2 pr-1">{l.description}{(l.variant || l.addons) && <span className="block text-[11px] text-neutral-600">{[l.variant, l.addons].filter(Boolean).join(' · ')}</span>}</td>
+                  <td className="break-words py-2 text-center">{l.quantity}</td>
+                  <td className="break-words py-2 text-right tabular-nums">{formatPaise(l.total_paise)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="mt-2 space-y-2 border-t-2 border-dashed border-neutral-400 pt-4 text-xs sm:text-sm">
+            <div className="flex justify-between gap-2"><span>Item total</span><span className="text-right">{formatPaise(lineTotal)}</span></div>
+            {lineTotal !== Number(data.total_paise) && <div className="flex justify-between gap-2"><span>Net bill adjustments</span><span className="text-right">{formatPaise(Number(data.total_paise) - lineTotal)}</span></div>}
+            <div className="flex items-baseline justify-between gap-2 text-base font-bold sm:text-lg"><span>TOTAL PAID</span><span className="min-w-0 break-words text-right tabular-nums">{formatPaise(data.total_paise)}</span></div>
           </div>
+          {data.payment_methods.length > 0 && <p className="mt-5 break-words text-xs sm:text-sm">Payment method: {data.payment_methods.map(m => METHOD[m] ?? m).join(' + ')}</p>}
+          <p className="mt-5 text-center text-sm font-bold text-green-800">PAID • Restaurant confirmed</p>
+          <p className="mt-4 break-words text-center text-xs sm:text-sm">{data.thank_you_message || 'Thank you! Visit again.'}</p>
         </section>
+        <button type="button" className="min-h-[52px] w-full rounded-xl px-4 py-3 text-base font-bold shadow-sm" style={action}
+          onClick={() => { setDownloadError(false); try { downloadReceiptPdf(data); } catch { setDownloadError(true); } }}>
+          <span aria-hidden="true" className="mr-2">↓</span>Download PDF
+        </button>
+        {downloadError && <p role="alert" className="text-xs text-err">Could not download your receipt. Please try again.</p>}
 
         <section className="surface rounded-2xl border border-ink-200 p-5">
           <h2 className="text-lg font-bold text-ink-900">How was your meal?</h2>
@@ -154,7 +138,7 @@ export function Receipt({ token, data }: { token: string; data: ReceiptData }) {
                 // even if Supabase is offline or the browser blocks popups.
                 void supabase.rpc('record_review_click', { p_token: token, p_source: 'receipt' }).then(() => undefined, () => undefined);
               }}
-              className="mt-4 flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-4 py-3 text-center text-sm font-semibold" style={action}>
+              className="mt-4 flex min-h-[48px] items-center justify-center gap-2 rounded-xl border-2 px-4 py-3 text-center text-sm font-semibold" style={{ borderColor: 'var(--action)', color: 'var(--action)' }}>
               Write a Google review <span aria-hidden="true">↗</span>
             </a>
           )}
@@ -195,7 +179,6 @@ export function Receipt({ token, data }: { token: string; data: ReceiptData }) {
             </>
           )}
         </section>
-        {data.thank_you_message && <p className="text-center text-sm text-ink-600">{data.thank_you_message}</p>}
         <footer className="pb-4 text-center text-xs text-ink-500">Keep this link to reopen your receipt later.</footer>
       </main>
     </div>

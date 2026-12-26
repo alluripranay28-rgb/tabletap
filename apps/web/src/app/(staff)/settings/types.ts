@@ -29,6 +29,10 @@ export type BranchRow = {
   operating_hours: OpeningHourRow[] | null;
   timezone: string;
   address_line1: string | null;
+  address_line2?: string | null;
+  state?: string | null;
+  postal_code?: string | null;
+  gstin?: string | null;
   city: string | null;
   latitude: number | null;
   longitude: number | null;
