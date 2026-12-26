@@ -81,7 +81,9 @@ export function ReviewsSection({
       )}
 
       <ul className="space-y-4">
-        {branches.map((b) => (
+        {branches.map((b) => {
+          const branchFeedback = feedback[b.id];
+          return (
           <li key={b.id} className="rounded-lg border border-ink-200 p-3">
             <div className="mb-2 flex items-center gap-2">
               <span className="font-medium text-ink-900">{b.name}</span>
@@ -120,17 +122,17 @@ export function ReviewsSection({
             <div className="mt-4 border-t border-ink-200 pt-3">
               <button type="button" onClick={() => void loadFeedback(b.id)} disabled={feedbackBusy !== null}
                 className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium disabled:opacity-50">
-                {feedbackBusy === b.id ? 'Loading…' : feedback[b.id] ? 'Refresh private feedback' : 'View private visit ratings'}
+                {feedbackBusy === b.id ? 'Loading…' : branchFeedback ? 'Refresh private feedback' : 'View private visit ratings'}
               </button>
               {feedbackError === b.id && <p role="alert" className="mt-2 text-xs text-err">Could not load ratings. Try again.</p>}
-              {feedback[b.id] && (
+              {branchFeedback && (
                 <div className="mt-3 space-y-2 text-sm">
                   <p className="font-semibold text-ink-900">
-                    {feedback[b.id].count === 0 ? 'No private ratings yet' : `${feedback[b.id].average} / 5 · ${feedback[b.id].count} visit ratings`}
+                    {branchFeedback.count === 0 ? 'No private ratings yet' : `${branchFeedback.average} / 5 · ${branchFeedback.count} visit ratings`}
                   </p>
-                  {feedback[b.id].recent.length > 0 && (
+                  {branchFeedback.recent.length > 0 && (
                     <ul className="divide-y divide-ink-200">
-                      {feedback[b.id].recent.map((entry, index) => (
+                      {branchFeedback.recent.map((entry, index) => (
                         <li key={`${entry.created_at}-${index}`} className="py-2">
                           <div className="flex flex-wrap justify-between gap-2">
                             <span className="font-medium text-ink-900">{entry.rating} / 5</span>
@@ -140,7 +142,8 @@ export function ReviewsSection({
                           </div>
                           {entry.note && <p className="mt-1 whitespace-pre-wrap break-words text-ink-700">{entry.note}</p>}
                         </li>
-                      ))}
+                        );
+        })}
                     </ul>
                   )}
                 </div>
