@@ -11,6 +11,8 @@
 import { currentWindow, isOpenNow, todayWindow, formatClock }
   from '../packages/shared/src/opening-hours.ts';
 
+import { googleReviewHref } from '../apps/web/src/lib/google-review-link.ts';
+
 let pass = 0, fail = 0;
 const t = (name, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -59,6 +61,17 @@ t('11:00 reads as morning',  formatClock('11:00'), '11:00 am');
 t('23:30 reads as evening',  formatClock('23:30'), '11:30 pm');
 t('00:30 is half past twelve at night', formatClock('00:30'), '12:30 am');
 t('12:00 is noon, not midnight',        formatClock('12:00'), '12:00 pm');
+
+
+// Direct Google review form links, safe legacy Maps links, no arbitrary redirects.
+t('Google Business Profile review form', googleReviewHref('https://g.page/r/test/review'), 'https://g.page/r/test/review');
+t('Google Place ID review form', googleReviewHref('https://search.google.com/local/writereview?placeid=ChIJExample'), 'https://search.google.com/local/writereview?placeid=ChIJExample');
+t('legacy Google review form', googleReviewHref('https://g.page/restaurant/review'), 'https://g.page/restaurant/review');
+t('Maps short share link', googleReviewHref('https://maps.app.goo.gl/test123'), 'https://maps.app.goo.gl/test123');
+t('Google Maps listing', googleReviewHref('https://www.google.com/maps/place/Restaurant'), 'https://www.google.com/maps/place/Restaurant');
+for (const invalid of [null, '', 'javascript:alert(1)', 'http://g.page/r/test/review', 'https://g.page.evil.example/r/test/review', 'https://g.page@evil.example/r/test/review', 'https://www.google.com/url?q=https://evil.example', 'https://g.page:8443/r/test/review', 'https://search.google.com/local/writereview']) {
+  t('Refuses unsafe or malformed link: ' + invalid, googleReviewHref(invalid), null);
+}
 
 console.log(`\n${pass + fail} checks · ${pass} passed${fail ? ` · ${fail} FAILED` : ''}`);
 process.exit(fail ? 1 : 0);
