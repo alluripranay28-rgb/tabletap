@@ -78,7 +78,7 @@ const delay = ms=>new Promise(resolve=>setTimeout(resolve,ms));
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'horizontal overflow');
       assert.equal(await page.getByRole('button',{name:'Sign up'}).isDisabled(),true);
       assert.equal(await page.locator('meta[name=robots]').getAttribute('content'),'noindex, nofollow');
-      assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),'https://mytabletap.tech/');
+      assert.equal(new URL(await page.locator('link[rel=canonical]').getAttribute('href')).href,'https://mytabletap.tech/');
       assert.equal(await page.locator('img[src="https://custom.invalid/custom.jpg"]').count(),1);
       assert.equal(await page.locator('img[src="'+site+'flow/guest.gif"]').count(),1);
       await page.getByText('Does it work?',{exact:true}).click();

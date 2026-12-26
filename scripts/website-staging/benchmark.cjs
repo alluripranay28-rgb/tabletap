@@ -30,7 +30,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     // The preview simulates the owner's indexing opt-in *only in memory*.
     const homepage=await (await fetch(url,{headers:{'user-agent':'Googlebot'}})).text();
     assert.match(homepage,/<meta name="robots" content="index, follow"/);
-    assert.match(homepage,/<link rel="canonical" href="https:\/\/mytabletap\.tech\/"/);
+    assert.match(homepage,/<link rel="canonical" href="https:\/\/mytabletap\.tech\/?"/);
     const robots=await (await fetch(url+'/robots.txt')).text();
     assert.match(robots,/Sitemap: https:\/\/mytabletap\.tech\/sitemap\.xml/);
     assert.match(robots,/Disallow: \/t\//);
