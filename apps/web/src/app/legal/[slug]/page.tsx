@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getPublishedSite, section, text } from '@/lib/website';
+import { publicPageMetadata } from '@/lib/website-seo';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,8 +14,8 @@ async function findPage(slug: string) {
 }
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
-  const { page } = await findPage((await params).slug);
-  return { title: page?.title ?? 'Not found' };
+  const { site, page } = await findPage((await params).slug);
+  return publicPageMetadata(site, page ?? undefined, !page);
 }
 
 /**
