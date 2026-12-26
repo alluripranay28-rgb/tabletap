@@ -2,37 +2,48 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { GUEST_COOKIE, mintGuestJwt } from '@/lib/session-token';
 
-const sessionIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { readSessionRequest, validSessionToken } from '@/lib/session-request';
+import { sessionRateLimiter } from '@/lib/session-rate-limit';
 const cookieName = (id: string) => `${GUEST_COOKIE}_${id.toLowerCase()}`;
 type Session = { id: string; restaurant_id: string; branch_id: string; table_id: string };
 
 // Never cache authentication material or send it through a shared CDN cache.
-function reply(payload: unknown, status = 200) {
-  return NextResponse.json(payload, { status, headers: { 'Cache-Control': 'no-store' } });
+function reply(payload: unknown, status = 200, retryAfter = 0) {
+  return NextResponse.json(payload, { status, headers: {
+    'Cache-Control': 'no-store, private',
+    ...(retryAfter ? { 'Retry-After': String(retryAfter) } : {}),
+  } });
+}
+function limited(seconds: number) {
+  return reply({ error: 'rate_limited', message: 'Please try again shortly.' }, 429, seconds);
 }
 
 /** QR scan issues a device credential; renewal uses the HttpOnly cookie
  * for that session. New scans never invalidate another device's credential.
  * A legacy explicit session_token can still renew through the old verifier. */
 export async function POST(request: NextRequest) {
-  let body: unknown;
-  try { body = await request.json(); }
-  catch { return reply({ error: 'invalid_body' }, 400); }
-
-  const { public_code: publicCode, session_id: sessionId, session_token: sessionToken, guest_count: guestCount } =
-    (body ?? {}) as Record<string, unknown>;
+  const incoming = sessionRateLimiter.incoming();
+  if (incoming) return limited(incoming);
+  const body = await readSessionRequest(request);
+  if ('error' in body) return reply({ error: body.error }, body.status);
+  const retry = body.kind === 'scan' ? sessionRateLimiter.scan(body.code) : sessionRateLimiter.renew(body.sessionId);
+  if (retry) return limited(retry);
   const service = createServiceClient();
 
   let session: Session;
   let deviceToken: string | null = null;
   let payload: unknown = null;
 
-  if (typeof publicCode === 'string' && publicCode.length > 0) {
+  if (body.kind === 'scan') {
     const { data, error } = await service.rpc('open_guest_device', {
-      p_public_code: publicCode,
-      p_guest_count: typeof guestCount === 'number' ? guestCount : null,
+      p_public_code: body.code,
+      p_guest_count: body.guestCount,
     });
-    if (error) return reply({ error: error.hint ?? 'open_failed', message: error.message }, 400);
+    if (error) {
+      if (error.hint === 'qr_inactive') return reply({ error: 'qr_inactive', message: 'This QR code is not active.' }, 400);
+      if (error.hint === 'restaurant_inactive') return reply({ error: 'restaurant_inactive', message: 'This restaurant is not currently active.' }, 400);
+      return reply({ error: 'open_failed' }, 503);
+    }
     const result = data as {
       session_id: string;
       session_token: string;
@@ -49,20 +60,21 @@ export async function POST(request: NextRequest) {
     const { session_token, ...safePayload } = result;
     deviceToken = session_token;
     payload = safePayload;
-  } else if (typeof sessionId === 'string' && sessionIdPattern.test(sessionId)) {
+  } else {
+    const { sessionId, legacyToken } = body;
     const cookie = request.cookies.get(cookieName(sessionId))?.value;
-    const token = cookie ?? (typeof sessionToken === 'string' ? sessionToken : null);
-    if (!token || token.length > 128) return reply({ error: 'invalid_session_token' }, 401);
+    const token = cookie ?? legacyToken;
+    if (!validSessionToken(token)) return reply({ error: 'invalid_session_token' }, 401);
     const { data, error } = await service.rpc('renew_guest_device', {
       p_session_id: sessionId, p_token: token,
     });
     if (error) return reply({ error: 'renewal_unavailable' }, 503);
     if (data) session = data as Session;
-    else if (!cookie && typeof sessionToken === 'string') {
+    else if (cookie === undefined && legacyToken !== null) {
       // Phase-1 explicit API clients can still use the pre-migration verifier.
       // Never fall back for an expired or revoked new cookie.
       const { data: ok, error: verifyError } = await service.rpc('verify_session_token', {
-        p_session_id: sessionId, p_token: sessionToken,
+        p_session_id: sessionId, p_token: legacyToken,
       });
       if (verifyError) return reply({ error: 'renewal_unavailable' }, 503);
       if (ok !== true) return reply({ error: 'invalid_session_token' }, 401);
@@ -71,7 +83,7 @@ export async function POST(request: NextRequest) {
       if (lookupError || !legacy) return reply({ error: 'session_not_found' }, 401);
       session = legacy;
     } else return reply({ error: 'invalid_session_token' }, 401);
-  } else return reply({ error: 'public_code_or_session_token_required' }, 400);
+  }
 
   const { token: jwt, expiresAt } = await mintGuestJwt({
     dining_session_id: session.id,

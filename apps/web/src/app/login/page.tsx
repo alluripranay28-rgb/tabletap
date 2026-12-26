@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { LoginForm } from './form';
+import { safeLoginRedirect } from '@/lib/safe-login-redirect';
 
 export default async function LoginPage({
   searchParams,
@@ -21,7 +22,7 @@ export default async function LoginPage({
         </p>
       )}
 
-      <LoginForm next={next ?? '/'} />
+      <LoginForm next={safeLoginRedirect(next)} />
 
       <Link
         href="/reset"

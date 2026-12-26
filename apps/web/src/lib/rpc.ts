@@ -62,12 +62,6 @@ async function call<T>(client: SupabaseClient, fn: string, args: Record<string, 
 
 // --- guest-facing -----------------------------------------------------
 
-export const openTableSession = (client: SupabaseClient, publicCode: string, guestCount?: number) =>
-  call<Record<string, never>>(client, 'open_table_session', {
-    p_public_code: publicCode,
-    p_guest_count: guestCount ?? null,
-  });
-
 export const placeOrder = (
   client: SupabaseClient,
   args: {

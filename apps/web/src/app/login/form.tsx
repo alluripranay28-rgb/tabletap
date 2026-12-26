@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { safeLoginRedirect } from '@/lib/safe-login-redirect';
 
 export function LoginForm({ next }: { next: string }) {
   const router = useRouter();
@@ -22,7 +23,7 @@ export function LoginForm({ next }: { next: string }) {
         setError('That email and password do not match an account.');
         return;
       }
-      router.replace(next);
+      router.replace(safeLoginRedirect(next));
       router.refresh();
     });
   }

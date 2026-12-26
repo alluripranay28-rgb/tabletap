@@ -243,6 +243,16 @@ await test('QR menu resolution cannot mix restaurant, branch or tenant payloads'
 // --- scanning ---------------------------------------------------------
 console.log('\nScanning the table QR');
 
+await test('legacy direct QR entry is denied to browser roles and still available to the service', async () => {
+  await actAsAnon();
+  await expectError(() => db.query("select open_table_session('SG001IND')"), 'permission denied', 'direct anonymous entry');
+  await actAs(AUTH.owner);
+  await expectError(() => db.query("select open_table_session('SG001IND')"), 'permission denied', 'direct authenticated entry');
+  await actAsService();
+  const grants = await one("select has_function_privilege('service_role','open_table_session(text,smallint)','execute') as server, has_function_privilege('anon','open_table_session(text,smallint)','execute') as anon, has_function_privilege('authenticated','open_table_session(text,smallint)','execute') as staff");
+  assert(grants.server && !grants.anon && !grants.staff, 'only server can enter via legacy RPC');
+});
+
 await test('an unknown QR code is refused', async () => {
   await actAsService();
   await expectError(() => db.query(`select open_table_session('NOPE000XXX')`),
@@ -5084,7 +5094,8 @@ await test('replacing a code needs a reason, and keeps the old row', async () =>
 });
 
 await test('a retired code cannot open a session', async () => {
-  await actAsGuest(null);
+  // Session opening now always runs through the service entry point.
+  await actAsService();
   await expectError(() => db.query(`select open_table_session($1, 2::smallint)`, [qrCodeBefore]),
     'QR', 'a sticker whose code was retired stops working, which is the point of retiring it');
 });
@@ -5138,9 +5149,10 @@ await test('a waiter can place an order for a guest at the table', async () => {
                           where t.branch_id = $1 and t.state = 'available' limit 1`, [BRANCH]);
   const item = await one(`select id from menu_items where is_active and is_available limit 1`);
 
-  await actAs(AUTH.waiter1);
+  // Seat the guests through the server, then test the waiter ordering role.
   const sess = await one(`select open_table_session($1, 2::smallint) as r`, [tbl.public_code]);
   const sessionId = sess.r.session_id;
+  await actAs(AUTH.waiter1);
 
   // No coordinates at all: a waiter's tablet is behind the counter, and the
   // geofence is not what decides whether they may order.
