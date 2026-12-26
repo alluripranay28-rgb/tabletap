@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import type { NextConfig } from 'next';
+import { websiteMediaPatterns } from './src/lib/website-media';
 
 const config: NextConfig = {
   reactStrictMode: true,
@@ -16,6 +17,23 @@ const config: NextConfig = {
 
   // Nothing here serves user-uploaded HTML, and these cost nothing.
   poweredByHeader: false,
+
+  // Existing self-hosted Next/Sharp optimiser, public marketing media only.
+  // Bounded cache and response sizes keep it suitable for the current VPS.
+  images: {
+    remotePatterns: websiteMediaPatterns(process.env.NEXT_PUBLIC_SUPABASE_URL),
+    localPatterns: [],
+    maximumRedirects: 0,
+    maximumResponseBody: 10_485_760,
+    maximumDiskCacheSize: 128_000_000,
+    minimumCacheTTL: 3_600,
+    dangerouslyAllowLocalIP: false,
+    dangerouslyAllowSVG: false,
+    formats: ['image/webp'],
+    // Largest source/crop is 1200px; avoid oversized variants or cache churn.
+    deviceSizes: [256, 384, 640, 750, 828, 1080, 1200],
+    imageSizes: [32, 48, 64, 96, 128],
+  },
 
   async headers() {
     return [

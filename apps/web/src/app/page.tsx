@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { getImageProps } from 'next/image';
+import { websiteArtwork } from '@/lib/website-media';
 import { redirect } from 'next/navigation';
 import { ROLE_HOME } from '@tabletap/shared';
 import { getStaffIdentity, isPlatformAdmin } from '@/lib/auth';
@@ -200,6 +202,13 @@ function Hero({ home, animate }: { home: SiteDoc; animate: boolean }) {
   const cta = text(home, 'cta_label');
   const ctaHref = text(home, 'cta_href');
   const art = text(home, 'hero_image');
+  const artwork = websiteArtwork(art, process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const hero = artwork?.kind === 'hero' ? artwork : null;
+  const heroImage = hero ? getImageProps({
+    src: art, alt: '', width: hero.width, height: hero.height,
+    sizes: '(min-width: 1024px) 254px, 224px', loading: 'eager',
+    fetchPriority: 'high',
+  }).props : null;
   /* Centred while the picture is below the words; left-aligned once it
      moves beside them, because a centred paragraph next to a picture
      leaves a ragged edge down the middle of the page. */
@@ -260,8 +269,11 @@ function Hero({ home, animate }: { home: SiteDoc; animate: boolean }) {
       {art && (
         <Reveal enabled={animate} delay={120}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={art} alt="" aria-hidden="true" loading="eager" decoding="async"
-               className="mx-auto max-h-[30rem] w-auto max-w-full rounded-[28px] shadow-2xl lg:max-h-[34rem]" />
+          <img {...heroImage} src={heroImage?.src ?? art} alt="" aria-hidden="true"
+               loading="eager" fetchPriority="high" decoding="async"
+               style={hero ? { aspectRatio: '700 / 1500',
+                 width: 'min(100%, 700px, calc(var(--hero-height) * 7 / 15))', height: 'auto' } : undefined}
+               className="mx-auto max-h-[30rem] w-auto max-w-full rounded-[28px] shadow-2xl lg:max-h-[34rem] [--hero-height:30rem] lg:[--hero-height:34rem]" />
         </Reveal>
       )}
       </div>
@@ -341,15 +353,29 @@ function CallToAction({ animate, name }: { animate: boolean; name: string }) {
 /** One column at a phone's width, two on a tablet, three on a desktop. */
 const GRID = 'grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3';
 
+function CardImage({ src, alt }: { src: string; alt: string }) {
+  const artwork = websiteArtwork(src, process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const image = artwork?.kind === 'card' ? getImageProps({
+    src, alt, width: artwork.width, height: artwork.height,
+    sizes: '(min-width: 1152px) 356px, (min-width: 1024px) 31vw, (min-width: 640px) 47vw, 100vw',
+    loading: 'lazy',
+  }).props : null;
+  // Same 10:7 crop, same lazy-loading behaviour; external and custom CMS
+  // images are still delivered directly by their original source.
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img {...image} src={image?.src ?? src} alt={alt} aria-hidden={alt ? undefined : true}
+         loading="lazy" decoding="async" className="aspect-[10/7] h-auto w-full object-cover" />
+  );
+}
+
 function Card({ children, media, mediaAlt }: {
   children: React.ReactNode; media?: string | null; mediaAlt?: string | null;
 }) {
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-black/5 bg-white/60 shadow-sm">
       {media && (
-        /* eslint-disable-next-line @next/next/no-img-element */
-        <img src={media} alt={mediaAlt ?? ''} aria-hidden={mediaAlt ? undefined : true}
-             loading="lazy" decoding="async" className="aspect-[10/7] w-full object-cover" />
+        <CardImage src={media} alt={mediaAlt ?? ''} />
       )}
       <div className="p-5 sm:p-6">{children}</div>
     </div>
@@ -383,11 +409,8 @@ function Features({ items, home, animate }: {
               {f.media_url ? (
                 /* The drawing carries the meaning; the words below say it
                    again. Marked decorative so a screen reader is not read
-                   the same thing twice.
-                   eslint-disable-next-line @next/next/no-img-element */
-                <img src={f.media_url} alt="" aria-hidden="true"
-                     loading="lazy" decoding="async"
-                     className="aspect-[10/7] w-full object-cover" />
+                   the same thing twice. */
+                <CardImage src={f.media_url} alt="" />
               ) : f.icon ? (
                 <div aria-hidden className="px-5 pt-5 text-2xl sm:px-6 sm:pt-6">{f.icon}</div>
               ) : null}
@@ -422,10 +445,7 @@ function Benefits({ items, animate }: { items: SiteFeature[]; animate: boolean }
           <Stagger key={f.id} animate={animate} index={i}>
             <article className="flex h-full flex-col overflow-hidden rounded-2xl border border-black/5 bg-white/60 shadow-sm">
               {f.media_url && (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img src={f.media_url} alt="" aria-hidden="true"
-                     loading="lazy" decoding="async"
-                     className="aspect-[10/7] w-full object-cover" />
+                <CardImage src={f.media_url} alt="" />
               )}
               <div className="flex gap-3 p-5 sm:p-6">
                 {f.icon && (
