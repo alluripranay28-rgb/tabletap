@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
+import {Receipt, type ReceiptData} from '../../apps/web/src/app/r/[token]/receipt';
 import {OrderTracker, type TrackedOrder} from '../../apps/web/src/app/t/[code]/order-tracker';
 import {GuestLocaleProvider} from '../../apps/web/src/app/t/[code]/locale';
 import {themeVars} from '@tabletap/shared';
@@ -49,4 +50,13 @@ function Fixture(){
     </div>
   </div>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+const receipt: ReceiptData = {
+  restaurant_name: 'Spice Avenue', branch_name: 'Main', table_label: '7', invoice_number: 'SA-INV-581',
+  receipt_number: 'SA-RCP-100', total_paise: 54400, issued_at: '2026-12-26T09:00:00Z',
+  payment_methods: ['upi'], logo_url: null, menu_theme_key: 'classic', brand_primary: '#C2410C',
+  brand_accent: '#F59E0B', thank_you_message: null, branch_address: null, branch_phone: null,
+  review_url: location.pathname.includes('no-google') ? null : 'https://g.page/r/test/review',
+  lines: [{description: 'Paneer Tikka', variant: null, addons: null, quantity: 2, total_paise: 54400}],
+};
+createRoot(document.getElementById('root')!).render(location.pathname.startsWith('/receipt')
+  ? <Receipt token={'r'.repeat(32)} data={receipt}/> : <Fixture/>);
