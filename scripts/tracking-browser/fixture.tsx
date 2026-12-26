@@ -54,7 +54,8 @@ const receipt: ReceiptData = {
   restaurant_name: 'Spice Avenue', branch_name: 'Main', table_label: '7', invoice_number: 'SA-INV-581',
   receipt_number: 'SA-RCP-100', total_paise: 54400, issued_at: '2026-12-26T09:00:00Z',
   payment_methods: ['upi'], logo_url: null, menu_theme_key: 'classic', brand_primary: '#C2410C',
-  brand_accent: '#F59E0B', thank_you_message: null, branch_address: null, branch_phone: null,
+  brand_accent: '#F59E0B', thank_you_message: null, branch_address: 'Madhapur, Hyderabad, Telangana', branch_phone: null,
+  gstin: location.pathname.includes('no-google') ? null : '36ABCDE1234F1Z5', timezone: 'Asia/Kolkata',
   review_url: location.pathname.includes('no-google') ? null : 'https://g.page/r/test/review',
   lines: [{description: 'Paneer Tikka', variant: null, addons: null, quantity: 2, total_paise: 54400}],
 };
