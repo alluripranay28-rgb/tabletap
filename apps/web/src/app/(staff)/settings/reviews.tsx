@@ -142,15 +142,15 @@ export function ReviewsSection({
                           </div>
                           {entry.note && <p className="mt-1 whitespace-pre-wrap break-words text-ink-700">{entry.note}</p>}
                         </li>
-                        );
-        })}
+                      ))}
                     </ul>
                   )}
                 </div>
               )}
             </div>
           </li>
-        ))}
+          );
+        })}
       </ul>
     </Card>
   );
