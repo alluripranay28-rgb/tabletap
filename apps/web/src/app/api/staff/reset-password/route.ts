@@ -127,5 +127,5 @@ export async function POST(request: Request) {
     // rather than thrown: the manager needs to know the reset worked, and
     // separately that the record of it did not.
     ...(auditFailed ? { auditWarning: `Not recorded in the audit log: ${auditFailed.message}` } : {}),
-  });
+  }, { headers: { 'Cache-Control': 'no-store, private' } });
 }

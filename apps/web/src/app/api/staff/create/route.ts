@@ -29,7 +29,7 @@ import { temporaryPassword, RANK } from '@/lib/temporary-password';
  * The same reason /api/staff/reset-password does, and it is the same
  * decision: a new waiter's registered address is often the owner's, or a
  * mailbox nobody opens. An emailed invitation they never receive is not an
- * invitation. So the manager standing next to them reads out three words,
+ * invitation. So the manager standing next to them reads out the temporary password,
  * once, and the new person changes it from their own account screen.
  *
  * WHY THE ROLLBACK MATTERS
@@ -197,5 +197,5 @@ export async function POST(request: Request) {
     // Reported rather than thrown: the hire went through, and the manager
     // needs to know that separately from the record of it not being kept.
     ...(auditFailed ? { auditWarning: `Not recorded in the audit log: ${auditFailed.message}` } : {}),
-  });
+  }, { headers: { 'Cache-Control': 'no-store, private' } });
 }

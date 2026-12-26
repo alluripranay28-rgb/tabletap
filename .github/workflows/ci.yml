@@ -36,6 +36,7 @@ jobs:
 
       - run: npm run test:units
       - run: npm run test:performance
+      - run: npm run test:security
       - run: npm run lint
       - run: npm run typecheck
 
@@ -91,6 +92,7 @@ jobs:
           source <(supabase status -o env 2>/dev/null)
           set +a
           node scripts/test-tracking-realtime.mjs
+          node scripts/test-session-api.mjs
       - name: Stop local stack
         if: always()
         run: supabase stop --no-backup

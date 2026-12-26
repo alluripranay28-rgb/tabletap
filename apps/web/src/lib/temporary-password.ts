@@ -1,20 +1,12 @@
-/**
- * A password a manager can read aloud across a noisy dining room and that is
- * still hard to guess.
- *
- * Two places need one: hiring somebody, and resetting a password for
- * somebody whose registered mailbox nobody opens. They must agree, because
- * the instruction a manager gives — "it's three words, say them back to me"
- * — is the same instruction either way.
- */
+import { randomInt } from 'node:crypto';
+
+/** Three readable groups, with 75 bits from a CSPRNG. No ambiguous 0/O/1/l.
+ * Keep the existing staff handover flow; no dependency or paid service. */
+const alphabet = '23456789abcdefghijkmnpqrstuvwxyz';
 export function temporaryPassword(): string {
-  const words = [
-    'tandoor', 'masala', 'cardamom', 'jasmine', 'mango', 'saffron',
-    'coriander', 'tamarind', 'pepper', 'ginger', 'almond', 'coconut',
-  ];
-  const pick = () => words[Math.floor(Math.random() * words.length)];
-  const digits = String(Math.floor(Math.random() * 9000) + 1000);
-  return `${pick()}-${pick()}-${digits}`;
+  return Array.from({ length: 3 }, () =>
+    Array.from({ length: 5 }, () => alphabet[randomInt(alphabet.length)]).join('')
+  ).join('-');
 }
 
 /**
