@@ -1092,6 +1092,12 @@ await test('the cashier cannot approve without a bank reference', async () => {
     'bank_reference_required', 'blind approval');
 });
 
+await test('a claimed UPI payment does not surface a receipt before approval', async () => {
+  await actAsGuest(sessionId);
+  assertEq((await one('select guest_session_snapshot() as snapshot')).snapshot.receipt_token, null,
+    'a claim is not verified payment');
+});
+
 await test('the cashier verifies the credit and the bill settles', async () => {
   await actAs(AUTH.cashier);
   const r = await one(`select verify_payment($1, true, $2, 'seen in HDFC statement') as r`,
@@ -1150,6 +1156,18 @@ await test('settlement issued a receipt with an unguessable public token', async
   assertEq(r.review_url_snapshot, 'https://g.page/r/spice-garden-indiranagar/review',
     'the review link live at settlement was snapshotted');
   assert(r.payment_methods.includes('upi'), 'payment method recorded');
+});
+
+await test('a committed paid receipt is discoverable only from its own guest session', async () => {
+  await actAsService();
+  const rc = await one('select public_token from receipts where invoice_id = $1', [invoiceId]);
+  await actAsGuest(sessionId);
+  assertEq((await one('select guest_session_snapshot() as snapshot')).snapshot.receipt_token, rc.public_token,
+    'the existing snapshot hands off to the real receipt');
+  await actAsGuest('00000000-0000-0000-0000-0000000000ff');
+  assertEq((await one('select guest_session_snapshot() as snapshot')).snapshot.receipt_token, null, 'unrelated session cannot discover it');
+  await actAsAnon();
+  assertEq((await one('select guest_session_snapshot() as snapshot')).snapshot, null, 'unscoped anon cannot discover it');
 });
 
 await test('the session settled and the responsible waiter was asked to clean the table', async () => {
@@ -1361,6 +1379,14 @@ await test('the cashier counts the cash and the bill settles, with change', asyn
                              from cash_collections cc join shifts s on s.id = cc.shift_id
                             where cc.id = $1`, [cc.id]);
   assertEq(shift.status, 'open', 'attributed to the shift that was open when it was asked for');
+});
+
+await test('verified cash exposes the receipt from its own session too', async () => {
+  await actAsService();
+  const rc = await one('select public_token, session_id from receipts where invoice_id = $1', [mergedInvoiceId]);
+  assert(rc, 'cash settlement issued a receipt');
+  await actAsGuest(rc.session_id);
+  assertEq((await one('select guest_session_snapshot() as snapshot')).snapshot.receipt_token, rc.public_token, 'cash follows the same handoff');
 });
 
 /**
@@ -6578,6 +6604,47 @@ await test('a rival restaurant cannot read or set any of it', async () => {
   await expectError(() => db.query(
     `select set_review_link($1, 'https://g.page/r/x/review', true)`, [BRANCH]),
     'no such branch', 'nor the link');
+});
+
+await test('private feedback is optional, idempotent, and never gates Google', async () => {
+  await actAsService();
+  const prior = await one('select review_url_snapshot, branch_id from receipts where public_token = $1', [REVIEW_TOKEN]);
+  // Private feedback also works if the owner never configured Google.
+  await db.query('update receipts set review_url_snapshot = null where public_token = $1', [REVIEW_TOKEN]);
+  try {
+    await actAsAnon();
+    const before = (await one('select receipt_by_token($1) as r', [REVIEW_TOKEN])).r;
+    assertEq(before.has_visit_rating, false, 'not yet rated');
+    assertEq(before.review_url, null, 'no Google link is needed');
+    await expectError(() => db.query('select submit_visit_rating($1, 0)', [REVIEW_TOKEN]), 'choose a rating', 'reject zero');
+    await expectError(() => db.query('select submit_visit_rating($1, 6)', [REVIEW_TOKEN]), 'choose a rating', 'reject six');
+    await expectError(() => db.query('select submit_visit_rating($1, 3, $2)', [REVIEW_TOKEN, 'x'.repeat(501)]), '500 characters', 'bounded feedback');
+    await expectError(() => db.query('select submit_visit_rating($1, 3)', ['z'.repeat(32)]), 'no such receipt', 'reject guessed token');
+    assertEq((await one('select submit_visit_rating($1, 1, $2) as r', [REVIEW_TOKEN, 'Test private feedback'])).r.submitted, true, 'one star accepted without a Google link');
+    assertEq((await one('select submit_visit_rating($1, 5, $2) as r', [REVIEW_TOKEN, 'Retry should not overwrite'])).r.submitted, true, 'retry acknowledged');
+    await expectError(() => db.query('select * from receipt_visit_ratings'), 'permission denied', 'private notes cannot be read by guests');
+    const after = (await one('select receipt_by_token($1) as r', [REVIEW_TOKEN])).r;
+    assertEq(after.has_visit_rating, true, 'refresh knows feedback was submitted');
+    assertEq(after.note, undefined, 'private feedback is not projected');
+  } finally {
+    await actAsService();
+    await db.query('update receipts set review_url_snapshot = $2 where public_token = $1', [REVIEW_TOKEN, prior.review_url_snapshot]);
+  }
+  const saved = await one('select rating, note from receipt_visit_ratings where receipt_id = (select id from receipts where public_token = $1)', [REVIEW_TOKEN]);
+  assertEq(saved.rating, 1, 'first rating wins');
+  assertEq(saved.note, 'Test private feedback', 'the original comment stays private');
+  await actAsAnon();
+  const receipt = (await one('select receipt_by_token($1) as r', [REVIEW_TOKEN])).r;
+  assertEq(receipt.review_url, prior.review_url_snapshot, 'Google link remains visible even after a low rating');
+  assert(receipt.invoice_number, 'receipt includes bill number');
+  await actAs(AUTH.owner);
+  const summary = (await one('select visit_rating_summary($1) as r', [prior.branch_id])).r;
+  assert(summary.count >= 1, 'owner sees ratings');
+  assert(summary.recent.some((row) => row.note === 'Test private feedback'), 'owner sees private note');
+  await actAs(RIVAL_AUTH);
+  await expectError(() => db.query('select visit_rating_summary($1)', [prior.branch_id]), 'no such branch', 'rival cannot see feedback');
+  await actAs(AUTH.waiter1);
+  await expectError(() => db.query('select visit_rating_summary($1)', [prior.branch_id]), 'not allowed', 'waiter cannot see private feedback');
 });
 
 // --- tenant checks on id arguments (0082) ----------------------------------

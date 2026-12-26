@@ -325,6 +325,7 @@ function GuestAppBody({
   const [openRequests, setOpenRequests] = useState<OpenRequest[]>([]);
 
   const [preview, setPreview] = useState<BillPreview | null>(null);
+  const [receiptToken, setReceiptToken] = useState<string | null>(null);
   const [requestingBill, setRequestingBill] = useState(false);
   const [billError, setBillError] = useState<string | null>(null);
 
@@ -461,6 +462,7 @@ function GuestAppBody({
     const snapshot = data as {
       version?: string | null;
       server_now?: string;
+      receipt_token?: string | null;
       orders: TrackedOrder[];
       preview: BillPreview | null;
       requests: OpenRequest[];
@@ -472,6 +474,7 @@ function GuestAppBody({
     setPreview(snapshot.preview);
     setOpenRequests(snapshot.requests);
     setPayments(snapshot.payments);
+    setReceiptToken(snapshot.receipt_token && /^[A-Za-z0-9_-]{24,64}$/.test(snapshot.receipt_token) ? snapshot.receipt_token : null);
   }, [client, sessionId]);
   const refreshAll = useRefreshQueue(readSnapshot);
 
@@ -484,7 +487,13 @@ function GuestAppBody({
   // A quiet menu/browser need not hold a socket. Existing orders (including
   // shared tables), an active service request or a bill keep it connected.
   // The orders tab always connects, even before the first order is placed.
-  const finished = preview?.session_status === 'closed' || preview?.session_status === 'abandoned';
+  const finished = Boolean(receiptToken) || preview?.session_status === 'closed' || preview?.session_status === 'abandoned';
+
+  // The receipt exists only after committed settlement. Replacing the QR
+  // URL also means refreshing this screen won't start a new dining session.
+  useEffect(() => {
+    if (receiptToken) window.location.replace(`/r/${receiptToken}`);
+  }, [receiptToken]);
   const needsRealtime = !finished && (
     tab === 'orders' || orders.length > 0 || openRequests.length > 0 ||
     payments.length > 0 || Boolean(preview?.bill_requested_at) ||
@@ -1076,6 +1085,20 @@ function GuestAppBody({
     '--brand-primary': restaurant.brand_primary,
     '--brand-accent': restaurant.brand_accent,
   } as React.CSSProperties;
+
+  if (receiptToken) {
+    return (
+      <div className="themed min-h-dvh px-5 py-12" style={palette}>
+        <main className="surface mx-auto max-w-md rounded-2xl border border-ink-200 p-6 text-center">
+          <p role="status" className="font-semibold text-ok">{t('paidInFull')}</p>
+          <a href={`/r/${receiptToken}`} className="mt-4 flex min-h-[48px] items-center justify-center rounded-xl font-semibold"
+             style={{ background: 'var(--action)', color: 'var(--on-action)' }}>
+            View receipt
+          </a>
+        </main>
+      </div>
+    );
+  }
 
   if (stage === 'welcome') {
     const address =

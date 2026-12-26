@@ -22,7 +22,7 @@
   measured ingress controls. Do not claim global or restart-persistent
   limits. Independently tune limits on disposable staging and, before a
   multi-instance deployment, use a shared limiter or verified trusted ingress.
-- Migration 0104 revokes direct legacy opening from anon/authenticated/PUBLIC;
+- Migration 0105 revokes direct legacy opening from anon/authenticated/PUBLIC;
   the server retains access. Current web guest scans use the server endpoint;
   explicitly verify any independently deployed legacy/native clients before
   applying the migration. Existing device credentials and legacy explicit
@@ -32,7 +32,7 @@
   build; CI also exercises real HTTP session route and real private Realtime.
   No production tests, secrets, migrations or WhatsApp calls.
 - Only after explicit deployment approval: verify independently deployed
-  clients, take a backup, reconcile migration history, apply 0104 via the
+  clients, take a backup, reconcile migration history, apply 0105 via the
   existing manual procedure, deploy web and smoke-test. If rolling back,
   retain the revoked grant when possible; restoring browser execute reopens
   the bypass and must be an explicit security-reviewed rollback.
