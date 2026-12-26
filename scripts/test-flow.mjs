@@ -6471,6 +6471,20 @@ await test('a guest can open their own receipt with nothing but its token', asyn
   assert(r.r.restaurant_name, 'and who to thank');
 });
 
+await test('receipt returns the immutable invoice identity rather than mutable settings', async () => {
+  await actAsService();
+  const expected = await one(`select i.restaurant_name_snapshot as name,
+      nullif(btrim(i.branch_address_snapshot), '') as address, i.gstin_snapshot as gstin,
+      i.table_label_snapshot as table_label
+    from receipts r join invoices i on i.id = r.invoice_id where r.public_token = $1`, [REVIEW_TOKEN]);
+  await actAsGuest('00000000-0000-0000-0000-0000000000ff');
+  const {r} = await one(`select receipt_by_token($1) as r`, [REVIEW_TOKEN]);
+  assertEq(r.restaurant_name, expected.name, 'invoice restaurant snapshot');
+  assertEq(r.branch_address, expected.address, 'invoice address snapshot');
+  assertEq(r.gstin, expected.gstin, 'invoice GSTIN snapshot');
+  assertEq(r.table_label, expected.table_label, 'invoice table snapshot');
+});
+
 await test('the receipt gives away nothing that leads to another one', async () => {
   await actAsGuest('00000000-0000-0000-0000-0000000000ff');
   const r = await one(`select receipt_by_token($1) as r`, [REVIEW_TOKEN]);

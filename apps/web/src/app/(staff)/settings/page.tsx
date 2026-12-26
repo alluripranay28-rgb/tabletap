@@ -48,7 +48,7 @@ export default async function SettingsPage() {
       .maybeSingle(),
     supabase
       .from('branches')
-      .select('id, name, address_line1, city, latitude, longitude, geofence_radius_m, geofence_enabled, geofence_max_accuracy_m, google_review_url, google_review_enabled, operating_hours, timezone')
+      .select('id, name, address_line1, address_line2, city, state, postal_code, gstin, latitude, longitude, geofence_radius_m, geofence_enabled, geofence_max_accuracy_m, google_review_url, google_review_enabled, operating_hours, timezone')
       .order('name'),
     supabase.from('upi_configs').select('*').eq('is_current', true),
     supabase.from('whatsapp_settings').select('*').eq('restaurant_id', identity.restaurantId).maybeSingle(),
