@@ -34,9 +34,9 @@ function observerForViewport() {
  * which is the right failure.
  */
 export function Reveal({
-  children, delay = 0, enabled = true,
-}: { children: ReactNode; delay?: number; enabled?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
+  children, delay = 0, enabled = true, as: Element = 'div', className,
+}: { children: ReactNode; delay?: number; enabled?: boolean; as?: 'div' | 'li'; className?: string }) {
+  const ref = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
@@ -54,11 +54,12 @@ export function Reveal({
     return () => observer.unobserve(el);
   }, [enabled]);
 
-  if (!enabled) return <>{children}</>;
+  if (!enabled && Element === 'div' && !className) return <>{children}</>;
 
   return (
-    <div ref={ref} className="reveal" style={delay ? { transitionDelay: `${delay}ms` } : undefined}>
+    <Element ref={(el: HTMLElement | null) => { ref.current = el; }} className={[enabled && 'reveal', className].filter(Boolean).join(' ')}
+             style={enabled && delay ? { transitionDelay: `${delay}ms` } : undefined}>
       {children}
-    </div>
+    </Element>
   );
 }

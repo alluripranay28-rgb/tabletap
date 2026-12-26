@@ -650,3 +650,28 @@ body {
     transition: none;
   }
 }
+
+/* Marketing accessibility, scoped so restaurant and staff themes stay intact. */
+.marketing-site .reveal:focus-within {
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
+.marketing-site :is(a, button, summary):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.marketing-site .site-skip-link {
+  position: fixed;
+  left: 1rem;
+  top: 1rem;
+  z-index: 100;
+  transform: translateY(-200%);
+  padding: .75rem 1rem;
+  border-radius: .5rem;
+  background: #fff;
+  color: #0b1f3b;
+  font-weight: 600;
+}
+.marketing-site .site-skip-link:focus { transform: none; }
+.marketing-site #main-content { scroll-margin-top: 6rem; }

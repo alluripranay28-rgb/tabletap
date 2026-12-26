@@ -37,6 +37,11 @@ const config: NextConfig = {
 
   async headers() {
     return [
+      // Protect private guest tokens, staff, admin and API responses, including redirects.
+      {
+        source: '/:private(api|t|r|login|reset|account|admin|offline|attendance|cashier|closing|diary|inventory|kitchen|manager|menu|offers|owner|reports|settings|staff|support|waiter)/:path*',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+      },
       {
         source: '/:path*',
         headers: [

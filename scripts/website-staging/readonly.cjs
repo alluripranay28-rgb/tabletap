@@ -2,6 +2,10 @@
 // No production auth, private database queries, writes, worker or service key.
 const fs=require('node:fs');
 const publication=JSON.parse(fs.readFileSync(process.env.STAGING_PUBLICATION,'utf8'));
+// Preview the existing CMS indexing switch without persisting changes anywhere.
+if(process.env.STAGING_SEO_OPT_IN==='1'){
+  publication.snapshot.documents.seo={...publication.snapshot.documents.seo,index:true};
+}
 const db='https://jpqdsybyovomkaisrlmp.supabase.co';
 const originalFetch=globalThis.fetch;
 globalThis.fetch=async(input,init)=>{

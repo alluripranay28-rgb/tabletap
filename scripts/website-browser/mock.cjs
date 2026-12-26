@@ -7,13 +7,17 @@ const snapshot = {
       subhead:'Guests read the menu, order and pay from their phones.',
       hero_image:site+'screens/guest-welcome.jpg', cta_label:'See what changes', cta_href:'#features'},
     header: {links:[{label:'What changes',href:'#features'},{label:'Questions',href:'#faq'}]},
-    seo: {title:'TableTap – test publication', index:false},
+    seo: {title:'TableTap – test publication', index: process.env.WEBSITE_TEST_INDEX === 'yes'},
+    controls: {maintenance_mode: process.env.WEBSITE_TEST_MAINTENANCE === 'yes'},
     animations: {enabled:true},
   },
   features: [
     {id:'1',title:'Fewer things to get wrong',body:'Our features',category:'benefit',media_url:site+'brand/fewer-mistakes.webp'},
+    {id:'journey-1',title:'Scan the table',body:'Open the menu',category:'journey'},
+    {id:'journey-2',title:'Order food',body:'Send to kitchen',category:'journey'},
     {id:'2',title:'The kitchen hears it',body:'Our kitchen',category:'feature',media_url:'https://custom.invalid/custom.jpg'},
   ],
+  legal_pages:[{id:'legal',slug:'privacy',title:'Privacy policy',body:'Published public privacy policy.',effective_from:null}],
   showcase:[{id:'video',title:'A real order',caption:'Animation',kind:'video',media_url:site+'flow/guest.gif',media_alt:'Demo recording'}],
   faqs:[{id:'faq',question:'Does it work?',answer:'Yes.'}],
 };

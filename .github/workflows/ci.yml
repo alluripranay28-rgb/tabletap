@@ -103,7 +103,7 @@ jobs:
   # Real production-mode staging, isolated on the runner. No service role,
   # no writes to hosted Supabase, no WhatsApp/worker, no live deployment.
   website-staging:
-    if: github.event_name == 'pull_request' && github.head_ref == 'dev/website-performance'
+    if: github.event_name == 'pull_request' && (github.head_ref == 'dev/website-performance' || github.head_ref == 'dev/phase5-accessibility-seo')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -129,7 +129,7 @@ jobs:
           npm install --no-save --package-lock=false --ignore-scripts lighthouse@13.0.1 playwright@1.62.1
           npx playwright install --with-deps chromium
           echo "CHROME_PATH=$(node -e 'console.log(require("playwright").chromium.executablePath())')" >> "$GITHUB_ENV"
-      - name: Mobile Lighthouse 95+ release gate
+      - name: Mobile performance, accessibility and SEO Lighthouse 95+ gate
         run: node scripts/website-staging/benchmark.cjs
       - name: Save benchmark summary
         if: always()
