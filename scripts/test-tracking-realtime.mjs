@@ -34,14 +34,26 @@ async function staff(role,id){
   unwrap(await client.auth.signInWithPassword({email,password}),'local staff login');clients.push(client);return client;
 }
 async function subscribe(g){
-  const channel=g.client.channel('session:'+g.id,{config:{private:true}})
-    .on('broadcast',{event:'event'},message=>g.events.push(message.payload));
-  await new Promise((resolve,reject)=>{
-    const guard=setTimeout(()=>reject(Error('Private channel timed out')),15000);
-    channel.subscribe(status=>{if(status==='SUBSCRIBED'){clearTimeout(guard);resolve();}
-      else if(['CHANNEL_ERROR','TIMED_OUT'].includes(status)){clearTimeout(guard);reject(Error('Private channel '+status));}});
-  });
-  return channel;
+  // The disposable stack restarts its gateway during db reset. A socket may
+  // briefly fail before the gateway is listening, even after PostgREST works.
+  // Retry only the initial subscription, never event delivery or assertions.
+  let last;
+  for(let attempt=1;attempt<=4;attempt++){
+    const channel=g.client.channel('session:'+g.id,{config:{private:true}})
+      .on('broadcast',{event:'event'},message=>g.events.push(message.payload));
+    try{
+      await new Promise((resolve,reject)=>{
+        const guard=setTimeout(()=>reject(Error('Private channel timed out')),15000);
+        channel.subscribe((status,error)=>{if(status==='SUBSCRIBED'){clearTimeout(guard);resolve();}
+          else if(['CHANNEL_ERROR','TIMED_OUT'].includes(status)){clearTimeout(guard);reject(Error('Private channel '+status+(error?.message?' '+error.message:'')));}});
+      });
+      return channel;
+    }catch(error){
+      last=error;await g.client.removeChannel(channel);
+      if(attempt<4){console.warn('Local Realtime initial join retry',attempt,error.message);await sleep(attempt*2000);}
+    }
+  }
+  throw last;
 }
 const snapshot=async g=>rpc(g.client,'guest_session_snapshot');
 async function bothEvent(a,b,key,subject){
