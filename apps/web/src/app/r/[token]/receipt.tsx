@@ -42,6 +42,7 @@ const METHOD: Record<string, string> = {
  */
 export function Receipt({ token, data }: { token: string; data: ReceiptData }) {
   const [supabase] = useState(createClient);
+  const [receiptOpen, setReceiptOpen] = useState(false);
   const [ratingOpen, setRatingOpen] = useState(false);
   const [rating, setRating] = useState(0);
   const [note, setNote] = useState('');
@@ -84,6 +85,19 @@ export function Receipt({ token, data }: { token: string; data: ReceiptData }) {
           <span className="rounded-full bg-ok-tint px-4 py-2 text-sm font-bold text-ok">✓ Paid</span>
         </header>
 
+        <section className="surface rounded-2xl border border-ink-200 p-5 text-center shadow-sm" aria-label="Payment confirmation">
+          <div className="mx-auto grid size-14 place-items-center rounded-full bg-ok-tint text-3xl font-bold text-ok" aria-hidden="true">✓</div>
+          <p className="mt-3 text-sm font-semibold text-ok">Payment successful</p>
+          <p className="mt-1 break-words text-4xl font-bold tabular-nums text-ink-900">{formatPaise(data.total_paise)}</p>
+          <p className="mt-2 text-sm text-ink-600">Confirmed by the restaurant.</p>
+          <button type="button" aria-expanded={receiptOpen} aria-controls="thermal-receipt"
+            onClick={() => setReceiptOpen(open => !open)}
+            className="mt-4 min-h-[52px] w-full rounded-xl px-4 py-3 text-base font-bold" style={action}>
+            {receiptOpen ? 'Hide receipt' : 'View receipt'}
+          </button>
+        </section>
+        <div id="thermal-receipt" hidden={!receiptOpen} className="space-y-4">
+          {receiptOpen && <>
         <section className="relative overflow-hidden rounded-t-sm bg-white px-4 py-6 text-neutral-900 shadow-lg sm:px-6" aria-label="Paid bill"
           style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', borderBottom: '5px dotted #dedbd5' }}>
           <div className="text-center">
@@ -127,6 +141,8 @@ export function Receipt({ token, data }: { token: string; data: ReceiptData }) {
           <span aria-hidden="true" className="mr-2">↓</span>Download PDF
         </button>
         {downloadError && <p role="alert" className="text-xs text-err">Could not download your receipt. Please try again.</p>}
+          </>}
+        </div>
 
         <section className="surface rounded-2xl border border-ink-200 p-5">
           <h2 className="text-lg font-bold text-ink-900">How was your meal?</h2>
