@@ -27,10 +27,13 @@ try {
   assert(ready,'Local Next route did not start');
   const anon = createClient(API_URL, ANON_KEY, {auth:{persistSession:false,autoRefreshToken:false}});
   const admin = createClient(API_URL,SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
-  const forbidden = await anon.rpc('open_table_session',{p_public_code:'SG010IND',p_guest_count:2});
+  const forbidden = await anon.rpc('open_table_session',{p_public_code:'SG008IND',p_guest_count:2});
   assert(forbidden.error,'Direct anonymous session opening must be denied');
-  const scan = await call({public_code:'SG010IND',guest_count:2});
-  assert.equal(scan.status,200);
+  const scan = await call({public_code:'SG008IND',guest_count:2});
+  if (scan.status !== 200) {
+    const failure = await scan.json();
+    throw Error(`Seeded table 8 scan returned HTTP ${scan.status}: ${failure.error ?? "unknown"}`);
+  }
   assert.match(scan.headers.get('cache-control'),/no-store/);
   const first = await scan.json();
   assert(first.access_token && first.session_id);
@@ -39,22 +42,22 @@ try {
   assert.match(setCookie,/httponly/i);
   assert.match(setCookie,/samesite=lax/i);
   const cookie = setCookie.split(';')[0];
-  const second = await call({public_code:'SG010IND'});
+  const second = await call({public_code:'SG008IND'});
   assert.equal(second.status,200);
   assert.equal((await second.json()).session_id,first.session_id);
   const renewed = await call({session_id:first.session_id},{cookie});
   assert.equal(renewed.status,200,'first device renews despite another scan');
   assert.equal((await renewed.json()).session_id,first.session_id);
   // Legacy token issued by trusted service still renews through API.
-  const legacy = await admin.rpc('open_table_session',{p_public_code:'SG010IND',p_guest_count:2});
+  const legacy = await admin.rpc('open_table_session',{p_public_code:'SG008IND',p_guest_count:2});
   assert(!legacy.error,legacy.error?.message);
   const renewedLegacy = await call({session_id:first.session_id,session_token:legacy.data.session_token});
   assert.equal(renewedLegacy.status,200);
   assert.equal((await call({session_id:first.session_id,session_token:'invalid'},{cookie:cookie.split('=')[0]+'=invalid'})).status,401);
   // Invalid cookie cannot fall back to a VALID legacy token.
   assert.equal((await call({session_id:first.session_id,session_token:legacy.data.session_token},{cookie:cookie.split('=')[0]+'=invalid'})).status,401);
-  assert.equal((await call({public_code:'SG010IND',guest_count:61})).status,400);
-  assert.equal((await call({public_code:'SG010IND'},{'sec-fetch-site':'cross-site'})).status,403);
+  assert.equal((await call({public_code:'SG008IND',guest_count:61})).status,400);
+  assert.equal((await call({public_code:'SG008IND'},{'sec-fetch-site':'cross-site'})).status,403);
   const dummy = '11111111-1111-1111-1111-111111111111';
   // Missing credentials do not hit the database; exercise actual HTTP 429.
   for(let i=0;i<6;i++) {
