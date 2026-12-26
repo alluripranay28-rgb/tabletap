@@ -125,7 +125,7 @@ export function downloadReceiptPdf(data: ReceiptData): void {
     const parts = wrap(label, 190, 14, bold);
     for (let i = 0; i < parts.length; i++) {
       ensure(19); ctx!.font = font(14, bold); ctx!.textAlign = 'left'; ctx!.fillStyle = '#161616';
-      ctx!.fillText(parts[i], margin, y);
+      ctx!.fillText(parts[i] ?? '', margin, y);
       if (i === 0) { ctx!.textAlign = 'right'; ctx!.fillText(value, W - margin, y); }
       y += 19;
     }

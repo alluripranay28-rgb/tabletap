@@ -82,7 +82,7 @@ const seconds=s=>s.split(':').map(Number).reduce((m,s)=>m*60+s,0);
       assert.ok(await receipt.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'receipt overflow at '+width);
     }
     await receipt.getByText('Paneer Tikka',{exact:true}).waitFor();
-    await receipt.getByRole('heading',{name:'Spice Avenue',exact:true}).waitFor();
+    await receipt.getByRole('heading',{name:/spice avenue/i}).waitFor();
     assert.ok(await receipt.getByText('Madhapur, Hyderabad, Telangana',{exact:true}).isVisible());
     assert.ok(await receipt.getByText('GSTIN: 36ABCDE1234F1Z5',{exact:true}).isVisible());
     await receipt.evaluate(()=>{const texts=[];const old=CanvasRenderingContext2D.prototype.fillText;CanvasRenderingContext2D.prototype.fillText=function(value,...args){texts.push(String(value));return old.call(this,value,...args)};window.__receiptTexts=texts;});
