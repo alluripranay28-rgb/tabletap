@@ -99,3 +99,45 @@ jobs:
       - name: Stop local stack
         if: always()
         run: supabase stop --no-backup
+
+  # Real production-mode staging, isolated on the runner. No service role,
+  # no writes to hosted Supabase, no WhatsApp/worker, no live deployment.
+  website-staging:
+    if: github.event_name == 'pull_request' && github.head_ref == 'dev/website-performance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://jpqdsybyovomkaisrlmp.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+      NEXT_PUBLIC_APP_URL: http://127.0.0.1:3399
+      WHATSAPP_ENABLED: 'false'
+      STAGING_PUBLICATION: /tmp/tabletap-publication.json
+      STAGING_RESULTS: /tmp/tabletap-lighthouse
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Copy public marketing publication (read only)
+        run: node scripts/website-staging/publication.mjs "$STAGING_PUBLICATION"
+      - name: Build production-mode staging
+        run: npm run build
+      - name: Install pinned Lighthouse and browser
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts lighthouse@13.0.1 playwright@1.62.1
+          npx playwright install --with-deps chromium
+          echo "CHROME_PATH=$(node -e 'console.log(require("playwright").chromium.executablePath())')" >> "$GITHUB_ENV"
+      - name: Mobile Lighthouse 95+ release gate
+        run: node scripts/website-staging/benchmark.cjs
+      - name: Save benchmark summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: website-staging-summary
+          path: /tmp/tabletap-lighthouse/summary.json
+          if-no-files-found: ignore
+      - name: Remove disposable publication
+        if: always()
+        run: rm -f "$STAGING_PUBLICATION"
