@@ -728,7 +728,8 @@ await test('a corrected dish can be marked ready again despite a legacy notifica
   assertEq(new Set(alerts.map(row => row.dedupe_key)).size, 2, 'unique transition keys');
 });
 
- v_waiter_worklist is security_invoker, so
+/**
+ * The worklist screen's own read. v_waiter_worklist is security_invoker, so
  * the waiter's role is what loads it, and the screen splits "waiting on you"
  * from the rest of the floor using the waiter_id this view returns — if that
  * column were wrong, every waiter would see the wrong list.
