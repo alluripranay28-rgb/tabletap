@@ -707,8 +707,28 @@ await test('food ready notified exactly one waiter — the responsible one', asy
   assertEq(rows[0].recipient_staff_id, STAFF.waiter1, 'the table’s own waiter');
 });
 
-/**
- * The worklist screen's own read. v_waiter_worklist is security_invoker, so
+await test('a corrected dish can be marked ready again despite a legacy notification', async () => {
+  const id = orderItems[2];
+  await actAsService();
+  // Simulate a ready notification created by the original production RPC.
+  await db.query(`update notifications set dedupe_key = 'item.ready:' || $1::text
+                   where event_key = 'item.ready' and subject_id = $1::uuid`, [id]);
+  await actAs(AUTH.kitchen);
+  await db.query(`select update_kitchen_item_status($1, 'preparing')`, [id]);
+  await db.query(`select update_kitchen_item_status($1, 'ready')`, [id]);
+  // A retry for the same state must not insert a third notification.
+  await db.query(`select update_kitchen_item_status($1, 'ready')`, [id]);
+  await actAsService();
+  const item = await one(`select status from order_items where id = $1`, [id]);
+  assertEq(item.status, 'ready', 'correction and second ready committed');
+  const alerts = await q(`select recipient_staff_id, dedupe_key from notifications
+     where event_key = 'item.ready' and subject_id = $1`, [id]);
+  assertEq(alerts.length, 2, 'one alert per distinct ready transition, not per retry');
+  assert(alerts.every(row => row.recipient_staff_id === STAFF.waiter1), 'only the responsible waiter');
+  assertEq(new Set(alerts.map(row => row.dedupe_key)).size, 2, 'unique transition keys');
+});
+
+ v_waiter_worklist is security_invoker, so
  * the waiter's role is what loads it, and the screen splits "waiting on you"
  * from the rest of the floor using the waiter_id this view returns — if that
  * column were wrong, every waiter would see the wrong list.
