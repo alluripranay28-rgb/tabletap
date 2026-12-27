@@ -1,6 +1,6 @@
 'use client';
 
-import { nativePush, TOKEN_KEY } from '@/components/native-push';
+import { nativePush, nativeVoice, TOKEN_KEY } from '@/components/native-push';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -60,6 +60,7 @@ export function SignOut() {
           const { error: removalError } = await supabase.rpc('remove_push_subscription', { p_endpoint: token });
           if (removalError) throw removalError;
         }
+        await nativeVoice()?.clearStaff();
         await push.unregister();
         localStorage.removeItem(TOKEN_KEY);
       } catch {

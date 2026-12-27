@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { encrypt, vapidHeader } from './webpush.ts';
 import { env } from './env.ts';
 import { sendAndroidPush } from './fcm.ts';
+import { nativeVoiceForDelivery } from './native-voice.ts';
 import { log } from './log.ts';
 
 type Device = { id: string; endpoint: string; p256dh: string | null; auth: string | null; platform?: string };
@@ -40,6 +41,8 @@ export async function sendQueuedPush(client: SupabaseClient): Promise<void> {
   let failed = 0;
 
   for (const item of batch) {
+    const nativeVoice = item.devices.some(d => d.platform === 'android' && !d.p256dh && !d.auth)
+      ? await nativeVoiceForDelivery(client, item.delivery_id) : null;
     const payload = JSON.stringify({
       title: item.title,
       body: item.body ?? '',
@@ -62,7 +65,7 @@ export async function sendQueuedPush(client: SupabaseClient): Promise<void> {
     await Promise.all(item.devices.map(async (d) => {
       try {
         if (d.platform === 'android' && !d.p256dh && !d.auth) {
-          const result = await sendAndroidPush(d.endpoint, JSON.parse(payload));
+          const result = await sendAndroidPush(d.endpoint, JSON.parse(payload), nativeVoice?.devices.includes(d.id) ? nativeVoice.voice : undefined);
           if (result === 'ok') ok.push(d.id);
           else if (result === 'gone') gone.push(d.id);
           else { bad.push(d.id); lastCode = 'fcm_failed'; }

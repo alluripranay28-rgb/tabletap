@@ -1,3 +1,4 @@
+import type { NativeVoice } from './native-voice.ts';
 import { readFile } from 'node:fs/promises';
 import { createSign } from 'node:crypto';
 
@@ -24,16 +25,24 @@ async function accessToken(c: Credential): Promise<string> {
   return cached.token;
 }
 
-export async function sendAndroidPush(token:string, payload:{title:string;body:string;url:string;tag:string;priority:number}): Promise<'ok'|'gone'|'failed'> {
+export async function sendAndroidPush(token:string, payload:{title:string;body:string;url:string;tag:string;priority:number}, voice?:NativeVoice): Promise<'ok'|'gone'|'failed'> {
   const path = process.env.GOOGLE_APPLICATION_CREDENTIALS;
   if (!path) throw new Error('FCM credentials not configured');
   const c = JSON.parse(await readFile(path,'utf8')) as Credential;
   const access = await accessToken(c);
+  const standard = {token,notification:{title:payload.title,body:payload.body},
+    data:{url:payload.url,tag:payload.tag},
+    android:{priority:'HIGH',ttl:'600s',notification:{channel_id:'tabletap_staff',tag:payload.tag,sound:'default',default_vibrate_timings:true,notification_priority:'PRIORITY_HIGH'}}};
+  let message:object=standard;
+  if (voice) {
+    const makeData=(v:NativeVoice)=>({tabletap_voice:'1',voice:JSON.stringify(v),title:payload.title,body:payload.body,url:payload.url,tag:payload.tag});
+    let data=makeData(voice);
+    if(Buffer.byteLength(JSON.stringify(data))>3400 && voice.fallback) data=makeData({...voice,clips:[]});
+    if(Buffer.byteLength(JSON.stringify(data))<=3400) message={token,data,android:{priority:'HIGH',ttl:'600s'}};
+  }
   const res = await fetch('https://fcm.googleapis.com/v1/projects/'+encodeURIComponent(c.project_id)+'/messages:send',{
     method:'POST', headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},
-    body:JSON.stringify({message:{token,notification:{title:payload.title,body:payload.body},
-      data:{url:payload.url,tag:payload.tag},
-      android:{priority:'HIGH',ttl:'600s',notification:{channel_id:'tabletap_staff',tag:payload.tag,sound:'default',default_vibrate_timings:true,notification_priority:'PRIORITY_HIGH'}}}}),
+    body:JSON.stringify({message}),
     signal:AbortSignal.timeout(15000)
   });
   if(res.ok) return 'ok';

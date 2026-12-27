@@ -15,6 +15,15 @@ export function nativePush(): Push | undefined {
   const cap = (window as unknown as {Capacitor?: {getPlatform?:()=>string; Plugins?: {PushNotifications?:Push}}}).Capacitor;
   return cap?.getPlatform?.() === 'android' ? cap.Plugins?.PushNotifications : undefined;
 }
+type VoicePlugin = {
+  bindStaff(options:{staffId:string}):Promise<void>;
+  clearStaff():Promise<void>;
+  hasPlayed(options:{staffId:string;notificationId:string}):Promise<{played:boolean}>;
+};
+export function nativeVoice(): VoicePlugin | undefined {
+  const cap=(window as unknown as {Capacitor?: {getPlatform?:()=>string; Plugins?: {TableTapVoice?:VoicePlugin}}}).Capacitor;
+  return cap?.getPlatform?.()==='android' ? cap.Plugins?.TableTapVoice : undefined;
+}
 export const TOKEN_KEY = 'tabletap-native-push-token';
 export function NativePush({staffId}:{staffId:string}) {
   useEffect(() => {
@@ -28,7 +37,13 @@ export function NativePush({staffId}:{staffId:string}) {
       const h = await p.addListener('registration', async ({value}) => {
         if (stopped || typeof value !== 'string') return;
         const previous = localStorage.getItem(TOKEN_KEY);
-        const {error} = await db.rpc('save_push_subscription', {p_endpoint:value,p_p256dh:null,p_auth:null,p_platform:'android',p_device_label:'TableTap Business'});
+        let label='TableTap Business';
+        const voice=nativeVoice();
+        if(voice) {
+          try { await voice.bindStaff({staffId}); label='TableTap Business Voice v1'; } catch {}
+        }
+        if(stopped) return;
+        const {error} = await db.rpc('save_push_subscription', {p_endpoint:value,p_p256dh:null,p_auth:null,p_platform:'android',p_device_label:label});
         if (error || stopped) return;
         localStorage.setItem(TOKEN_KEY,value);
         if (previous && previous !== value) await db.rpc('remove_push_subscription',{p_endpoint:previous});
