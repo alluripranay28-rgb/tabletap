@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import './staff-mobile.css';
 import { themeFor } from '@tabletap/shared';
 import { StaffNav } from '@/components/staff-nav';
 import { InstallApp } from '@/components/install-app';
@@ -94,7 +95,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
     // on a guest's own phone for ten minutes, and it is not the owner's to
     // make for their staff from a menu-appearance screen.
     <div
-      className="flex min-h-dvh flex-col"
+      className="staff-shell flex min-h-dvh flex-col"
       style={
         {
           '--action': actionColour,
@@ -104,7 +105,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         } as React.CSSProperties
       }
     >
-      <header className="sticky top-0 z-20 border-b border-ink-200 surface/90 backdrop-blur">
+      <header className="staff-header sticky top-0 z-20 border-b border-ink-200 surface/90 backdrop-blur">
         {/* Two rows on a phone, one on a desktop.
             The nav is a horizontal scroller, and as a flex item beside the
             restaurant name and the right-hand cluster it was being handed
@@ -113,8 +114,8 @@ export default async function StaffLayout({ children }: { children: React.ReactN
             arrows, so the later ones (Business, Settings, and now Tables)
             were simply not there as far as anyone could tell. Given the
             whole width, the same scroller works. */}
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 md:flex-nowrap">
-          <Link href={ROLE_HOME[identity.role]} className="flex items-baseline gap-2">
+        <div className="staff-header-inner mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 md:flex-nowrap">
+          <Link href={ROLE_HOME[identity.role]} className="staff-brand flex items-baseline gap-2">
             <span
               className="text-sm font-semibold tracking-tight"
               style={{ color: 'var(--action)' }}
@@ -128,11 +129,11 @@ export default async function StaffLayout({ children }: { children: React.ReactN
 
           {/* order-last on a phone puts it on the second row, full width;
               from md it is back between the name and the account. */}
-          <div className="order-last w-full min-w-0 md:order-none md:w-auto md:flex-1">
-            <StaffNav items={items.map((i) => ({ href: i.href, label: i.label }))} />
+          <div className="staff-nav-slot order-last w-full min-w-0 md:order-none md:w-auto md:flex-1">
+            <StaffNav homeHref={ROLE_HOME[identity.role]} items={items.map((i) => ({ href: i.href, label: i.label }))} />
           </div>
 
-          <div className="ml-auto flex items-center gap-3">
+          <div className="staff-header-actions ml-auto flex items-center gap-3">
             {/* Per device, so it sits with the rest of "this browser, this
                 person" rather than in settings, which is about the
                 restaurant. It renders nothing where push is unavailable. */}
@@ -163,7 +164,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">{children}</main>
+      <main className="staff-content mx-auto w-full max-w-7xl flex-1 px-4 py-6">{children}</main>
     </div>
   );
 }

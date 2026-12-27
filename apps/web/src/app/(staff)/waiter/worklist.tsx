@@ -206,10 +206,10 @@ export function Worklist({
   const oldest = mine.length ? Math.max(...mine.map((t) => minutesSince(t.since))) : 0;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="staff-dashboard space-y-6">
+      <div className="staff-page-heading flex items-center justify-between">
         <h1 className="text-[22px] font-bold text-ink-900">Your service list</h1>
-        <div className="flex items-center gap-3">
+        <div className="staff-heading-actions flex items-center gap-3">
           <button
             type="button"
             onClick={() => setWholeFloor((w) => !w)}
@@ -236,7 +236,7 @@ export function Worklist({
         <span className="text-xs opacity-80">menu · one tap to add</span>
       </Link>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="staff-stats grid gap-3 sm:grid-cols-3">
         <Stat label="Waiting on you" value={mine.length} />
         <Stat label="Your tables" value={myTables.length} />
         <Stat
@@ -304,7 +304,7 @@ export function Worklist({
                       {waited}m
                     </span>
 
-                    <div className="ml-auto flex items-center gap-2">
+                    <div className="staff-task-actions ml-auto flex items-center gap-2">
                       {!isMine ? (
                         <span className="text-xs text-ink-500">another waiter&rsquo;s</span>
                       ) : task.task_kind === 'food_ready' ? (
@@ -411,7 +411,7 @@ export function Worklist({
         {!myTables.length ? (
           <EmptyState title="No tables assigned" body="Serving an unassigned table makes it yours." />
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3">
+          <div className="staff-table-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3">
             {myTables.map((t) => (
               <div key={t.table_id} className="rounded-lg border border-ink-200 px-3 py-2">
                 <div className="flex items-baseline justify-between">

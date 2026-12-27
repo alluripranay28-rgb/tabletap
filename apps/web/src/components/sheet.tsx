@@ -93,9 +93,9 @@ export function Sheet({
         aria-label={labelledBy ? undefined : title}
         aria-labelledby={labelledBy}
         tabIndex={-1}
-        className="animate-sheet surface grid max-h-full w-[min(520px,100%)] gap-2.5 overflow-auto rounded-[20px] p-4 outline-none"
+        className="staff-adaptive-sheet animate-sheet surface grid max-h-full w-[min(520px,100%)] gap-2.5 overflow-auto rounded-[20px] p-4 outline-none"
       >
-        <div className="flex items-center justify-between gap-3">
+        <div className="staff-sheet-header flex items-center justify-between gap-3">
           <h2 className="min-w-0 text-[19px] font-bold text-ink-900">{title}</h2>
           <div className="flex shrink-0 items-center gap-2">
             {aside}

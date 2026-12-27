@@ -321,11 +321,11 @@ export function KitchenBoard({
   }
 
   return (
-    <div ref={boardRef} className="no-select surface fullscreen:overflow-y-auto fullscreen:p-4">
+    <div ref={boardRef} className="staff-kitchen no-select surface fullscreen:overflow-y-auto fullscreen:p-4">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h1 className="text-[22px] font-bold text-ink-900">Kitchen</h1>
         <ConnectionBadge state={state} />
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        <div className="staff-heading-actions ml-auto flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => { setError(null); void refresh().catch(() => setError("Could not refresh the kitchen queue.")); }} className="btn-s border border-ink-300 text-ink-700">Refresh</button>
           <button type="button" onClick={() => void loadHistory()} className="btn-s border border-ink-300 text-ink-700">History</button>
           <button type="button" onClick={() => void toggleFullscreen()} className="btn-s border border-ink-300 text-ink-700">{fullscreen ? 'Exit Full Screen' : 'Full Screen'}</button>
@@ -343,7 +343,7 @@ export function KitchenBoard({
       </div>
 
       <div className="mb-4"><TakeawayTickets mode="kitchen" branchId={branchId} refreshKey={takeawayRefresh} onDone={()=>void refresh()}/></div>
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
+      <div className="staff-stats staff-kitchen-stats mb-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
         {([
           ['all', 'All active', visible.length, 'text-ink-900'],
           ['to_accept', 'New', summary.to_accept, 'text-warn'],
@@ -385,7 +385,7 @@ export function KitchenBoard({
            three columns on a phone gives three unreadable ones. Each lane
            scrolls on its own so a long Preparing list cannot push Ready off
            the screen — the one column a waiter glances at from the pass. */
-        <div className={`grid gap-4 ${lanes.length > 1 ? 'md:grid-cols-3' : ''}`}>
+        <div className={`grid gap-4 ${lanes.length > 1 ? 'lg:grid-cols-3' : ''}`}>
           {lanes.map(({ lane, groups, items }) => (
             <section key={lane.key} className="flex min-w-0 flex-col">
               <header className={`flex items-baseline gap-2 border-t-4 ${lane.tone} surface rounded-t-lg px-3 py-2`}>
@@ -401,7 +401,7 @@ export function KitchenBoard({
                   Nothing here
                 </p>
               ) : (
-                <ul className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto py-3">
+                <ul className="staff-kitchen-lane flex max-h-[70vh] flex-col gap-3 overflow-y-auto py-3">
                   {groups.map(([key, rows]) => {
                     const first = rows[0]!;
                     const overdue = Math.max(...rows.map(late));
@@ -444,7 +444,7 @@ export function KitchenBoard({
                           )}
                           <ul className="divide-y divide-ink-100">
                             {rows.map((row) => (
-                              <li key={row.order_item_id} className="flex items-start gap-3 px-4 py-3">
+                              <li key={row.order_item_id} className="staff-kitchen-item flex items-start gap-3 px-4 py-3">
                                 <span className="mt-0.5 min-w-7 rounded bg-ink-100 px-1.5 py-0.5 text-center text-sm font-semibold tabular text-ink-800">
                                   {row.quantity}
                                 </span>
