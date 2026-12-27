@@ -1,4 +1,6 @@
 'use client';
+import { openPrintDocument } from '@/lib/native-printer';
+import { AndroidPrinterSetup } from '@/components/android-printer-setup';
 import { useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { Card, Money, Pill, EmptyState } from '@/components/ui';
@@ -18,11 +20,8 @@ const button='rounded-lg border border-ink-300 px-3 py-2 text-sm font-semibold d
 const primary='rounded-lg bg-[var(--action)] px-3 py-2 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40';
 const field='w-full rounded-lg border border-ink-300 px-3 py-2 text-sm';
 
-function printTicket(ticket:Ticket,kot=false){
- const win=window.open('','_blank','width=480,height=700');
- if(!win)throw new Error('Allow pop-ups to print.');
- win.opener=null;
- const doc=win.document;doc.title=ticket.ticket_number;
+async function printTicket(ticket:Ticket,kot=false){
+ const {doc,finish}=openPrintDocument(kot?'kitchen':'billing',ticket.ticket_number);
  const style=doc.createElement('style');style.textContent='@page{margin:5mm}body{font:13px monospace;max-width:320px;margin:20px auto;color:#000}h2{text-align:center}p{margin:6px 0}hr{border:0;border-top:1px dashed #333}';doc.head.append(style);
  const line=(value:string,heading=false)=>{const p=doc.createElement(heading?'h2':'p');p.textContent=value;doc.body.append(p);};
  line(ticket.restaurant_name,true);if(ticket.address)line(ticket.address);if(ticket.gstin)line('GSTIN: '+ticket.gstin);
@@ -30,7 +29,7 @@ function printTicket(ticket:Ticket,kot=false){
  doc.body.append(doc.createElement('hr'));
  for(const item of ticket.items){line(item.quantity+' × '+item.name+(item.variant?' / '+item.variant:'')+(kot?'':' — '+formatPaise(item.total_paise)));if(item.addons.length)line(item.addons.join(', '));if(item.instructions)line(item.instructions);}
  if(!kot){doc.body.append(doc.createElement('hr'));line('Included tax / tax charged: '+formatPaise(ticket.tax_paise));line('TOTAL: '+formatPaise(ticket.total_paise),true);line(ticket.paid_at?'PAID · '+ticket.payment_method?.toUpperCase():'NOT PAID');if(ticket.paid_at)line(new Date(ticket.paid_at).toLocaleString());}
- win.focus();win.print();
+ await finish();
 }
 
 export function TakeawayTickets({mode,branchId,refreshKey,onDone}:{mode:TicketMode;branchId:string;refreshKey:number;onDone:()=>void}){
@@ -52,8 +51,9 @@ export function TakeawayTickets({mode,branchId,refreshKey,onDone}:{mode:TicketMo
  const transition=(id:string,status:string,why?:string)=>run(()=>client.rpc('transition_takeaway',{p_order_id:id,p_status:status,p_reason:why??null}));
  const chosen=tickets.find(t=>t.id===selected);const cash=parseRupeesToPaise(received);
  const paymentValid=!!chosen&&(method==='cash'?cash!==null&&cash>=chosen.total_paise:confirmed&&reference.trim().length>=4&&(method!=='upi'||!!chosen.upi_vpa));
- function print(t:Ticket,kot=false){try{printTicket(t,kot);}catch(e){setErr(e instanceof Error?e.message:'Print failed');}}
+ function print(t:Ticket,kot=false){void printTicket(t,kot).catch(e=>setErr(e instanceof Error?e.message:'Print failed'));}
  return <Card title={mode==='kitchen'?'Takeaway kitchen tickets':'Takeaway tickets'}>
+  <AndroidPrinterSetup kind="kitchen"/>{mode==='cashier'&&<AndroidPrinterSetup kind="billing"/>}
   <div className="mb-3 flex flex-wrap gap-2"><button className={button} type="button" onClick={()=>setHistory(false)} aria-pressed={!history}>Active</button>{mode==='cashier'&&<button className={button} type="button" onClick={()=>setHistory(true)} aria-pressed={history}>Recent completed</button>}<button className={button} type="button" onClick={()=>setAttempt(n=>n+1)}>Refresh</button></div>
   {err&&<p role="alert" className="mb-2 text-sm text-err">{err}</p>}
   {!tickets.length?<EmptyState title="No takeaway tickets"/>:<div className="grid gap-3 md:grid-cols-2">{tickets.map(t=><article key={t.id} className="rounded-xl border border-ink-200 p-3 space-y-2">

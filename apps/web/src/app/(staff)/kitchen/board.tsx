@@ -1,4 +1,6 @@
 'use client';
+import { openPrintDocument } from '@/lib/native-printer';
+import { AndroidPrinterSetup } from '@/components/android-printer-setup';
 
 import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from 'react';
 import type { RealtimeEvent } from '@tabletap/shared';
@@ -282,11 +284,8 @@ export function KitchenBoard({
     const rows = visible.filter(row => row.order_id === orderId);
     const first = rows[0];
     if (!first) return;
-    const popup = window.open('', '_blank', 'width=420,height=640');
-    if (!popup) { setError('Allow pop-ups to print the active KOT.'); return; }
-    popup.opener = null;
-    const doc = popup.document;
-    doc.title = `KOT #${first.order_number}`;
+    try {
+    const {doc,finish}=openPrintDocument('kitchen',`KOT #${first.order_number}`);
     const content = doc.createElement('pre');
     content.style.cssText = 'font: 14px monospace; white-space: pre-wrap; max-width: 76mm; margin: 8px;';
     content.textContent = [
@@ -301,8 +300,8 @@ export function KitchenBoard({
       ]), '--------------------------------',
     ].join('\n');
     doc.body.append(content);
-    popup.focus();
-    popup.print();
+    void finish().catch(e=>setError(e instanceof Error?e.message:'Print failed'));
+    }catch(e){setError(e instanceof Error?e.message:'Print failed');}
   }
 
   async function saveEta(orderId: string, minutes: string) {
@@ -325,6 +324,7 @@ export function KitchenBoard({
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h1 className="text-[22px] font-bold text-ink-900">Kitchen</h1>
         <ConnectionBadge state={state} />
+        <AndroidPrinterSetup kind="kitchen"/>
         <div className="staff-heading-actions ml-auto flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => { setError(null); void refresh().catch(() => setError("Could not refresh the kitchen queue.")); }} className="btn-s border border-ink-300 text-ink-700">Refresh</button>
           <button type="button" onClick={() => void loadHistory()} className="btn-s border border-ink-300 text-ink-700">History</button>
