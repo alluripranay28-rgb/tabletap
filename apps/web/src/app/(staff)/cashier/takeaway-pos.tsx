@@ -32,16 +32,16 @@ async function printTicket(ticket:Ticket,kot=false){
  await finish();
 }
 
-export function TakeawayTickets({mode,branchId,refreshKey,onDone}:{mode:TicketMode;branchId:string;refreshKey:number;onDone:()=>void}){
+export function TakeawayTickets({mode,branchId,refreshKey,onDone,onActiveCount}:{mode:TicketMode;branchId:string;refreshKey:number;onDone:()=>void;onActiveCount?:(count:number|null)=>void}){
  const [client]=useState(createClient);const [tickets,setTickets]=useState<Ticket[]>([]);const [err,setErr]=useState('');const [busy,setBusy]=useState(false);const [history,setHistory]=useState(false);const [attempt,setAttempt]=useState(0);
  const [selected,setSelected]=useState<string|null>(null);const [method,setMethod]=useState<'upi'|'card'|'cash'>('cash');const [reference,setReference]=useState('');const [received,setReceived]=useState('');const [confirmed,setConfirmed]=useState(false);const [reject,setReject]=useState<string|null>(null);const [reason,setReason]=useState('');
  const lock=useRef(false);
  useEffect(()=>{let active=true;void(async()=>{
-  if(!branchId)return;
+  if(!branchId){onActiveCount?.(null);return;}
   let q=client.from('takeaway_orders').select('id,ticket_number,status,items,restaurant_name,address,gstin,gross_paise,tax_paise,total_paise,paid_at,payment_method,created_at,rejection_reason,upi_vpa,upi_payee').eq('branch_id',branchId);
   q=history?q.in('status',['picked_up','rejected']).order('created_at',{ascending:false}).limit(50):q.in('status',['pending','preparing','ready']).order('created_at').limit(100);
-  const r=await q;if(!active)return;if(r.error){setErr(r.error.message);return;}setTickets((r.data??[]) as Ticket[]);
- })();return()=>{active=false;};},[branchId,client,refreshKey,history,attempt]);
+  const r=await q;if(!active)return;if(r.error){setErr(r.error.message);onActiveCount?.(null);return;}setTickets((r.data??[]) as Ticket[]);if(!history)onActiveCount?.((r.data??[]).length);
+ })();return()=>{active=false;};},[branchId,client,refreshKey,history,attempt,onActiveCount]);
  async function run(fn:()=>PromiseLike<{error:{message:string}|null}>){
   if(lock.current)return;lock.current=true;setBusy(true);setErr('');
   try{const r=await fn();if(r.error)throw new Error(r.error.message);setSelected(null);setReject(null);setAttempt(n=>n+1);onDone();}
