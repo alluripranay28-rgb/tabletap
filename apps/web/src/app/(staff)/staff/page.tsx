@@ -33,6 +33,7 @@ export default async function StaffPage() {
       catalogue={(permissions.data ?? []) as PermissionRow[]}
       selfStaffId={identity.staffId}
       isOwner={identity.role === 'owner'}
+      myRole={identity.role}
       myPermissions={[...identity.permissions]}
       branches={(branches.data ?? []) as { id: string; name: string }[]}
     />

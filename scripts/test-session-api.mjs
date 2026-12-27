@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createClient } from '@supabase/supabase-js';
+import { createServerClient } from '@supabase/ssr';
+import { randomUUID } from 'node:crypto';
 const { API_URL, ANON_KEY, SERVICE_ROLE_KEY, JWT_SECRET, APPROVED_LOCAL_REALTIME } = process.env;
 if (APPROVED_LOCAL_REALTIME !== 'YES' || !API_URL || !['127.0.0.1', 'localhost'].includes(new URL(API_URL).hostname) ||
     !ANON_KEY || !SERVICE_ROLE_KEY || !JWT_SECRET) throw Error('Refusing non-local Supabase or missing local credentials');
@@ -70,6 +72,63 @@ try {
   assert.match(limited.headers.get('cache-control'),/no-store/);
   assert.equal((await call({session_id:first.session_id},{cookie})).status,200,'another session is unaffected');
   console.log('PASS: real HTTP session admission, cookie and legacy renewal, direct-RPC denial, validation and rate limits');
+
+  // Exercise the existing staff reset endpoint with disposable Auth users.
+  const initialPassword = 'TestOnly!' + randomUUID();
+  const makeStaff = async (suffix, role, restaurantId, branchId = null) => {
+    const email = 'reset-' + suffix + '-' + randomUUID() + '@example.test';
+    const created = await admin.auth.admin.createUser({email, password:initialPassword, email_confirm:true});
+    assert(!created.error, 'Could not create isolated staff login');
+    const row = await admin.from('staff').insert({restaurant_id:restaurantId, branch_id:branchId,
+      role, full_name:'Reset test ' + suffix, auth_user_id:created.data.user.id, email}).select('id').single();
+    assert(!row.error, 'Could not create isolated staff row: ' + row.error?.message);
+    const jar = new Map();
+    const browser = createServerClient(API_URL, ANON_KEY, {cookies:{
+      getAll:()=>Array.from(jar, ([name,value])=>({name,value})),
+      setAll:items=>items.forEach(({name,value})=>jar.set(name,value)),
+    }});
+    const signed = await browser.auth.signInWithPassword({email,password:initialPassword});
+    assert(!signed.error, 'Isolated staff sign-in failed');
+    return {id:row.data.id,email,cookie:Array.from(jar,([name,value])=>name+'='+encodeURIComponent(value)).join('; ')};
+  };
+  const tenant = '22222222-0000-0000-0000-000000000001';
+  const branch = '33333333-0000-0000-0000-000000000001';
+  const other = await admin.from('restaurants').insert({name:'Reset isolation test',slug:'reset-isolation-test'}).select('id').single();
+  assert(!other.error, 'Could not create isolated second tenant');
+  const owner = await makeStaff('owner','owner',tenant);
+  const manager = await makeStaff('manager','manager',tenant,branch);
+  const waiter = await makeStaff('waiter','waiter',tenant,branch);
+  const otherManager = await makeStaff('other','manager',other.data.id);
+  const reset = (actor,target,headers={}) => fetch(origin+'/api/staff/reset-password',{
+    method:'POST',headers:{'content-type':'application/json',...(actor?{cookie:actor.cookie}:{}),...headers},
+    body:JSON.stringify({staffId:target}),signal:AbortSignal.timeout(30_000),
+  });
+  assert.equal((await reset(null,waiter.id)).status,401);
+  assert.equal((await reset(waiter,manager.id)).status,403);
+  assert.equal((await reset(owner,owner.id)).status,400);
+  assert.equal((await reset(owner,otherManager.id)).status,404);
+  assert.equal((await reset(owner,waiter.id,{'sec-fetch-site':'cross-site'})).status,403);
+  assert.equal((await reset(manager,owner.id)).status,403);
+  const success = await reset(owner,waiter.id);
+  assert.equal(success.status,200,'owner must be allowed to reset own staff');
+  assert.match(success.headers.get('cache-control'),/no-store/);
+  const result = await success.json();
+  assert(typeof result.password === 'string' && result.password !== initialPassword);
+  assert(!result.auditWarning, 'Reset audit entry must succeed');
+  const login = createClient(API_URL,ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
+  assert((await login.auth.signInWithPassword({email:waiter.email,password:initialPassword})).error,
+    'Old password must fail');
+  assert(!(await login.auth.signInWithPassword({email:waiter.email,password:result.password})).error,
+    'New password must work');
+  assert(!(await login.auth.signInWithPassword({email:otherManager.email,password:initialPassword})).error,
+    'Other tenant password must remain unchanged');
+  const audit = await admin.from('audit_logs').select('actor_staff_id, entity_id, action, reason')
+    .eq('action','staff.password_reset').eq('entity_id',waiter.id).single();
+  assert(!audit.error, 'Reset event must be audited');
+  assert.equal(audit.data.actor_staff_id,owner.id);
+  assert(!JSON.stringify(audit.data).includes(result.password),'Audit must not contain password');
+  console.log('PASS: real staff endpoint authorization, tenant isolation, old/new login and audit');
+
 } finally {
   child.kill('SIGTERM');
   await Promise.race([stopped,nap(5000)]);

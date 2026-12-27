@@ -15,10 +15,4 @@ export function temporaryPassword(): string {
  * from inside the app, because the person who can do that can take the
  * business.
  */
-export const RANK: Record<string, number> = {
-  owner: 3,
-  manager: 2,
-  cashier: 1,
-  kitchen: 1,
-  waiter: 1,
-};
+export { STAFF_RANK as RANK } from './staff-password-reset.ts';

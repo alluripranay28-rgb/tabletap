@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getStaffIdentity } from '@/lib/auth';
 import { createServiceClient } from '@/lib/supabase/service';
-import { temporaryPassword, RANK } from '@/lib/temporary-password';
+import { temporaryPassword } from '@/lib/temporary-password';
+import { staffResetDenial, readStaffResetRequest } from '@/lib/staff-password-reset';
 
 /**
  * An owner or manager setting a new password for someone on their team.
@@ -28,8 +29,8 @@ import { temporaryPassword, RANK } from '@/lib/temporary-password';
  *      link, because the person who can reset the owner's password can take
  *      the business.
  *
- * The service client is used for exactly one call, after all three checks,
- * and never sees a value from the request body other than the target id.
+ * The privileged Auth update occurs only after all checks. The target lookup
+ * is scoped to the caller’s restaurant and the audit record contains no password.
  */
 
 export async function POST(request: Request) {
@@ -41,15 +42,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'You cannot manage staff.' }, { status: 403 });
   }
 
-  let staffId: unknown;
-  try {
-    ({ staffId } = await request.json());
-  } catch {
-    return NextResponse.json({ error: 'Malformed request.' }, { status: 400 });
-  }
-  if (typeof staffId !== 'string' || staffId.length === 0) {
-    return NextResponse.json({ error: 'Which staff member?' }, { status: 400 });
-  }
+  const parsed = await readStaffResetRequest(request);
+  if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const { staffId } = parsed;
   if (staffId === identity.staffId) {
     return NextResponse.json(
       { error: 'Use the emailed link to change your own password.' },
@@ -63,32 +58,17 @@ export async function POST(request: Request) {
     .from('staff')
     .select('id, restaurant_id, role, full_name, auth_user_id, is_active')
     .eq('id', staffId)
+    .eq('restaurant_id', identity.restaurantId)
     .maybeSingle();
 
   if (lookupFailed) {
-    return NextResponse.json({ error: lookupFailed.message }, { status: 500 });
+    return NextResponse.json({ error: 'Could not verify the staff member.' }, { status: 500 });
   }
-  // Same answer for "no such person" and "not your restaurant": the
-  // difference would let a manager probe for staff ids elsewhere.
-  if (!target || target.restaurant_id !== identity.restaurantId) {
-    return NextResponse.json({ error: 'No such staff member here.' }, { status: 404 });
-  }
-  if (!target.auth_user_id) {
-    return NextResponse.json(
-      { error: `${target.full_name} has no sign-in yet. Invite them first.` },
-      { status: 400 },
-    );
-  }
-
-  const callerRank = RANK[identity.role] ?? 0;
-  const targetRank = RANK[target.role] ?? 0;
-  if (target.role === 'owner' || targetRank >= callerRank) {
-    const article = /^[aeiou]/.test(target.role) ? 'an' : 'a';
-    return NextResponse.json(
-      { error: `You cannot reset ${article} ${target.role}'s password.` },
-      { status: 403 },
-    );
-  }
+  // Same answer for a missing person and another restaurant, and no
+  // privileged Auth call until the shared authorization rule passes.
+  const denial = staffResetDenial(identity, target);
+  if (denial) return NextResponse.json({ error: denial.error }, { status: denial.status });
+  if (!target?.auth_user_id) return NextResponse.json({ error: 'No sign-in.' }, { status: 400 });
 
   const password = temporaryPassword();
   const { error: setFailed } = await service.auth.admin.updateUserById(
@@ -96,7 +76,7 @@ export async function POST(request: Request) {
     { password },
   );
   if (setFailed) {
-    return NextResponse.json({ error: setFailed.message }, { status: 500 });
+    return NextResponse.json({ error: 'Could not reset the password. Please try again.' }, { status: 500 });
   }
 
   // Audited like every other act of authority in this system: who reset
@@ -126,6 +106,6 @@ export async function POST(request: Request) {
     // The password has already changed by this point, so this is reported
     // rather than thrown: the manager needs to know the reset worked, and
     // separately that the record of it did not.
-    ...(auditFailed ? { auditWarning: `Not recorded in the audit log: ${auditFailed.message}` } : {}),
+    ...(auditFailed ? { auditWarning: 'The password was changed, but the audit record could not be saved. Contact support.' } : {}),
   }, { headers: { 'Cache-Control': 'no-store, private' } });
 }

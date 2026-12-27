@@ -160,7 +160,11 @@ export default async function OwnerPage() {
         </Card>
       </div>
 
-      <Card title="Staff">
+      <Card title="Staff" action={can(identity, 'staff.manage') ? (
+        <Link href="/staff#staff-directory" className="rounded-md border border-ink-300 px-3 py-1.5 text-sm font-medium hover:bg-ink-50">
+          Manage staff / reset password
+        </Link>
+      ) : undefined}>
         {!staff?.length ? (
           <EmptyState title="No staff yet" />
         ) : (
