@@ -26,6 +26,11 @@ grant execute on function public.report_print_job_for_agent(uuid,uuid,boolean,te
 
 -- Existing report shapes and calculation semantics remain unchanged for authorised callers.
 create or replace view v_daily_sales with (security_invoker = true) as
+with ledger as (
+ select restaurant_id,branch_id,issued_at,status::text status,gross_paise,item_discount_paise,bill_discount_paise,complimentary_paise,tax_paise,service_charge_paise,total_paise,paid_paise,refunded_paise,balance_paise from invoices
+ union all
+ select restaurant_id,branch_id,created_at,case when paid_at is null then 'issued' else 'paid' end,gross_paise,0::bigint,0::bigint,0::bigint,tax_paise,0::bigint,total_paise,case when paid_at is null then 0 else total_paise end,0::bigint,case when paid_at is null then total_paise else 0 end from takeaway_orders where status<>'rejected'
+)
 select
   i.restaurant_id,
   i.branch_id,
@@ -46,14 +51,16 @@ select
        then sum(i.total_paise) filter (where i.status = 'paid')
             / count(*) filter (where i.status = 'paid')
        else 0 end                                        as average_order_paise
-from invoices i
+from ledger i
 join branches b on b.id = i.branch_id
 where (select app.staff_can('reports.view')) and i.issued_at is not null and i.status <> 'void'
 group by i.restaurant_id, i.branch_id, (i.issued_at at time zone b.timezone)::date;
 
--- Collections split by method, which v_daily_sales cannot show because an
--- invoice may be settled by several methods at once.
 create or replace view v_daily_collections with (security_invoker = true) as
+with ledger as (
+ select restaurant_id,branch_id,verified_at,method,amount_paise from payments where status='verified'
+ union all select restaurant_id,branch_id,verified_at,method,amount_paise from takeaway_payments
+)
 select
   p.restaurant_id,
   p.branch_id,
@@ -61,9 +68,9 @@ select
   p.method,
   count(*)                                       as payment_count,
   sum(p.amount_paise)                            as collected_paise
-from payments p
+from ledger p
 join branches b on b.id = p.branch_id
-where (select app.staff_can('reports.view')) and p.status = 'verified'
+where (select app.staff_can('reports.view'))
 group by p.restaurant_id, p.branch_id, (p.verified_at at time zone b.timezone)::date, p.method;
 
 -- ---------------------------------------------------------------------
