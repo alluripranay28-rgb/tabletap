@@ -7,6 +7,7 @@ import { adjustOrderEta, rejectKitchenOrder, updateKitchenItemStatus } from '@/l
 import { useRealtimeFeed } from '@/lib/realtime';
 import { useRefreshQueue } from '@/lib/use-refresh-queue';
 import { ConnectionBadge } from '@/components/connection-badge';
+import { TakeawayTickets } from '../cashier/takeaway-pos';
 import { EmptyState, Pill } from '@/components/ui';
 import { acquireKitchenItems, ageMinutes, groupKitchenItems, nextKitchenStatus, overdueMinutes, runKitchenBatch, type KitchenStatus } from './workflow';
 
@@ -96,6 +97,7 @@ export function KitchenBoard({
   // A cook's hands are in a pan. The board is the record; this is what
   // reaches them without one.
   const [queue, setQueue] = useState(initialQueue);
+  const [takeawayRefresh,setTakeawayRefresh]=useState(0);
   const [station, setStation] = useState<string | 'all'>('all');
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
@@ -153,6 +155,7 @@ export function KitchenBoard({
   );
 
   const readSnapshot = useCallback(async () => {
+    setTakeawayRefresh(n=>n+1);
     const { data, error: readError } = await createClient()
       .from('v_kitchen_queue')
       .select('*')
@@ -168,7 +171,7 @@ export function KitchenBoard({
     (event: RealtimeEvent, replayed?: boolean) => {
       // Anything that changes what the kitchen must cook: a new order, a
       // modification, a cancellation, or another station moving an item.
-      if (!replayed && (event.event_key.startsWith('order.') || event.event_key.startsWith('item.'))) {
+      if (!replayed && (event.event_key.startsWith('order.') || event.event_key.startsWith('item.') || event.event_key==='payment.takeaway_verified')) {
         void refresh().catch(() => setError(previous => previous ?? "Could not refresh the kitchen queue. Tap Refresh to retry."));
       }
     },
@@ -339,6 +342,7 @@ export function KitchenBoard({
         </div>
       </div>
 
+      <div className="mb-4"><TakeawayTickets mode="kitchen" branchId={branchId} refreshKey={takeawayRefresh} onDone={()=>void refresh()}/></div>
       <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
         {([
           ['all', 'All active', visible.length, 'text-ink-900'],

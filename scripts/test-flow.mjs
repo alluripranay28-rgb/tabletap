@@ -7728,6 +7728,53 @@ await test('card split is bounded, blocks pending cash, and cannot reuse referen
   assert(rc.payment_methods.includes('cash')&&rc.payment_methods.includes('card'),'combined receipt methods');
 });
 
+// --- Standalone takeaway POS -------------------------------------------------
+console.log('\nStandalone takeaway POS');
+let takeaway;
+const takeawayRequest='01130000-0000-4000-8000-000000000001';
+const takeawayItem='88888888-0000-0000-0000-000000000002';
+await test('takeaway has branch authorization, server prices and no dining table allocation',async()=>{
+  await actAsService();
+  // Earlier closing tests deliberately closed this disposable test day.
+  await db.query('delete from daily_closings where branch_id=$1',[BRANCH]);
+  await db.query('update branches set ordering_paused=false where id=$1',[BRANCH]);
+  await db.query("update menu_items set is_active=true,is_available=true,unavailable_until=null,available_from=null,available_to=null,available_days='{0,1,2,3,4,5,6}' where id=$1",[takeawayItem]);
+  await db.query("update menu_categories set is_active=true,is_paused=false,available_from=null,available_to=null,available_days='{0,1,2,3,4,5,6}' where id=(select category_id from menu_items where id=$1)",[takeawayItem]);
+  const before=await one('select count(*) n from dining_sessions where branch_id=$1',[BRANCH]);
+  const cart=JSON.stringify([{item_id:takeawayItem,quantity:1,unit_price_paise:1}]);
+  await actAs(AUTH.waiter1);
+  await expectError(()=>db.query('select create_takeaway_order($1,$2,$3::jsonb)',[BRANCH,takeawayRequest,cart]),'Not permitted','waiter denied');
+  await actAs(RIVAL_AUTH);
+  await expectError(()=>db.query('select create_takeaway_order($1,$2,$3::jsonb)',[BRANCH,takeawayRequest,cart]),'Not permitted','foreign branch denied');
+  await actAs(AUTH.cashier);
+  takeaway=(await one('select create_takeaway_order($1,$2,$3::jsonb) r',[BRANCH,takeawayRequest,cart])).r;
+  assert(takeaway.total_paise>1,'server prices not client price');
+  const again=(await one('select create_takeaway_order($1,$2,$3::jsonb) r',[BRANCH,takeawayRequest,cart])).r;
+  assertEq(again.id,takeaway.id,'idempotent cart retry');
+  await actAsService();
+  assertEq((await one('select count(*) n from dining_sessions where branch_id=$1',[BRANCH])).n,before.n,'zero dining sessions created');
+});
+await test('takeaway requires kitchen preparation, verified payment and pickup',async()=>{
+  await actAs(AUTH.cashier);
+  await expectError(()=>db.query("select pay_takeaway($1,$2,'card','TA-TERM-0113')",[takeaway.id,takeaway.total_paise]),'must be ready','cannot pay before ready');
+  await expectError(()=>db.query("select transition_takeaway($1,'ready')",[takeaway.id]),'Not permitted','cashier cannot mark kitchen ready');
+  await actAs(AUTH.kitchen);
+  await expectError(()=>db.query("select transition_takeaway($1,'ready')",[takeaway.id]),'Invalid transition','no skipped preparation');
+  await db.query("select transition_takeaway($1,'preparing')",[takeaway.id]);
+  await db.query("select transition_takeaway($1,'ready')",[takeaway.id]);
+  await actAs(AUTH.cashier);
+  await expectError(()=>db.query("select transition_takeaway($1,'picked_up')",[takeaway.id]),'Invalid transition','unpaid pickup refused');
+  await expectError(()=>db.query("select pay_takeaway($1,$2,'card','TA-TERM-0113')",[takeaway.id,takeaway.total_paise-1]),'amount changed','stale total denied');
+  await expectError(()=>db.query("select pay_takeaway($1,$2,'card','TEST-CARD-0112')",[takeaway.id,takeaway.total_paise]),'Bank reference already recorded','dine-in credit cannot be reused');
+  await db.query("select pay_takeaway($1,$2,'card','TA-TERM-0113')",[takeaway.id,takeaway.total_paise]);
+  await db.query("select pay_takeaway($1,$2,'card','TA-TERM-0113')",[takeaway.id,takeaway.total_paise]);
+  await db.query("select transition_takeaway($1,'picked_up')",[takeaway.id]);
+  await actAsService();
+  assertEq((await one('select count(*) n from takeaway_payments where order_id=$1',[takeaway.id])).n,1,'one payment only');
+  assertEq((await one('select status from takeaway_orders where id=$1',[takeaway.id])).status,'picked_up','picked up');
+  assert((await one("select collected_paise from v_daily_collections where branch_id=$1 and method='card' order by business_date desc limit 1",[BRANCH])).collected_paise>=takeaway.total_paise,'combined collection totals');
+});
+
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);
 
 if (failed) {

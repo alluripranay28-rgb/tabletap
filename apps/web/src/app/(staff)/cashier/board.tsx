@@ -24,6 +24,7 @@ import { VerifyForm } from './verify-form';
 import type { AwaitingRow, CashRow, PaymentRow, QueueRow } from './types';
 import { BillActions, type BillPermissions } from './bill-actions';
 import { CounterTools } from './counter-tools';
+import { TakeawayPos } from './takeaway-pos';
 import { Sheet } from '@/components/sheet';
 
 /**
@@ -63,7 +64,7 @@ export function CashierBoard({
   const [payments, setPayments] = useState(initialPayments);
   const [cash, setCash] = useState(initialCash);
 
-  const [section,setSection]=useState<'billing'|'floor'|'history'>('billing');
+  const [section,setSection]=useState<'billing'|'floor'|'history'|'takeaway'>('billing');
   const [filter,setFilter]=useState<'all'|'requested'|'upi'|'open'|'cash'|'held'>('all');
   const [detailId,setDetailId]=useState<string|null>(null);
   const busyLock=useRef(false);
@@ -192,10 +193,11 @@ export function CashierBoard({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {([['billing','Table Billing'],['floor','Active Tables'],['history','Transaction History']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={section===value} onClick={()=>setSection(value)} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section===value?'bg-[var(--action)] text-[var(--on-action)]':'border border-ink-300 text-ink-800'}`}>{label}</button>)}
+        {([['billing','Table Billing'],['floor','Active Tables'],['takeaway','Takeaway POS'],['history','Transaction History']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={section===value} onClick={()=>setSection(value)} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section===value?'bg-[var(--action)] text-[var(--on-action)]':'border border-ink-300 text-ink-800'}`}>{label}</button>)}
         {permissions.shift&&<Link href="/closing" className="ml-auto rounded-xl border border-ink-300 px-4 py-2 text-sm font-semibold">Open / Close Shift</Link>}
       </div>
-      {section!=='billing'&&<CounterTools mode={section} branchId={branchId} permissions={permissions} refreshKey={refreshKey} onDone={()=>void refresh()}/>}
+      {(section==='floor'||section==='history')&&<CounterTools mode={section} branchId={branchId} permissions={permissions} refreshKey={refreshKey} onDone={()=>void refresh()}/>}
+      {section==='takeaway'&&<TakeawayPos branchId={branchId} refreshKey={refreshKey} onDone={()=>void refresh()}/>}
       {section==='billing'&&<>
       <div className="flex flex-wrap gap-2">
         {([['all','All',awaiting.length+queue.length+claimed.length+cash.length],['requested','Bill requests',awaiting.length],['upi','UPI verification',claimed.length],['open','Open bills',queue.length],['cash','Cash requests',cash.length],['held','Held bills',held.length]] as const).map(([value,label,count])=><button key={value} type="button" aria-pressed={filter===value} onClick={()=>setFilter(value)} className={`rounded-full border px-3 py-2 text-xs font-semibold ${filter===value?'bg-[var(--action)] text-[var(--on-action)]':'border-ink-300 text-ink-700'}`}>{label}{value!=='all'?' · '+count:''}</button>)}

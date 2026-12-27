@@ -68,7 +68,7 @@ export function CounterTools({mode,branchId,permissions,refreshKey,onDone}:{
   const src=live.find(r=>r.session_id===source);
   const targets=floor.filter(r=>r.branch_id===src?.branch_id&&r.state==='available'&&!r.session_id);
   const picked=live.filter(r=>selected.includes(r.session_id??''));
-  const mergeable=picked.length>=2&&picked.every(r=>r.branch_id===picked[0].branch_id&&!r.session_group_id);
+  const mergeable=picked.length>=2&&picked.every(r=>r.branch_id===picked[0]?.branch_id&&!r.session_group_id);
   return <div className="space-y-4">
     <Card title="Active tables">
       {floorError&&<p role="alert" className="text-err">{floorError}</p>}
