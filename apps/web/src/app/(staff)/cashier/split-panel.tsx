@@ -7,6 +7,7 @@ import {
   clearInvoiceSplits, createUpiPaymentRequest, requestCashPayment, splitInvoice,
   type UpiPaymentRequest,
 } from '@/lib/rpc';
+import { CardPaymentForm } from './bill-actions';
 import { Money, Pill } from '@/components/ui';
 
 type SplitRow = {
@@ -31,7 +32,7 @@ type Line = { id: string; description: string; total_paise: number };
  * against a reference the cashier can reconcile afterwards.
  */
 export function SplitPanel({
-  invoiceId, totalPaise, refreshKey, onQr, onDone,
+  invoiceId, totalPaise, refreshKey, onQr, onDone, canCard=false,
 }: {
   invoiceId: string;
   totalPaise: number;
@@ -39,6 +40,7 @@ export function SplitPanel({
    *  cash section rather than from here, and a panel that only refreshed
    *  after its own buttons would go on offering a share that is settled. */
   refreshKey: number;
+  canCard?: boolean;
   onQr: (qr: UpiPaymentRequest) => void;
   onDone: () => void;
 }) {
@@ -49,6 +51,7 @@ export function SplitPanel({
   const [mode, setMode] = useState<'equal' | 'by_items' | 'custom'>('equal');
   const [assign, setAssign] = useState<Record<string, number>>({});
   const [custom, setCustom] = useState<string[]>(['', '']);
+  const [cardFor,setCardFor]=useState<string|null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -149,8 +152,10 @@ export function SplitPanel({
                     className="rounded border border-ink-300 px-2 py-1 text-[11px] disabled:opacity-40"
                     onClick={() => void run(() => requestCashPayment(supabase, invoiceId, s.split_id))}
                   >Cash</button>
+                  {canCard&&<button type="button" disabled={busy} className="rounded border border-ink-300 px-2 py-1 text-[11px]" onClick={()=>setCardFor(s.split_id)}>Card</button>}
                 </span>
               )}
+              {cardFor===s.split_id&&s.status!=='paid'&&<CardPaymentForm key={s.balance_paise} invoiceId={invoiceId} splitId={s.split_id} amount={Number(s.balance_paise)} onCancel={()=>setCardFor(null)} onDone={()=>{setCardFor(null);setVersion(v=>v+1);onDone();}}/>}
             </li>
           ))}
         </ul>
@@ -279,3 +284,4 @@ export function SplitPanel({
     </div>
   );
 }
+
