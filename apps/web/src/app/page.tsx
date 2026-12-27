@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { ROLE_HOME } from '@tabletap/shared';
 import { getStaffIdentity, isPlatformAdmin } from '@/lib/auth';
 import { Reveal } from './reveal';
+import { isVideo } from '@/lib/website-media';
 import {
   flag, getPublishedSite, list, rupees, section, text,
   type PublishedSite, type SiteDoc, type SiteFeature, type SiteShowcase,
@@ -196,6 +197,19 @@ function SiteHeader({ name, links }: { name: string; links: NavLink[] }) {
   );
 }
 
+// Preserve the existing image classes and layout in every placement; the
+// same slot can now display a muted, looping video or an animated image.
+function WebsiteMedia({ src, alt, mime, description, className, loading = 'lazy' }: {
+  src: string; alt: string; mime?: string | null; description?: string | null; className: string;
+  loading?: 'eager' | 'lazy';
+}) {
+  if (isVideo(mime, src)) return <video src={src} aria-label={alt || undefined} aria-hidden={!alt || undefined}
+    title={description || undefined} className={className} autoPlay muted loop playsInline preload="metadata" />;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt={alt} aria-hidden={!alt || undefined} title={description || undefined}
+    loading={loading} decoding="async" className={className} />;
+}
+
 function Hero({ home, animate }: { home: SiteDoc; animate: boolean }) {
   const cta = text(home, 'cta_label');
   const ctaHref = text(home, 'cta_href');
@@ -259,8 +273,8 @@ function Hero({ home, animate }: { home: SiteDoc; animate: boolean }) {
       </div>
       {art && (
         <Reveal enabled={animate} delay={120}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={art} alt="" aria-hidden="true" loading="eager" decoding="async"
+          <WebsiteMedia src={art} alt={text(home, 'hero_image_alt')} mime={text(home, 'hero_image_mime')}
+               description={text(home, 'hero_image_description')} loading="eager"
                className="mx-auto max-h-[30rem] w-auto max-w-full rounded-[28px] shadow-2xl lg:max-h-[34rem]" />
         </Reveal>
       )}
@@ -341,15 +355,13 @@ function CallToAction({ animate, name }: { animate: boolean; name: string }) {
 /** One column at a phone's width, two on a tablet, three on a desktop. */
 const GRID = 'grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3';
 
-function Card({ children, media, mediaAlt }: {
-  children: React.ReactNode; media?: string | null; mediaAlt?: string | null;
+function Card({ children, media, mediaAlt, mediaMime, mediaDescription }: {
+  children: React.ReactNode; media?: string | null; mediaAlt?: string | null; mediaMime?: string | null; mediaDescription?: string | null;
 }) {
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-black/5 bg-white/60 shadow-sm">
       {media && (
-        /* eslint-disable-next-line @next/next/no-img-element */
-        <img src={media} alt={mediaAlt ?? ''} aria-hidden={mediaAlt ? undefined : true}
-             loading="lazy" decoding="async" className="aspect-[10/7] w-full object-cover" />
+        <WebsiteMedia src={media} alt={mediaAlt ?? ''} mime={mediaMime} description={mediaDescription} className="aspect-[10/7] w-full object-cover" />
       )}
       <div className="p-5 sm:p-6">{children}</div>
     </div>
@@ -381,12 +393,8 @@ function Features({ items, home, animate }: {
           <Stagger key={f.id} animate={animate} index={i}>
             <article className="flex h-full flex-col overflow-hidden rounded-2xl border border-black/5 bg-white/60 shadow-sm">
               {f.media_url ? (
-                /* The drawing carries the meaning; the words below say it
-                   again. Marked decorative so a screen reader is not read
-                   the same thing twice.
-                   eslint-disable-next-line @next/next/no-img-element */
-                <img src={f.media_url} alt="" aria-hidden="true"
-                     loading="lazy" decoding="async"
+                /* Keep the original card geometry and decorative fallback. */
+                <WebsiteMedia src={f.media_url} alt={f.media_mime !== undefined ? f.media_alt ?? '' : ''} mime={f.media_mime} description={f.media_description}
                      className="aspect-[10/7] w-full object-cover" />
               ) : f.icon ? (
                 <div aria-hidden className="px-5 pt-5 text-2xl sm:px-6 sm:pt-6">{f.icon}</div>
@@ -422,9 +430,7 @@ function Benefits({ items, animate }: { items: SiteFeature[]; animate: boolean }
           <Stagger key={f.id} animate={animate} index={i}>
             <article className="flex h-full flex-col overflow-hidden rounded-2xl border border-black/5 bg-white/60 shadow-sm">
               {f.media_url && (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img src={f.media_url} alt="" aria-hidden="true"
-                     loading="lazy" decoding="async"
+                <WebsiteMedia src={f.media_url} alt={f.media_mime !== undefined ? f.media_alt ?? '' : ''} mime={f.media_mime} description={f.media_description}
                      className="aspect-[10/7] w-full object-cover" />
               )}
               <div className="flex gap-3 p-5 sm:p-6">
@@ -482,9 +488,7 @@ function Journey({ steps, animate }: { steps: SiteFeature[]; animate: boolean })
                      just heard. */
                   <div className="mt-4 flex max-w-xs items-center justify-center overflow-hidden rounded-xl p-2.5"
                        style={{ background: 'color-mix(in oklab, var(--site-ink) 92%, black)' }}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={s.media_url} alt="" aria-hidden="true"
-                         loading="lazy" decoding="async"
+                    <WebsiteMedia src={s.media_url} alt={s.media_mime !== undefined ? s.media_alt ?? '' : ''} mime={s.media_mime} description={s.media_description}
                          className="max-h-56 w-auto max-w-full rounded-md shadow-lg" />
                   </div>
                 )}
@@ -504,7 +508,7 @@ function Solutions({ site, animate }: { site: PublishedSite; animate: boolean })
       <div className="grid gap-4 sm:grid-cols-2 sm:gap-5">
         {site.solutions.map((item, i) => (
           <Stagger key={item.id} animate={animate} index={i}>
-            <Card media={item.media_url} mediaAlt={item.media_alt}>
+            <Card media={item.media_url} mediaAlt={item.media_alt} mediaMime={item.media_mime} mediaDescription={item.media_description}>
               {item.audience && (
                 <span className="text-xs font-semibold uppercase tracking-wide"
                       style={{ color: 'var(--site-primary)' }}>{item.audience}</span>
@@ -533,10 +537,8 @@ function ShowcaseCard({ item, moving = false }: { item: SiteShowcase; moving?: b
         <div className={`flex items-center justify-center p-3 ${moving ? '' : 'aspect-[4/3]'}`}
              style={{ background: 'color-mix(in oklab, var(--site-ink) 92%, black)' }}>
           {/* object-contain, not cover: these are screens, and a
-              phone screen cropped to 4:3 loses its own header.
-              eslint-disable-next-line @next/next/no-img-element */}
-          <img src={item.media_url} alt={item.media_alt ?? item.title}
-               loading="lazy" decoding="async"
+              phone screen cropped to 4:3 loses its own header. */}
+          <WebsiteMedia src={item.media_url} alt={item.media_alt ?? item.title} mime={item.media_mime} description={item.media_description}
                className={moving
                  ? 'max-h-[30rem] w-auto max-w-full rounded-lg shadow-lg'
                  : 'max-h-full w-auto max-w-full rounded-lg object-contain shadow-lg'} />

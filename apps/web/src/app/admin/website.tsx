@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { MEDIA_ACCEPT, validateMedia, isVideo, compatibleAspect } from '@/lib/website-media';
 import { createClient } from '@/lib/supabase/client';
 
 /* ------------------------------------------------------------------ *
@@ -195,7 +196,12 @@ type Publication = {
   version_no: number; note: string | null; published_at: string;
   is_current: boolean; rolled_back_from: number | null;
 };
-type Media = { id: string; url: string; alt_text: string; title: string | null; created_at: string };
+type MediaRevision = { version_no: number; storage_path: string | null; mime_type: string | null; alt_text: string; description: string | null; created_at: string };
+type Media = { id: string; url: string; alt_text: string; title: string | null; created_at: string; mime_type: string | null; revisions: MediaRevision[] };
+function latest(m: Media) { return [...(m.revisions ?? [])].sort((a, b) => b.version_no - a.version_no)[0]; }
+function mediaSource(m: Media, rev = latest(m)) {
+  return rev?.storage_path ? createClient().storage.from('website-media').getPublicUrl(rev.storage_path).data.publicUrl : m.url;
+}
 
 export type WebsiteData = {
   docs: Doc[];
@@ -224,7 +230,7 @@ export function WebsiteAdmin({ canWrite, initial }: { canWrite: boolean; initial
       supabase.from('website_publications')
         .select('version_no, note, published_at, is_current, rolled_back_from')
         .order('version_no', { ascending: false }).limit(50),
-      supabase.from('website_media').select('id, url, alt_text, title, created_at')
+      supabase.from('website_media').select('id, url, alt_text, title, created_at, mime_type, revisions:website_media_revisions(version_no, storage_path, mime_type, alt_text, description, created_at)')
         .eq('is_active', true).order('created_at', { ascending: false }),
       ...Object.values(COLLECTIONS).map((c) =>
         supabase.from(c.table).select('*').order('sort_order').order('created_at')),
@@ -709,6 +715,7 @@ function MediaLibrary({ media, canWrite, busy, onChanged, onError }: {
   onChanged: () => Promise<void>; onError: (m: string) => void;
 }) {
   const [uploading, setUploading] = useState(false);
+  const [editing, setEditing] = useState<Media | null>(null);
 
   async function upload(file: File, alt: string) {
     setUploading(true);
@@ -734,7 +741,7 @@ function MediaLibrary({ media, canWrite, busy, onChanged, onError }: {
 
   return (
     <Panel title="Media"
-           hint="Pictures for the site. Each one needs a line saying what it shows, for a visitor who cannot see it.">
+           hint="Edit an asset in place to update the public homepage. Its original address and placement stay the same.">
       {canWrite && (
         <form className="flex flex-wrap items-end gap-3"
               onSubmit={(e) => {
@@ -765,18 +772,130 @@ function MediaLibrary({ media, canWrite, busy, onChanged, onError }: {
         {media.length === 0 && <p className="text-sm text-ink-500">No pictures yet.</p>}
         {media.map((m) => (
           <figure key={m.id} className="overflow-hidden rounded-xl border border-ink-200">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={m.url} alt={m.alt_text} className="h-28 w-full object-cover" />
+            <MediaPreview url={mediaSource(m)} mime={latest(m)?.mime_type ?? m.mime_type}
+                          alt={latest(m)?.alt_text ?? m.alt_text} className="h-28 w-full object-cover" />
             <figcaption className="px-2 py-1.5 text-xs text-ink-600">
-              <span className="block truncate">{m.alt_text || m.title}</span>
+              <span className="block truncate">{latest(m)?.alt_text || latest(m)?.description || m.alt_text || m.title}</span>
+              {canWrite && <div className="mt-2"><Button disabled={busy || uploading} onClick={() => setEditing(m)}>Edit</Button></div>}
               <input readOnly value={m.url} onFocus={(e) => e.currentTarget.select()}
                      className="mt-1 w-full rounded border border-ink-200 px-1 py-0.5 font-mono text-[10px] text-ink-500" />
             </figcaption>
           </figure>
         ))}
       </div>
+      {editing && canWrite && <MediaEdit key={editing.id} media={editing} onClose={() => setEditing(null)}
+        onSaved={async () => { setEditing(null); await onChanged(); }} />}
     </Panel>
   );
+}
+
+type Dimensions = { w: number; h: number };
+function MediaPreview({ url, mime, alt, className, onDimensions }: {
+  url: string; mime: string | null; alt: string; className: string; onDimensions?: (d: Dimensions) => void;
+}) {
+  if (isVideo(mime, url)) return <video src={url} aria-label={alt || 'Media preview'} muted playsInline controls
+    preload="metadata" className={className} onLoadedMetadata={e => onDimensions?.({w:e.currentTarget.videoWidth,h:e.currentTarget.videoHeight})} />;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={url} alt={alt} className={className}
+    onLoad={e => onDimensions?.({w:e.currentTarget.naturalWidth,h:e.currentTarget.naturalHeight})} />;
+}
+
+function MediaEdit({ media, onClose, onSaved }: {
+  media: Media; onClose: () => void; onSaved: () => Promise<void>;
+}) {
+  const rev = latest(media);
+  const [alt, setAlt] = useState(rev?.alt_text ?? media.alt_text);
+  const [description, setDescription] = useState(rev ? rev.description ?? '' : media.title ?? '');
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState('');
+  const [originalDimensions, setOriginalDimensions] = useState<Dimensions | null>(null);
+  const [newDimensions, setNewDimensions] = useState<Dimensions | null>(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [restore, setRestore] = useState<number | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  const history = [...(media.revisions ?? [])].sort((a, b) => b.version_no - a.version_no);
+  const selectedRevision = history.find(r => r.version_no === restore);
+  const badRatio = Boolean(file && originalDimensions && newDimensions && !compatibleAspect(originalDimensions, newDimensions));
+  const valid = !file || (!!originalDimensions && !!newDimensions && !badRatio);
+  async function save() {
+    if (saving || !valid) return;
+    setSaving(true); setError('');
+    try {
+      const form = new FormData();
+      form.set('id', media.id); form.set('expected', String(rev?.version_no ?? 0));
+      form.set('alt', alt); form.set('description', description);
+      if (file) form.set('file', file);
+      if (restore !== null) form.set('restore', String(restore));
+      const result = await fetch('/api/admin/website-media', { method: 'POST', body: form });
+      const body = await result.json();
+      if (!result.ok) throw new Error(body.error || 'Media could not be saved.');
+      await onSaved();
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setSaving(false); }
+  }
+  function chooseRestore(version: number) {
+    const old = history.find(r => r.version_no === version);
+    setRestore(version); setFile(null); setPreview(''); setNewDimensions(null); setError('');
+    setAlt(version === 0 ? media.alt_text : old?.alt_text ?? '');
+    setDescription(version === 0 ? media.title ?? '' : old?.description ?? '');
+    if (input.current) input.current.value = '';
+  }
+  const previewUrl = file ? preview : restore !== null ? (restore === 0 ? media.url : mediaSource(media, selectedRevision)) : mediaSource(media);
+  const previewMime = file?.type ?? (restore !== null ? (restore === 0 ? media.mime_type : selectedRevision?.mime_type) : rev?.mime_type ?? media.mime_type) ?? null;
+  return <dialog ref={dialog} onCancel={e => { e.preventDefault(); if (!saving) onClose(); }}
+    className="surface m-auto max-h-[90dvh] w-[min(94vw,46rem)] overflow-y-auto rounded-2xl border border-ink-200 p-5 text-ink-900 shadow-xl backdrop:bg-black/40"
+    aria-labelledby="website-media-edit-title">
+    <form className="space-y-4" onSubmit={e => { e.preventDefault(); void save(); }}>
+      <h3 id="website-media-edit-title" className="text-lg font-semibold">Edit media</h3>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div><p className="mb-1 text-xs text-ink-500">Current media</p>
+          <MediaPreview url={mediaSource(media)} mime={rev?.mime_type ?? media.mime_type}
+            alt={rev?.alt_text ?? media.alt_text} className="h-40 w-full rounded-lg border border-ink-200 object-contain"
+            onDimensions={setOriginalDimensions}/></div>
+        <div><p className="mb-1 text-xs text-ink-500">New preview</p>
+          {previewUrl && <MediaPreview key={previewUrl} url={previewUrl} mime={previewMime} alt={alt}
+            className="h-40 w-full rounded-lg border border-ink-200 object-contain" onDimensions={setNewDimensions}/>}</div>
+      </div>
+      <label className="block text-sm">Replace media
+        <input ref={input} type="file" accept={MEDIA_ACCEPT} disabled={saving} className="mt-1 block w-full text-sm"
+          onChange={e => {
+            const f = e.currentTarget.files?.[0]; setError(''); setRestore(null); setFile(null); setPreview(''); setNewDimensions(null);
+            if (!f) return;
+            const problem = validateMedia(f);
+            if (problem) { setError(problem); e.currentTarget.value = ''; return; }
+            setPreview(URL.createObjectURL(f)); setFile(f);
+          }}/>
+      </label>
+      <p className="text-xs text-ink-500">JPEG, PNG, WebP, GIF, AVIF, MP4 or WebM · Maximum 10 MiB. Use the same aspect ratio to preserve placement.</p>
+      {file && !valid && <p className="text-sm text-err">{badRatio ? 'The replacement must have the same aspect ratio as the current media.' : 'Waiting for valid current and replacement previews.'}</p>}
+      <label className="block text-sm">Alt text
+        <input maxLength={500} disabled={saving || restore !== null} value={alt} onChange={e => setAlt(e.target.value)} className="mt-1 w-full rounded-md border border-ink-300 px-2 py-2"/>
+      </label>
+      <label className="block text-sm">Media description
+        <textarea maxLength={1000} disabled={saving || restore !== null} value={description} onChange={e => setDescription(e.target.value)} className="mt-1 w-full rounded-md border border-ink-300 px-2 py-2" rows={3}/>
+      </label>
+      {history.length > 0 && <label className="block text-sm">Restore previous version
+        <select disabled={saving} value={restore === null ? '' : String(restore)}
+          onChange={e => { if (e.target.value === '') { setRestore(null); setAlt(rev?.alt_text ?? media.alt_text); setDescription(rev?.description ?? media.title ?? ''); } else chooseRestore(Number(e.target.value)); }}
+          className="mt-1 w-full rounded-md border border-ink-300 px-2 py-2">
+          <option value="">Choose a version</option>
+          <option value="0">Original</option>
+          {history.map(v => <option key={v.version_no} value={v.version_no}>Version {v.version_no} · {new Date(v.created_at).toLocaleString('en-IN')}</option>)}
+        </select>
+      </label>}
+      {error && <p role="alert" className="text-sm text-err">{error}</p>}
+      <p className="text-xs text-ink-500">Saving updates the referenced media on the public homepage, without publishing other drafts. Restore is applied only after saving.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={saving} onClick={() => chooseRestore(0)}>Restore Original</Button>
+        <Button disabled={saving} onClick={onClose}>Cancel</Button>
+        <Button type="submit" tone="strong" disabled={saving || !valid}>{saving ? 'Saving…' : 'Save Changes'}</Button>
+      </div>
+    </form>
+  </dialog>;
 }
 
 function History({ history, canWrite, busy, onRollback }: {

@@ -7292,6 +7292,44 @@ await test('the audit log names who published and who rolled back', async () => 
 });
 
 
+// Media-only edits are independent of website publishing.
+await test('media revision updates live assets without publishing text drafts', async () => {
+  await actAs(SUPER_AUTH);
+  const m = await one(`insert into website_media(url, alt_text, title, mime_type)
+    values ('/qa/hero.webp','Original alt','Original description','image/webp') returning id`);
+  const draft = await one(`insert into website_media(url, alt_text, title)
+    values ('/qa/draft.webp','Draft','Draft') returning id`);
+  await db.query(`update website_documents set content = content || '{"hero_image":"/qa/hero.webp"}'::jsonb where key='homepage'`);
+  await one(`select publish_website('media fixture') as r`);
+  const before = await one(`select snapshot from website_publications where is_current`);
+  await db.query(`update website_documents set content=content || '{"headline":"Unpublished headline"}'::jsonb where key='homepage'`);
+  const save = `select save_website_media_revision($1,$2,$3,$4,null,$5) as v`;
+  await actAs(ADMIN_AUTH);
+  await expectError(() => db.query(save,[m.id,0,'Nope','Nope',null]),'super admin','support cannot edit');
+  await actAs(AUTH.waiter1);
+  await expectError(() => db.query(save,[m.id,0,'Nope','Nope',null]),'super admin','staff cannot edit');
+  await actAs(SUPER_AUTH);
+  assertEq((await one(save,[m.id,0,'Edited alt','New description',null])).v,1,'version one');
+  assertEq((await one(save,[draft.id,0,'Hidden','Hidden',null])).v,1,'draft version');
+  await expectError(() => db.query(save,[m.id,0,'Stale','Stale',null]),'changed since','stale save denied');
+  await expectError(() => db.query(save,[m.id,1,'<script>bad</script>','No',null]),'Invalid media text','unsafe alt rejected');
+  await actAsAnon();
+  const live = await q(`select * from published_website_media(array['/qa/hero.webp','/qa/draft.webp'])`);
+  assertEq(live.length,1,'only published reference resolves');
+  assertEq(live[0].alt_text,'Edited alt','edited metadata visible without publish');
+  await expectError(() => db.query(`select * from website_media_revisions`),'','anonymous cannot read revision history');
+  await expectError(() => db.query(save,[m.id,1,'No','No',null]),'','anonymous cannot write');
+  const after = await one(`select snapshot from website_publications where is_current`);
+  assertEq(JSON.stringify(after.snapshot),JSON.stringify(before.snapshot),'published content is untouched');
+  await actAs(SUPER_AUTH);
+  assertEq((await one(save,[m.id,1,'ignored','ignored',0])).v,2,'original restored as new version');
+  assertEq((await one(save,[m.id,2,'ignored','ignored',1])).v,3,'older revision restored as new version');
+  assertEq((await q(`select version_no from website_media_revisions where media_id=$1`,[m.id])).length,3,'revision history retained');
+  await actAsAnon();
+  assertEq((await one(`select * from published_website_media(array['/qa/hero.webp'])`)).alt_text,'Edited alt','older revision restored');
+  await actAsService();
+});
+
 // --- who may listen on a realtime topic -------------------------------
 //
 // Migration 0095 moved events off postgres_changes and onto broadcast,
