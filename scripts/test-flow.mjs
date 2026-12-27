@@ -1605,7 +1605,7 @@ await test('kitchen rejection rejects missing reason, guests, waiters and cross-
     await actAsGuest(sid);
     await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'Unavailable']), 'permission denied', 'guest');
     await actAs(AUTH.waiter1);
-    await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'Unavailable']), 'not permitted', 'waiter');
+    await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'Unavailable']), 'permission order.update_kitchen required', 'waiter');
     await actAs(RIVAL_AUTH);
     await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'Unavailable']), 'not permitted', 'cross tenant');
     await actAs(AUTH.kitchen);
