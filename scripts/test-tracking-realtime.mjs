@@ -99,12 +99,20 @@ try{
   const [voice]=await rpc(waiter,'staff_voice_context',{p_notification:readyAlert});
   assert.equal(voice.language,'te');assert.equal(Number(voice.volume),0.5);
   assert.ok(voice.table_label,'ready alert resolves actual table');
+  const [delivery]=await rpc(waiter,'staff_voice_delivery',{p_notification:readyAlert});
+  assert.equal(delivery.language,'te');assert.equal(Number(delivery.volume),0.5);
+  assert.equal(delivery.table_label,voice.table_label);
+  assert.equal(delivery.event_key,'item.ready');assert.ok(Array.isArray(delivery.clips));
+  assert.deepEqual(await rpc(kitchen,'staff_voice_delivery',{p_notification:readyAlert}),[]);
+  assert.ok((await a.client.rpc('staff_voice_delivery',{p_notification:readyAlert})).error,'guest cannot request voice delivery');
   assert.deepEqual(await rpc(kitchen,'staff_voice_context',{p_notification:readyAlert}),[]);
   const owner=await staff('owner','44444444-0000-0000-0000-000000000001');
   await rpc(owner,'set_restaurant_voice_enabled',{p_enabled:false});
   assert.deepEqual(await rpc(waiter,'staff_voice_context',{p_notification:readyAlert}),[]);
+  assert.deepEqual(await rpc(waiter,'staff_voice_delivery',{p_notification:readyAlert}),[]);
   await rpc(owner,'set_restaurant_voice_enabled',{p_enabled:true});
-  console.log('PASS private staff alert, personal language/volume, dynamic table and restaurant mute via PostgREST');
+  assert.equal((await rpc(waiter,'staff_voice_delivery',{p_notification:readyAlert})).length,1);
+  console.log('PASS private staff alert, optimized delivery RPC, personal language/volume, dynamic table, guest denial and restaurant mute via PostgREST');
   // Separate live order, then update its ETA without changing stage.
   const second=await order('local-realtime-order-002');
   const secondSnap=(await snapshot(a)).orders.find(o=>o.id===second.order_id);

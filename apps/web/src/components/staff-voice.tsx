@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { fallbackMessage, VOICE_MAX_AGE_MS, type StaffNotification } from '@/lib/staff-voice-message';
+import { fallbackMessage, VOICE_MAX_AGE_MS } from '@/lib/staff-voice-message';
 import { notificationId, voiceRetryDelay, VOICE_HEALTHY_POLL_MS, VOICE_DEGRADED_POLL_MS, VOICE_MAX_ATTEMPTS } from '@/lib/staff-voice-delivery';
 
 type Clip = { seq: number; audio_url: string };
@@ -101,7 +101,7 @@ export function StaffVoice({ staffId, enabled, language, role }: Props) {
       }
       if (!visible()) return 'retry';
       // Same language only; the server resolves the actual table and event.
-      const row = { event_key: context.event_key, title: context.title, payload: { table_number: context.table_label } } as StaffNotification;
+      const row = { event_key: context.event_key, title: context.title, payload: { table_number: context.table_label } };
       const message = fallbackMessage(row, voiceLanguage);
       if (!message || !('speechSynthesis' in window)) return clips.length ? 'retry' : 'done';
       const voice = speechSynthesis.getVoices().find(v => v.lang.toLowerCase().split('-')[0] === voiceLanguage);
