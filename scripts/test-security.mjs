@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { safeLoginRedirect } from '../apps/web/src/lib/safe-login-redirect.ts';
-import { temporaryPassword } from '../apps/web/src/lib/temporary-password.ts';
+import { temporaryPassword, staffResetPassword } from '../apps/web/src/lib/temporary-password.ts';
 import { createSessionRateLimiter } from '../apps/web/src/lib/session-rate-limit.ts';
 import { parseSessionRequest, readSessionRequest, validSessionToken } from '../apps/web/src/lib/session-request.ts';
 
@@ -16,6 +16,12 @@ test('cryptographic temporary passwords retain readable three-group format', () 
   const passwords = Array.from({ length: 500 }, temporaryPassword);
   for (const password of passwords) assert.match(password, /^[23456789abcdefghijkmnpqrstuvwxyz]{5}(?:-[23456789abcdefghijkmnpqrstuvwxyz]{5}){2}$/);
   assert.equal(new Set(passwords).size, passwords.length);
+});
+test('owner resets generate easy food-word passwords with four random digits', () => {
+  const passwords = Array.from({ length: 500 }, staffResetPassword);
+  for (const password of passwords) assert.match(password, /^[a-z]+-[1-9][0-9]{3}$/);
+  assert(new Set(passwords.map(password => password.split('-')[0])).size > 50);
+  assert(new Set(passwords.map(password => password.split('-')[1])).size > 100);
 });
 const sessionId = '12345678-1234-1234-1234-123456789ABC';
 test('QR requests accept existing codes and both cookie and explicit legacy renewal formats', () => {
@@ -69,4 +75,35 @@ test('bounded key storage refuses new keys rather than evicting active abuse lim
   assert.equal(limiter.scan('a'),0);
   now=60_000;
   assert.equal(limiter.scan('d'),0);
+});
+
+import { canResetStaffPassword, staffResetDenial, readStaffResetRequest } from '../apps/web/src/lib/staff-password-reset.ts';
+test('owner can reset team, manager only junior roles, nobody can reset an owner or unknown role', () => {
+  for (const role of ['manager','cashier','kitchen','waiter']) assert.equal(canResetStaffPassword('owner',role),true);
+  for (const role of ['cashier','kitchen','waiter']) assert.equal(canResetStaffPassword('manager',role),true);
+  for (const [caller,target] of [['owner','owner'],['manager','manager'],['manager','owner'],['waiter','cashier'],['cashier','waiter'],['owner','unknown'],['unknown','waiter'],['owner','constructor']]) {
+    assert.equal(canResetStaffPassword(caller,target),false);
+  }
+});
+test('reset authorization fails closed for foreign restaurant, self, senior staff and no-login rows', () => {
+  const actor={staffId:'owner-1',restaurantId:'restaurant-1',role:'owner'};
+  const target={id:'waiter-1',restaurant_id:'restaurant-1',role:'waiter',auth_user_id:'auth-1',full_name:'Test waiter'};
+  assert.equal(staffResetDenial(actor,target),null);
+  assert.equal(staffResetDenial(actor,{...target,restaurant_id:'restaurant-2'}).status,404);
+  assert.equal(staffResetDenial(actor,null).status,404);
+  assert.equal(staffResetDenial(actor,{...target,id:actor.staffId}).status,400);
+  assert.equal(staffResetDenial(actor,{...target,role:'owner'}).status,403);
+  assert.equal(staffResetDenial({...actor,role:'manager'},{...target,role:'manager'}).status,403);
+  assert.equal(staffResetDenial(actor,{...target,auth_user_id:null}).status,400);
+});
+test('reset endpoint intake accepts only bounded same-origin JSON containing a UUID', async () => {
+  const body=JSON.stringify({staffId:sessionId});
+  assert.deepEqual(await readStaffResetRequest(request(body,{'sec-fetch-site':'same-origin'})),{staffId:sessionId.toLowerCase()});
+  for (const bad of ['null','{}','[]','{','{"staffId":"bad"}',JSON.stringify({staffId:sessionId,role:'owner'}),JSON.stringify({staffId:sessionId,password:'not-accepted'}),JSON.stringify({staffId:sessionId,restaurantId:'other'})])
+    assert.equal((await readStaffResetRequest(request(bad))).status,400);
+  assert.equal((await readStaffResetRequest(request(body,{'sec-fetch-site':'cross-site'}))).status,403);
+  assert.equal((await readStaffResetRequest(request(body,{'sec-fetch-site':'same-site'}))).status,403);
+  assert.equal((await readStaffResetRequest(request(body,{'content-type':'text/plain'}))).status,415);
+  assert.equal((await readStaffResetRequest(request('x'.repeat(1025)))).status,413);
+  assert.equal((await readStaffResetRequest(request(body,{'content-length':'1025'}))).status,413);
 });

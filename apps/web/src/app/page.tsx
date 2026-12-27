@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { getImageProps } from 'next/image';
+import { websiteArtwork, isVideo } from '@/lib/website-media';
 import { redirect } from 'next/navigation';
 import { ROLE_HOME } from '@tabletap/shared';
 import { getStaffIdentity, isPlatformAdmin } from '@/lib/auth';
 import { Reveal } from './reveal';
-import { isVideo } from '@/lib/website-media';
+import { publicPageMetadata } from '@/lib/website-seo';
 import {
   flag, getPublishedSite, list, rupees, section, text,
   type PublishedSite, type SiteDoc, type SiteFeature, type SiteShowcase,
@@ -22,14 +24,7 @@ type FooterColumn = { heading?: string; links?: NavLink[] };
  */
 export async function generateMetadata(): Promise<Metadata> {
   const site = await getPublishedSite();
-  const seo = section(site, 'seo');
-  const general = section(site, 'general');
-  const name = text(general, 'site_name') || 'TableTap';
-  return {
-    title: text(seo, 'title') || name,
-    description: text(seo, 'description') || text(general, 'tagline') || undefined,
-    robots: flag(seo, 'index') ? undefined : { index: false, follow: false },
-  };
+  return publicPageMetadata(site);
 }
 
 export default async function HomePage() {
@@ -92,11 +87,13 @@ function Marketing({ site }: { site: PublishedSite }) {
     (f) => f.category !== 'benefit' && f.category !== 'journey');
 
   return (
-    <div style={palette} className="min-h-dvh">
+    <div style={palette} className="marketing-site min-h-dvh">
+      <noscript><style>{'.marketing-site .reveal{opacity:1;transform:none;transition:none}'}</style></noscript>
+      <a href="#main-content" className="site-skip-link">Skip to main content</a>
       <div style={{ background: 'var(--site-bg)', color: 'var(--site-ink)' }}>
         <SiteHeader name={name} links={list<NavLink>(header, 'links')} />
 
-        <main>
+        <main id="main-content" tabIndex={-1}>
           <Hero home={home} animate={animate} />
           {benefits.length > 0 && <Benefits items={benefits} animate={animate} />}
           {what.length > 0 && <Features items={what} home={home} animate={animate} />}
@@ -149,7 +146,7 @@ function SiteHeader({ name, links }: { name: string; links: NavLink[] }) {
               hidden below 640px, which left a phone with a header that
               offered only the staff login — the one thing a visitor to a
               marketing page is not looking for. */}
-          <nav className="ml-auto hidden items-center gap-5 text-sm md:flex">
+          <nav aria-label="Main navigation" className="ml-auto hidden items-center gap-5 text-sm md:flex">
             {shown.map((l) => (
               <a key={l.href} href={l.href}
                  className="opacity-75 transition-opacity hover:opacity-100">{l.label}</a>
@@ -184,7 +181,7 @@ function SiteHeader({ name, links }: { name: string; links: NavLink[] }) {
             the same answer the staff header uses. No menu to open: five
             links do not need a door in front of them. */}
         {shown.length > 0 && (
-          <nav className="-mx-4 flex gap-4 overflow-x-auto px-4 pb-2 text-sm md:hidden
+          <nav aria-label="Main navigation" className="-mx-4 flex gap-4 overflow-x-auto px-4 pb-2 text-sm md:hidden
                           [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {shown.map((l) => (
               <a key={l.href} href={l.href}
@@ -205,15 +202,26 @@ function WebsiteMedia({ src, alt, mime, description, className, loading = 'lazy'
 }) {
   if (isVideo(mime, src)) return <video src={src} aria-label={alt || undefined} aria-hidden={!alt || undefined}
     title={description || undefined} className={className} autoPlay muted loop playsInline preload="metadata" />;
+  const artwork = websiteArtwork(src, process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const image = artwork?.kind === 'card' && className.includes('aspect-[10/7]') ? getImageProps({
+    src, alt, width: artwork.width, height: artwork.height, sizes: '(min-width: 1152px) 356px, (min-width: 1024px) 31vw, (min-width: 640px) 47vw, 100vw', loading,
+  }).props : null;
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={alt} aria-hidden={!alt || undefined} title={description || undefined}
-    loading={loading} decoding="async" className={className} />;
+  return <img {...image} src={image?.src ?? src} alt={alt} aria-hidden={!alt || undefined} title={description || undefined}
+    loading={loading} decoding="async" className={image ? className + " h-auto" : className} />;
 }
 
 function Hero({ home, animate }: { home: SiteDoc; animate: boolean }) {
   const cta = text(home, 'cta_label');
   const ctaHref = text(home, 'cta_href');
   const art = text(home, 'hero_image');
+  const artwork = websiteArtwork(art, process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const hero = artwork?.kind === 'hero' ? artwork : null;
+  const heroImage = hero ? getImageProps({
+    src: art, alt: '', width: hero.width, height: hero.height,
+    sizes: '(min-width: 1024px) 254px, 224px', loading: 'eager',
+    fetchPriority: 'high',
+  }).props : null;
   /* Centred while the picture is below the words; left-aligned once it
      moves beside them, because a centred paragraph next to a picture
      leaves a ragged edge down the middle of the page. */
@@ -266,16 +274,25 @@ function Hero({ home, animate }: { home: SiteDoc; animate: boolean }) {
             {cta}
           </a>
           {text(home, 'cta_note') && (
-            <p className="mt-3 text-sm opacity-60">{text(home, 'cta_note')}</p>
+            <p className="mt-3 text-sm opacity-85">{text(home, 'cta_note')}</p>
           )}
         </Reveal>
       )}
       </div>
       {art && (
         <Reveal enabled={animate} delay={120}>
+            {hero ? (<>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img {...heroImage} src={heroImage?.src ?? art} alt={text(home, 'hero_image_alt')} aria-hidden={!text(home, 'hero_image_alt') || undefined} title={text(home, 'hero_image_description') || undefined}
+               loading="eager" fetchPriority="high" decoding="async"
+               style={hero ? { aspectRatio: '700 / 1500',
+                 width: 'min(100%, 700px, calc(var(--hero-height) * 7 / 15))', height: 'auto' } : undefined}
+               className="mx-auto max-h-[30rem] w-auto max-w-full rounded-[28px] shadow-2xl lg:max-h-[34rem] [--hero-height:30rem] lg:[--hero-height:34rem]" />
+            </>) : (
           <WebsiteMedia src={art} alt={text(home, 'hero_image_alt')} mime={text(home, 'hero_image_mime')}
                description={text(home, 'hero_image_description')} loading="eager"
                className="mx-auto max-h-[30rem] w-auto max-w-full rounded-[28px] shadow-2xl lg:max-h-[34rem]" />
+            )}
         </Reveal>
       )}
       </div>
@@ -331,7 +348,7 @@ function CallToAction({ animate, name }: { animate: boolean; name: string }) {
           <h2 className="mx-auto max-w-2xl text-xl font-bold leading-snug text-white sm:text-2xl lg:text-3xl">
             Your tables already have the hard part: the guests.
           </h2>
-          <p className="mx-auto mt-3 max-w-xl text-sm text-white/80 sm:text-base">
+          <p className="mx-auto mt-3 max-w-xl text-sm text-white sm:text-base">
             {name} is the rest of it — the code on the table, the screen in the
             kitchen, the bill that settles where they are sitting.
           </p>
@@ -464,8 +481,8 @@ function Journey({ steps, animate }: { steps: SiteFeature[]; animate: boolean })
           blurb="The same hour, from where the guest is sitting — and the screen each step happens on.">
       <ol className="mx-auto max-w-3xl">
         {steps.map((s, i) => (
-          <Stagger key={s.id} animate={animate} index={i}>
-            <li className="relative flex gap-5 pb-8 last:pb-0">
+          <Reveal key={s.id} enabled={animate} delay={Math.min(i, 5) * 70} as="li"
+                  className={`relative flex gap-5 ${animate ? 'pb-0' : 'pb-8 last:pb-0'}`}>
               {/* The thread between the steps, stopping at the last one.
                   aria-hidden: the ordered list already says it is a
                   sequence, and a screen reader should not meet a line. */}
@@ -493,8 +510,7 @@ function Journey({ steps, animate }: { steps: SiteFeature[]; animate: boolean })
                   </div>
                 )}
               </div>
-            </li>
-          </Stagger>
+          </Reveal>
         ))}
       </ol>
     </Band>
@@ -516,7 +532,7 @@ function Solutions({ site, animate }: { site: PublishedSite; animate: boolean })
               <h3 className="mt-1 font-semibold">{item.title}</h3>
               <p className="mt-2 text-sm leading-relaxed opacity-75">{item.summary}</p>
               {item.body && item.body !== item.summary && (
-                <p className="mt-2 text-sm leading-relaxed opacity-60">{item.body}</p>
+                <p className="mt-2 text-sm leading-relaxed opacity-85">{item.body}</p>
               )}
             </Card>
           </Stagger>
@@ -599,7 +615,7 @@ function Pricing({ site, animate }: { site: PublishedSite; animate: boolean }) {
             {p.tagline && <p className="mt-1 text-sm opacity-70">{p.tagline}</p>}
             <p className="mt-4 text-3xl font-bold">
               {rupees(p.price_monthly_paise)}
-              <span className="text-base font-normal opacity-60"> / month</span>
+              <span className="text-base font-normal opacity-85"> / month</span>
             </p>
             {p.trial_days > 0 && (
               <p className="mt-1 text-sm opacity-70">{p.trial_days} days free to try</p>
@@ -627,7 +643,7 @@ function Testimonials({ site, animate }: { site: PublishedSite; animate: boolean
           <Card>
             <blockquote className="text-sm leading-relaxed">“{t.quote}”</blockquote>
             <p className="mt-4 text-sm font-semibold">{t.author_name}</p>
-            <p className="text-xs opacity-65">
+            <p className="text-xs opacity-85">
               {[t.author_role, t.business_name].filter(Boolean).join(' · ')}
             </p>
           </Card>
@@ -682,12 +698,12 @@ function SiteFooter({ site, name }: { site: PublishedSite; name: string }) {
           <p className="text-lg font-bold">{name}</p>
           <div aria-hidden className="mt-3 h-1 w-10 rounded-full"
                style={{ background: 'var(--site-accent)' }} />
-          {text(footer, 'note') && <p className="mt-4 text-sm leading-relaxed text-white/60">{text(footer, 'note')}</p>}
+          {text(footer, 'note') && <p className="mt-4 text-sm leading-relaxed text-white/80">{text(footer, 'note')}</p>}
         </div>
 
         {list<FooterColumn>(footer, 'columns').map((col, i) => (
           <div key={col.heading ?? i}>
-            <p className="text-xs font-bold uppercase tracking-[0.14em] text-white/45">{col.heading}</p>
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-white/75">{col.heading}</p>
             <ul className="mt-3 space-y-2 text-sm text-white/75">
               {(col.links ?? []).filter((l) => l.label && l.href).map((l) => (
                 <li key={l.href}>
@@ -705,7 +721,7 @@ function SiteFooter({ site, name }: { site: PublishedSite; name: string }) {
               left blank. Shown only when there is something to show. */}
           {hasContact && (
             <>
-              <p className="text-xs font-bold uppercase tracking-[0.14em] text-white/45">Contact</p>
+              <p className="text-xs font-bold uppercase tracking-[0.14em] text-white/75">Contact</p>
               <ul className="mt-3 space-y-2 text-sm text-white/75">
                 {text(contact, 'email') && (
                   <li><a href={`mailto:${text(contact, 'email')}`} className="hover:underline">{text(contact, 'email')}</a></li>
@@ -732,7 +748,7 @@ function SiteFooter({ site, name }: { site: PublishedSite; name: string }) {
         )}
       </div>
 
-      <div className="mx-auto mt-12 flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/10 pt-6 text-sm text-white/50">
+      <div className="mx-auto mt-12 flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/10 pt-6 text-sm text-white/75">
         <span>© {year} {name}</span>
         {site.legal_pages.map((p) => (
           <Link key={p.slug} href={`/legal/${p.slug}`} className="hover:underline">{p.title}</Link>

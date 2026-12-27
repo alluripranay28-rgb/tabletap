@@ -15,6 +15,7 @@ export type StaffIdentity = {
   /** Whether this person's screens speak, and in which language (0047). */
   soundEnabled: boolean;
   soundLanguage: string;
+  soundVolume: number;
   permissions: Set<Permission>;
   restaurantName: string;
   branchName: string | null;
@@ -64,7 +65,7 @@ export const getStaffIdentity = cache(async (): Promise<StaffIdentity | null> =>
   // one should never again be able to impersonate the first.
   const { data: staff, error } = await supabase
     .from('staff')
-    .select('id, restaurant_id, branch_id, role, full_name, is_on_duty, sound_enabled, sound_language, restaurants(name, brand_primary, brand_accent, menu_theme_key), branches!staff_branch_id_fkey(name)')
+    .select('id, restaurant_id, branch_id, role, full_name, is_on_duty, sound_enabled, sound_language, sound_volume, restaurants(name, brand_primary, brand_accent, menu_theme_key), branches!staff_branch_id_fkey(name)')
     .eq('auth_user_id', auth.user.id)
     .eq('is_active', true)
     .maybeSingle();
@@ -110,6 +111,7 @@ export const getStaffIdentity = cache(async (): Promise<StaffIdentity | null> =>
     email: auth.user.email ?? '',
     soundEnabled: staff.sound_enabled ?? true,
     soundLanguage: staff.sound_language ?? 'en',
+    soundVolume: Number(staff.sound_volume ?? 1),
     isOnDuty: staff.is_on_duty,
     permissions,
     restaurantName: restaurant?.name ?? '',

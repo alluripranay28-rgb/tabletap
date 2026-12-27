@@ -73,5 +73,23 @@ for (const invalid of [null, '', 'javascript:alert(1)', 'http://g.page/r/test/re
   t('Refuses unsafe or malformed link: ' + invalid, googleReviewHref(invalid), null);
 }
 
+const { fallbackMessage, tableLabel, isFreshForStaff } = await import('../apps/web/src/lib/staff-voice-message.ts');
+const now = Date.now();
+const n = { id: '1', recipient_staff_id: 'waiter-1', event_key: 'item.ready', title: 'Ready',
+  payload: { table_number: '1' }, created_at: new Date(now).toISOString(),
+  read_at: null, acknowledged_at: null, dismissed_at: null, expires_at: null };
+t('food ready includes exact table', fallbackMessage(n, 'en'), 'Table number 1, Food is ready. Please serve.');
+t('additional order is distinct', fallbackMessage({ ...n, event_key: 'order.additional' }, 'en'), 'Table number 1, Additional order received.');
+t('table number fallback accepts realtime label', tableLabel({ ...n, payload: { table_label: 'A2' } }), 'A2');
+t('notification is only spoken to assigned staff', isFreshForStaff(n, 'waiter-2', now), false);
+t('assigned staff receives fresh notification', isFreshForStaff(n, 'waiter-1', now), true);
+t('stale notification is not spoken', isFreshForStaff({ ...n, created_at: new Date(now - 121000).toISOString() }, 'waiter-1', now), false);
+t('acknowledged alert is not spoken', isFreshForStaff({ ...n, acknowledged_at: n.created_at }, 'waiter-1', now), false);
+t('expired alert is not spoken', isFreshForStaff({ ...n, expires_at: n.created_at }, 'waiter-1', now), false);
+t('Telugu ready voice has table number', fallbackMessage(n, 'te'), 'టేబుల్ నంబర్ 1, భోజనం సిద్ధంగా ఉంది. దయచేసి సర్వ్ చేయండి.');
+t('Hindi delayed order includes table', fallbackMessage({...n,event_key:'order.delayed'}, 'hi'), 'टेबल नंबर 1, ऑर्डर में देरी हो रही है। कृपया देखें।');
+t('Telugu table-free stock reminder', fallbackMessage({...n,event_key:'stock.low',payload:{}},'te'),'స్టాక్ తక్కువగా ఉంది.');
+t('unsupported language stays silent', fallbackMessage(n, 'kn'), '');
+
 console.log(`\n${pass + fail} checks · ${pass} passed${fail ? ` · ${fail} FAILED` : ''}`);
 process.exit(fail ? 1 : 0);

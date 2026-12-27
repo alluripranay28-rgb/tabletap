@@ -3,6 +3,8 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'TableTap',
+  // Only explicitly published public pages may override this safe default.
+  robots: { index: false, follow: false },
   description: 'Restaurant operations: QR ordering, kitchen, service, billing and payments.',
   // Next serves app/manifest.ts at /manifest.webmanifest; naming it here is
   // what puts the <link rel="manifest"> in the document (module 64).

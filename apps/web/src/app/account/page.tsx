@@ -33,7 +33,7 @@ export default async function AccountPage() {
   // are allowed to come back empty: a platform administrator has no staff
   // row, and a staff member has no admin row.
   const [{ data: staff }, { data: admin }] = await Promise.all([
-    supabase.from('staff').select('id, full_name, role, sound_enabled, sound_language').eq('auth_user_id', data.user.id).maybeSingle(),
+    supabase.from('staff').select('id, full_name, role, sound_enabled, sound_language, sound_volume').eq('auth_user_id', data.user.id).maybeSingle(),
     supabase.from('platform_admins').select('full_name, admin_role').eq('auth_user_id', data.user.id).maybeSingle(),
   ]);
 
@@ -71,6 +71,7 @@ export default async function AccountPage() {
           staffId={staff.id}
           enabled={staff.sound_enabled ?? true}
           language={staff.sound_language ?? 'en'}
+          volume={Number(staff.sound_volume ?? 1)}
         />
       )}
 

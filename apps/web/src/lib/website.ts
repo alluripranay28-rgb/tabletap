@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 
 /**
@@ -43,7 +44,9 @@ export type PublishedSite = {
  * its website yet should say so plainly rather than show half a page of
  * placeholder headings that read like a real claim.
  */
-export async function getPublishedSite(): Promise<PublishedSite | null> {
+// Deduplicate generateMetadata + render within this request only. Publication
+// and maintenance changes are still read on every new request.
+export const getPublishedSite = cache(async (): Promise<PublishedSite | null> => {
   const supabase = await createClient();
   const { data } = await supabase
     .from('website_publications')
@@ -86,7 +89,7 @@ export async function getPublishedSite(): Promise<PublishedSite | null> {
     showcase: apply(snap.showcase ?? []),
     plans: snap.plans ?? [],
   };
-}
+});
 
 /** One section's fields, or an empty object when it was never filled in. */
 export function section(site: PublishedSite | null, key: string): SiteDoc {

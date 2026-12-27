@@ -904,13 +904,13 @@ await test('requesting the bill twice is a no-op, not a second request', async (
   assertEq(r.r.already_requested, true, 'idempotent');
 });
 
-await test('asking for the bill issues it and calls nobody yet', async () => {
+await test('asking for the bill issues it and informs the on-duty cashier', async () => {
   await actAsService();
-  // 0088: the guest gets the invoice and the two ways to pay on their own
-  // screen, so there is nothing for a cashier to accept until money moves.
+  // The guest still gets the invoice automatically; the cashier is informed, not asked to approve.
   const rows = await q(`select s.role from notifications n join staff s on s.id = n.recipient_staff_id
                          where n.event_key = 'bill.requested' and n.session_id = $1`, [sessionId]);
-  assertEq(rows.length, 0, 'no cashier or waiter was called by the request itself');
+  assertEq(rows.length, 1, 'exactly one cashier notification for this branch');
+  assertEq(rows[0].role, 'cashier', 'only the relevant cashier hears the request');
 
   const inv = await one(`select status, total_paise from invoices where session_id = $1`, [sessionId]);
   assertEq(inv.status, 'issued', 'the invoice exists the moment the bill is asked for');
@@ -7381,6 +7381,70 @@ await test('staff may listen to their own branch and to no other', async () => {
   assert(!(await mayListen('branch:not-a-uuid')),
     'a malformed topic is refused rather than raising');
   assert(!(await mayListen('anything-else')), 'and so is a topic of another shape');
+});
+
+await test('staff voice topic is private to the exact recipient', async () => {
+  await actAs(AUTH.waiter1);
+  assert(await mayListen(`staff:${STAFF.waiter1}`), 'can subscribe to own notifications');
+  assert(!(await mayListen(`staff:${STAFF.waiter2}`)), 'cannot subscribe to another waiter');
+  const privilege = await one(`select has_table_privilege('authenticated', 'realtime_events', 'INSERT') as allowed`);
+  assertEq(privilege.allowed, false, 'browser cannot forge business events or staff notifications');
+  await actAsGuest(sessionId);
+  assert(!(await mayListen(`staff:${STAFF.waiter1}`)), 'guest cannot subscribe to staff');
+  await actAsAnon();
+  assert(!(await mayListen(`staff:${STAFF.waiter1}`)), 'anonymous visitor cannot subscribe');
+  await actAsService();
+});
+
+await test('central voice settings are owner-only and playback is individual and tenant scoped', async () => {
+  await actAsService();
+  const table = await one('select id,label from restaurant_tables where restaurant_id=$1 and branch_id=$2 limit 1',[REST,BRANCH]);
+  const notification = await one(`insert into notifications(restaurant_id,branch_id,event_key,recipient_staff_id,title,table_id)
+    values($1,$2,'item.ready',$3,'Ready',$4) returning id`,[REST,BRANCH,STAFF.waiter1,table.id]);
+  try {
+    await actAs(AUTH.waiter1);
+    await db.query("update staff set sound_language='te',sound_volume=0.5 where id=$1",[STAFF.waiter1]);
+    const voice = await one('select * from staff_voice_context($1)',[notification.id]);
+    assertEq(voice.language,'te','personal language');
+    assertEq(Number(voice.volume),0.5,'personal volume');
+    assertEq(voice.table_label,table.label,'actual table lookup without payload');
+    await expectError(()=>db.query('select set_restaurant_voice_enabled(false)'), 'Owner required','staff cannot change master');
+    await expectError(()=>db.query("update voice_notification_configs set language='hi'"),'permission denied','no owner language overrides');
+    await actAs(AUTH.waiter2);
+    assertEq((await q('select * from staff_voice_context($1)',[notification.id])).length,0,'other staff cannot resolve alert');
+    await actAs(RIVAL_AUTH);
+    await expectError(()=>db.query("select set_staff_voice_event($1,'item.ready','waiter',false)",[BRANCH]),'Invalid branch','rival cannot configure branch');
+    assertEq((await q('select * from staff_voice_context($1)',[notification.id])).length,0,'rival cannot resolve alert');
+    await actAs(AUTH.owner);
+    await db.query('select set_restaurant_voice_enabled(false)');
+    await actAs(AUTH.waiter1);
+    assertEq((await q('select * from staff_voice_context($1)',[notification.id])).length,0,'restaurant off');
+    await actAs(AUTH.owner);
+    await db.query('select set_restaurant_voice_enabled(true)');
+    await db.query("select set_staff_voice_event($1,'item.ready','waiter',false)",[BRANCH]);
+    await actAs(AUTH.waiter1);
+    assertEq((await q('select * from staff_voice_context($1)',[notification.id])).length,0,'event role off');
+    await actAs(AUTH.owner);
+    await db.query("select set_staff_voice_event($1,'item.ready','waiter',true)",[BRANCH]);
+    await actAs(AUTH.waiter1);
+    assertEq((await q('select * from staff_voice_context($1)',[notification.id])).length,1,'event restored');
+    await actAs(RIVAL_AUTH);
+    assertEq((await q('select * from restaurant_voice_settings where restaurant_id=$1',[REST])).length,0,'rival cannot inspect settings');
+    await actAs(ADMIN_AUTH);
+    await expectError(()=>db.query("insert into voice_clips(kind,language,clip_key,audio_url) values ('event','te','item.ready','https://example.test/voice.mp3')"),'row-level security','support cannot upload');
+    await actAs(SUPER_AUTH);
+    await db.query("insert into voice_clips(kind,language,clip_key,audio_url) values ('event','te','item.ready','https://example.test/voice.mp3')");
+    await actAs(AUTH.waiter1);
+    assertEq((await q("select * from voice_announcement('item.ready','','te')")).length,1,'table-free event clip');
+    assertEq((await q("select * from voice_announcement('item.ready','missing','te')")).length,0,'missing table recording is not a partial announcement');
+    await expectError(()=>db.query("insert into voice_clips(kind,language,clip_key,audio_url) values ('table','te','99','https://example.test/voice.mp3')"),'row-level security','staff cannot write central library');
+  } finally {
+    await actAsService();
+    await db.query('delete from notifications where id=$1',[notification.id]);
+    await db.query("delete from voice_clips where language='te' and clip_key='item.ready'");
+    await db.query("update staff set sound_language='en',sound_volume=1 where id=$1",[STAFF.waiter1]);
+    await db.query('delete from restaurant_voice_settings where restaurant_id=$1',[REST]);
+  }
 });
 
 await test('a guest hears their own session and nobody else\'s', async () => {

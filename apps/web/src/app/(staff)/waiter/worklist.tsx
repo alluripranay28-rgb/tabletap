@@ -6,7 +6,6 @@ import { formatPaise, parseRupeesToPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeFeed } from '@/lib/realtime';
 import { useRefreshQueue } from '@/lib/use-refresh-queue';
-import { useVoiceAnnouncer } from '@/lib/voice';
 import {
   markItemServed,
   resolveServiceRequest,
@@ -73,23 +72,18 @@ export function Worklist({
   initialTasks,
   initialTables,
   canCollectCash,
-  soundEnabled,
-  soundLanguage,
 }: {
   staffId: string;
   branchId: string;
   initialTasks: Task[];
   initialTables: FloorTable[];
   canCollectCash: boolean;
-  soundEnabled: boolean;
-  soundLanguage: string;
 }) {
   // Lazy state rather than useRef(...).current: a ref read during render
   // is what the rule objects to, and useState's initialiser is the form
   // React actually guarantees runs once.
   const [supabase] = useState(createClient);
   // Carrying three plates, not reading a tablet.
-  const announce = useVoiceAnnouncer({ enabled: soundEnabled, language: soundLanguage, client: supabase });
 
   const [tasks, setTasks] = useState(initialTasks);
   const [tables, setTables] = useState(initialTables);
@@ -165,7 +159,6 @@ export function Worklist({
     enabled: Boolean(branchId),
     onRecover: refresh,
     onEvent: (event, replayed) => {
-      void announce(event);
       if (replayed) return;
       const key = event.event_key;
       if (
