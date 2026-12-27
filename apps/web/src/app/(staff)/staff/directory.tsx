@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatBasisPoints, formatPaise, parseRupeesToPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
 import { Card, Money, Pill } from '@/components/ui';
 import type { DirectoryRow, PermissionRow } from './types';
+import { canResetStaffPassword } from '@/lib/staff-password-reset';
 import { HireForm, type BranchOption } from './hire-form';
 
 type Props = {
@@ -12,35 +13,50 @@ type Props = {
   catalogue: PermissionRow[];
   selfStaffId: string;
   isOwner: boolean;
+  myRole: DirectoryRow['role'];
   myPermissions: string[];
   branches: BranchOption[];
 };
 
-export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, myPermissions, branches }: Props) {
+export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, myRole, myPermissions, branches }: Props) {
   // A temporary password, held only long enough to be read out loud. It is
   // never stored and never sent again: closing this clears it, and asking
   // twice produces a different one. The alternative — emailing it — is the
   // path that already exists at /reset and is not what this is for.
-  const [handover, setHandover] = useState<{ name: string; password: string; hired?: boolean } | null>(null);
+  const [handover, setHandover] = useState<{ name: string; password: string; hired?: boolean; auditWarning?: string } | null>(null);
   const [resetting, setResetting] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
 
-  const resetPassword = useCallback(async (staffId: string) => {
-    setResetting(staffId);
+  const resetLock = useRef(false);
+  const handoverRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (handover) handoverRef.current?.focus();
+  }, [handover]);
+
+  const resetPassword = useCallback(async (row: DirectoryRow) => {
+    if (resetLock.current || handover) return;
+    if (!window.confirm(`Reset the password for ${row.full_name}? Their existing password will no longer work. A new password will be shown once.`)) return;
+    resetLock.current = true;
+    setResetting(row.staff_id);
+    setMessage(null);
     try {
       const response = await fetch('/api/staff/reset-password', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ staffId }),
+        body: JSON.stringify({ staffId: row.staff_id }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? 'Could not reset the password.');
-      setHandover({ name: body.name, password: body.password });
+      if (typeof body.password !== 'string' || typeof body.name !== 'string')
+        throw new Error('The reset response was incomplete. Contact support before trying again.');
+      setHandover({ name: body.name, password: body.password, auditWarning: body.auditWarning });
     } catch (e) {
       window.alert(e instanceof Error ? e.message : 'Could not reset the password.');
     } finally {
+      resetLock.current = false;
       setResetting(null);
     }
-  }, []);
+  }, [handover]);
 
   const supabase = useMemo(() => createClient(), []);
   const [rows, setRows] = useState(initialRows);
@@ -59,7 +75,6 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
   }
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
 
   const refresh = useCallback(async () => {
     const { data } = await supabase
@@ -99,7 +114,7 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
   const onDuty = rows.filter((r) => r.is_on_duty).length;
 
   return (
-    <div className="space-y-4">
+    <div id="staff-directory" className="space-y-4">
       <header className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="text-[22px] font-bold">Staff</h1>
         <p className="text-sm text-ink-500">
@@ -127,11 +142,12 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
 
       {handover ? (
         <div
-          role="status"
+          ref={handoverRef}
+          tabIndex={-1}
           className="mb-3 rounded-lg border border-ok-soft bg-ok-tint p-3
                      motion-safe:animate-[fadeIn_200ms_ease-out]"
         >
-          <p className="text-sm text-ok">
+          <p role="status" className="text-sm text-ok">
             {handover.hired ? 'First password for ' : 'New password for '}
             <span className="font-medium">{handover.name}</span>:
           </p>
@@ -139,6 +155,7 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
           <p className="mt-1 text-xs text-ok">
             Read it to them now — it is not shown again. Ask them to change it once they are in.
           </p>
+          {handover.auditWarning ? <p role="alert" className="mt-2 text-sm text-warn">{handover.auditWarning}</p> : null}
           <button
             type="button"
             onClick={() => setHandover(null)}
@@ -206,11 +223,11 @@ export function StaffDirectory({ initialRows, catalogue, selfStaffId, isOwner, m
                   you, and is not an owner. The server checks all of this
                   again and also checks seniority — this is just not
                   offering a button that would be refused. */}
-              {row.staff_id !== selfStaffId && row.can_sign_in && row.role !== 'owner' ? (
+              {row.staff_id !== selfStaffId && row.can_sign_in && canResetStaffPassword(myRole, row.role) ? (
                 <button
                   type="button"
-                  disabled={resetting === row.staff_id}
-                  onClick={() => resetPassword(row.staff_id)}
+                  disabled={resetting !== null || handover !== null}
+                  onClick={() => resetPassword(row)}
                   className="rounded-md border border-ink-300 px-3 py-1.5 text-sm
                              transition-colors hover:bg-ink-50 disabled:opacity-40"
                 >

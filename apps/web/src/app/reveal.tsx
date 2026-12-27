@@ -2,6 +2,19 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 
+// All reveals share one viewport observer with the same options. A long
+// marketing page no longer creates one observer per card.
+let viewportObserver: IntersectionObserver | undefined;
+function observerForViewport() {
+  return viewportObserver ??= new IntersectionObserver((entries, observer) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entry.target.classList.add('revealed');
+      observer.unobserve(entry.target);
+    }
+  }, { rootMargin: '0px 0px -10% 0px', threshold: 0.05 });
+}
+
 /**
  * Brings a section in as it reaches the screen.
  *
@@ -21,41 +34,32 @@ import { useEffect, useRef, type ReactNode } from 'react';
  * which is the right failure.
  */
 export function Reveal({
-  children, delay = 0, enabled = true,
-}: { children: ReactNode; delay?: number; enabled?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
+  children, delay = 0, enabled = true, as: Element = 'div', className,
+}: { children: ReactNode; delay?: number; enabled?: boolean; as?: 'div' | 'li'; className?: string }) {
+  const ref = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
     const el = ref.current;
     if (!el) return;
 
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
+        typeof IntersectionObserver === 'undefined') {
       el.classList.add('revealed');
       return;
     }
 
-    // Already past it on load — a deep link to #pricing lands below several
-    // sections that will never cross the fold on the way down.
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          (entry.target as HTMLElement).classList.add('revealed');
-          observer.unobserve(entry.target);
-        }
-      },
-      { rootMargin: '0px 0px -10% 0px', threshold: 0.05 },
-    );
+    const observer = observerForViewport();
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => observer.unobserve(el);
   }, [enabled]);
 
-  if (!enabled) return <>{children}</>;
+  if (!enabled && Element === 'div' && !className) return <>{children}</>;
 
   return (
-    <div ref={ref} className="reveal" style={delay ? { transitionDelay: `${delay}ms` } : undefined}>
+    <Element ref={(el: HTMLElement | null) => { ref.current = el; }} className={[enabled && 'reveal', className].filter(Boolean).join(' ')}
+             style={enabled && delay ? { transitionDelay: `${delay}ms` } : undefined}>
       {children}
-    </div>
+    </Element>
   );
 }

@@ -245,3 +245,29 @@ test('independent order estimates, staff override and missing ETA', () => {
   assert.deepEqual([a,b,changed].map(x=>countdownText(remainingSeconds(x,anchor,0))),['05:00','12:00','20:00']);
   assert.equal(estimatedReadyMs({placed_at:'2026-12-26T06:00:00Z',promised_minutes:null}),null);
 });
+
+import { websiteArtwork, websiteMediaOrigin, websiteMediaPatterns } from '../apps/web/src/lib/website-media.ts';
+
+test('public marketing hero has its verified intrinsic dimensions and only its public storage URL is optimised', () => {
+  const origin = 'https://example.supabase.co';
+  const base = origin + '/storage/v1/object/public/website-media/site/';
+  assert.deepEqual(websiteArtwork(base + 'screens/guest-welcome.jpg', origin),
+    {width: 700, height: 1500, kind: 'hero'});
+  assert.deepEqual(websiteArtwork(base + 'brand/staff-stay-with-guests.webp', origin),
+    {width: 1200, height: 840, kind: 'card'});
+  for (const url of [
+    base + 'screens/guest-welcome.jpg?changed=1', base + 'flow/guest.gif',
+    base + 'illustrations/large-parties.svg', base + 'custom.jpg',
+    origin + '/storage/v1/object/public/dish-images/guest-welcome.jpg',
+    base.replace('example.supabase.co', 'evil.example') + 'screens/guest-welcome.jpg',
+    'http://example.supabase.co/storage/v1/object/public/website-media/site/screens/guest-welcome.jpg',
+    'https://user@example.supabase.co/storage/v1/object/public/website-media/site/screens/guest-welcome.jpg',
+    base + 'brand/subfolder/photo.webp', 'not a URL',
+  ]) assert.equal(websiteArtwork(url, origin), null, url);
+  assert.equal(websiteMediaOrigin('http://127.0.0.1:54321'), null);
+  assert.equal(websiteMediaOrigin(undefined), null);
+  assert.deepEqual(websiteMediaPatterns(origin).map(url => url.href), [
+    base + 'screens/guest-welcome.jpg', base + 'brand/*.webp',
+  ]);
+  assert.deepEqual(websiteMediaPatterns(undefined), []);
+});
