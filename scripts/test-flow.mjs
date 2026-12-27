@@ -7668,6 +7668,66 @@ await test('the sweep is still a net, and finds nothing the trigger already did'
   await db.query(`delete from push_subscriptions where endpoint = $1`, [probe2]);
 });
 
+// --- Cashier workflow (0112) -----------------------------------------------
+console.log('\nCashier workflow');
+let cardBill, cardSplitBill;
+await test('cashier hold is shared queue metadata, never a financial change', async () => {
+  cardBill = await billedTable([{item_id:'88888888-0000-0000-0000-000000000002',quantity:1}], 'cashier-card-0112');
+  await actAs(AUTH.cashier);
+  const hold = await one('select set_cashier_bill_hold($1,true) as r',[cardBill.invoiceId]);
+  assertEq(hold.r.held,true,'held');
+  const row=await one('select cashier_held_at,balance_paise,status from v_cashier_queue where invoice_id=$1',[cardBill.invoiceId]);
+  assert(row.cashier_held_at,'shared hold timestamp');
+  assertEq(row.balance_paise,cardBill.total,'unchanged total');
+  assertEq(row.status,'issued','unchanged status');
+  await actAs(RIVAL_AUTH);
+  await expectError(()=>db.query('select set_cashier_bill_hold($1,false)',[cardBill.invoiceId]),'not permitted','cross tenant hold denied');
+  await actAs(AUTH.cashier);
+  await db.query('select set_cashier_bill_hold($1,false)',[cardBill.invoiceId]);
+  assertEq((await one('select cashier_held_at from v_cashier_queue where invoice_id=$1',[cardBill.invoiceId])).cashier_held_at,null,'resumed');
+});
+await test('card recording requires cashier authority, exact amount and verified terminal reference',async()=>{
+  await actAsGuest(cardBill.sessionId);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total]),'permission denied','guest blocked');
+  await actAs(RIVAL_AUTH);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total]),'not permitted','tenant blocked');
+  await actAs(AUTH.kitchen);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total]),'payment.collect_cash','permission blocked');
+  await actAs(AUTH.waiter1);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total]),'bill.generate','waiter cannot record terminal payments');
+  await actAs(AUTH.cashier);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'X')",[cardBill.invoiceId,cardBill.total]),'terminal transaction reference','reference required');
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total-1]),'Amount changed','stale balance blocked');
+  const upi=await one('select create_upi_payment_request($1) as p',[cardBill.invoiceId]);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total]),'Resolve outstanding','live UPI is not silently cancelled');
+  await db.query("select verify_payment($1,false,null,'No credit, guest chose card')",[upi.p.payment_id]);
+  const done=await one("select record_card_payment($1,$2,'TEST-CARD-0112') as r",[cardBill.invoiceId,cardBill.total]);
+  assertEq(done.r.invoice_status,'paid','settled');
+  assertEq(done.r.balance_paise,0,'no balance');
+  const again=await one("select record_card_payment($1,$2,'test-card-0112') as r",[cardBill.invoiceId,cardBill.total]);
+  assertEq(again.r.already,true,'idempotent retry');
+  assertEq(again.r.payment_id,done.r.payment_id,'same payment');
+  await actAsService();
+  const rc=await one('select payment_methods from receipts where invoice_id=$1',[cardBill.invoiceId]);
+  assert(rc.payment_methods.includes('card'),'real receipt created by normal settlement');
+  assertEq((await one("select count(*) n from payments where invoice_id=$1 and status='verified'",[cardBill.invoiceId])).n,1,'one payment');
+});
+await test('card split is bounded, blocks pending cash, and cannot reuse reference across invoices',async()=>{
+  cardSplitBill=await billedTable([{item_id:'88888888-0000-0000-0000-000000000002',quantity:2}], 'cashier-split-card-0112');
+  await actAs(AUTH.cashier);
+  const ss=(await one("select split_invoice($1,'equal',2) as r",[cardSplitBill.invoiceId])).r.splits;
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardSplitBill.invoiceId,cardSplitBill.total]),'already been recorded','reuse denied');
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-SPLIT-0112')",[cardSplitBill.invoiceId,cardSplitBill.total]),'specific split','unsplit debit refused');
+  const req=(await one('select request_cash_payment($1,$2) as r',[cardSplitBill.invoiceId,ss[0].id])).r;
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-SPLIT-0112',$3)",[cardSplitBill.invoiceId,Number(ss[1].amount_paise),ss[1].id]),'Resolve outstanding','pending cash cannot be bypassed');
+  await db.query('select confirm_cash_collection($1,$2)',[req.cash_collection_id,Number(ss[0].amount_paise)]);
+  const result=await one("select record_card_payment($1,$2,'TEST-CARD-SPLIT-0112',$3) as r",[cardSplitBill.invoiceId,Number(ss[1].amount_paise),ss[1].id]);
+  assertEq(result.r.invoice_status,'paid','cash + card settlement');
+  await actAsService();
+  const rc=await one('select payment_methods from receipts where invoice_id=$1',[cardSplitBill.invoiceId]);
+  assert(rc.payment_methods.includes('cash')&&rc.payment_methods.includes('card'),'combined receipt methods');
+});
+
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);
 
 if (failed) {
