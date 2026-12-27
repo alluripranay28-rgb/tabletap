@@ -19,6 +19,11 @@ assert app is not None
 for permission in ("android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK", "android.permission.WAKE_LOCK", "android.permission.POST_NOTIFICATIONS"):
     if not any(e.get(a+"name")==permission for e in doc.findall("uses-permission")):
         ET.SubElement(doc,"uses-permission",{a+"name":permission})
+for permission in ("android.permission.BLUETOOTH", "android.permission.BLUETOOTH_ADMIN", "android.permission.BLUETOOTH_CONNECT", "android.permission.INTERNET"):
+    if not any(e.get(a+"name")==permission for e in doc.findall("uses-permission")):
+        attrs={a+"name":permission}
+        if permission in ("android.permission.BLUETOOTH","android.permission.BLUETOOTH_ADMIN"): attrs[a+"maxSdkVersion"]="30"
+        ET.SubElement(doc,"uses-permission",attrs)
 for name in ("com.capacitorjs.plugins.pushnotifications.MessagingService", ".VoiceMessagingService", ".VoicePlaybackService"):
     for old in list(app.findall("service")):
         if old.get(a+"name")==name: app.remove(old)
