@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { safeLoginRedirect } from '../apps/web/src/lib/safe-login-redirect.ts';
-import { temporaryPassword } from '../apps/web/src/lib/temporary-password.ts';
+import { temporaryPassword, staffResetPassword } from '../apps/web/src/lib/temporary-password.ts';
 import { createSessionRateLimiter } from '../apps/web/src/lib/session-rate-limit.ts';
 import { parseSessionRequest, readSessionRequest, validSessionToken } from '../apps/web/src/lib/session-request.ts';
 
@@ -16,6 +16,12 @@ test('cryptographic temporary passwords retain readable three-group format', () 
   const passwords = Array.from({ length: 500 }, temporaryPassword);
   for (const password of passwords) assert.match(password, /^[23456789abcdefghijkmnpqrstuvwxyz]{5}(?:-[23456789abcdefghijkmnpqrstuvwxyz]{5}){2}$/);
   assert.equal(new Set(passwords).size, passwords.length);
+});
+test('owner resets generate easy food-word passwords with four random digits', () => {
+  const passwords = Array.from({ length: 500 }, staffResetPassword);
+  for (const password of passwords) assert.match(password, /^[a-z]+-[1-9][0-9]{3}$/);
+  assert(new Set(passwords.map(password => password.split('-')[0])).size > 50);
+  assert(new Set(passwords.map(password => password.split('-')[1])).size > 100);
 });
 const sessionId = '12345678-1234-1234-1234-123456789ABC';
 test('QR requests accept existing codes and both cookie and explicit legacy renewal formats', () => {

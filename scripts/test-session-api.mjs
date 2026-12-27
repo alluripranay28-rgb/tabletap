@@ -114,6 +114,7 @@ try {
   assert.match(success.headers.get('cache-control'),/no-store/);
   const result = await success.json();
   assert(typeof result.password === 'string' && result.password !== initialPassword);
+  assert.match(result.password, /^[a-z]+-[1-9][0-9]{3}$/);
   assert(!result.auditWarning, 'Reset audit entry must succeed');
   const login = createClient(API_URL,ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
   assert((await login.auth.signInWithPassword({email:waiter.email,password:initialPassword})).error,

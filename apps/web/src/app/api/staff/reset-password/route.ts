@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getStaffIdentity } from '@/lib/auth';
 import { createServiceClient } from '@/lib/supabase/service';
-import { temporaryPassword } from '@/lib/temporary-password';
+import { staffResetPassword } from '@/lib/temporary-password';
 import { staffResetDenial, readStaffResetRequest } from '@/lib/staff-password-reset';
 
 /**
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
   if (denial) return NextResponse.json({ error: denial.error }, { status: denial.status });
   if (!target?.auth_user_id) return NextResponse.json({ error: 'No sign-in.' }, { status: 400 });
 
-  const password = temporaryPassword();
+  const password = staffResetPassword();
   const { error: setFailed } = await service.auth.admin.updateUserById(
     target.auth_user_id,
     { password },
