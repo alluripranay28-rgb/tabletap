@@ -87,6 +87,8 @@ t('stale notification is not spoken', isFreshForStaff({ ...n, created_at: new Da
 t('acknowledged alert is not spoken', isFreshForStaff({ ...n, acknowledged_at: n.created_at }, 'waiter-1', now), false);
 t('expired alert is not spoken', isFreshForStaff({ ...n, expires_at: n.created_at }, 'waiter-1', now), false);
 t('Telugu ready voice has table number', fallbackMessage(n, 'te'), 'టేబుల్ నంబర్ 1, భోజనం సిద్ధంగా ఉంది. దయచేసి సర్వ్ చేయండి.');
+t('Hindi delayed order includes table', fallbackMessage({...n,event_key:'order.delayed'}, 'hi'), 'टेबल नंबर 1, ऑर्डर में देरी हो रही है। कृपया देखें।');
+t('Telugu table-free stock reminder', fallbackMessage({...n,event_key:'stock.low',payload:{}},'te'),'స్టాక్ తక్కువగా ఉంది.');
 t('unsupported language stays silent', fallbackMessage(n, 'kn'), '');
 
 console.log(`\n${pass + fail} checks · ${pass} passed${fail ? ` · ${fail} FAILED` : ''}`);

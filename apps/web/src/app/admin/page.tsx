@@ -295,7 +295,7 @@ export default async function AdminPage() {
           {
             key: 'sound',
             label: 'Sound alerts',
-            content: <VoiceLibrary clips={(clips.data ?? []) as ClipRow[]} adminId={adminRow?.id ?? null} />,
+            content: <VoiceLibrary clips={(clips.data ?? []) as ClipRow[]} adminId={adminRow.admin_role === 'super_admin' ? adminRow.id : null} />,
           },
           {
             key: 'support',

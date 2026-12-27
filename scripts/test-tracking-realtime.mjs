@@ -95,6 +95,16 @@ try{
   }
   const readyAlert=await notificationFor(waiterFeed,'item.ready',item);
   assert.ok(!kitchenFeed.events.some(e=>e.id===readyAlert),'ready alert never goes to kitchen');
+  unwrap(await waiter.from('staff').update({sound_language:'te',sound_volume:0.5}).eq('id',waiterFeed.id),'set personal voice');
+  const [voice]=await rpc(waiter,'staff_voice_context',{p_notification:readyAlert});
+  assert.equal(voice.language,'te');assert.equal(Number(voice.volume),0.5);
+  assert.ok(voice.table_label,'ready alert resolves actual table');
+  assert.deepEqual(await rpc(kitchen,'staff_voice_context',{p_notification:readyAlert}),[]);
+  const owner=await staff('owner','44444444-0000-0000-0000-000000000001');
+  await rpc(owner,'set_restaurant_voice_enabled',{p_enabled:false});
+  assert.deepEqual(await rpc(waiter,'staff_voice_context',{p_notification:readyAlert}),[]);
+  await rpc(owner,'set_restaurant_voice_enabled',{p_enabled:true});
+  console.log('PASS private staff alert, personal language/volume, dynamic table and restaurant mute via PostgREST');
   // Separate live order, then update its ETA without changing stage.
   const second=await order('local-realtime-order-002');
   const secondSnap=(await snapshot(a)).orders.find(o=>o.id===second.order_id);

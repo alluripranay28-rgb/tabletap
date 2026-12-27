@@ -40,6 +40,7 @@ export function AccountCard({
   staffId,
   soundEnabled,
   soundLanguage,
+  soundVolume,
 }: {
   fullName: string;
   role: string;
@@ -47,6 +48,7 @@ export function AccountCard({
   staffId: string;
   soundEnabled: boolean;
   soundLanguage: string;
+  soundVolume: number;
 }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('password');
@@ -109,7 +111,7 @@ export function AccountCard({
                     it has room to explain itself, next to the other switch
                     that decides whether this device tells you things. */}
                 <PushToggle />
-                <SoundSettings staffId={staffId} enabled={soundEnabled} language={soundLanguage} />
+                <SoundSettings staffId={staffId} enabled={soundEnabled} language={soundLanguage} volume={soundVolume} />
               </div>
             )}
             {tab === 'appearance' && (

@@ -10,6 +10,7 @@ import {
   type ParsedClipName,
 } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
+import { VoiceRecorder } from './voice-recorder';
 
 /**
  * The shared voice clip library.
@@ -97,7 +98,7 @@ export function VoiceLibrary({ clips, adminId }: { clips: ClipRow[]; adminId: st
         // the normal way this library improves. The row is upserted to
         // match, on the same (kind, language, clip_key) the table is
         // unique on.
-        .upload(path, item.file, { upsert: true, contentType: item.file.type || 'audio/mpeg' });
+        .upload(path, item.file, { upsert: true, cacheControl: '60', contentType: item.file.type.split(';')[0] || 'audio/mpeg' });
 
       if (uploadFailed) {
         setProblem(`${item.file.name}: ${uploadFailed.message}`);
@@ -184,7 +185,7 @@ export function VoiceLibrary({ clips, adminId }: { clips: ClipRow[]; adminId: st
 
       {!adminId && (
         <p className="mt-3 rounded-lg bg-warn-tint px-3 py-2 text-sm text-warn ring-1 ring-warn-soft">
-          Only a platform administrator can add clips.
+          Only a Super Admin can add or change clips.
         </p>
       )}
 
@@ -201,6 +202,11 @@ export function VoiceLibrary({ clips, adminId }: { clips: ClipRow[]; adminId: st
                      disabled:opacity-50"
         />
       </div>
+
+      {adminId && <VoiceRecorder disabled={busy} onRecorded={file => {
+        setDone(null); setProblem(null);
+        setStaged(old => [...old.filter(s => s.file.name !== file.name), { file, parsed: parseClipName(file.name) }]);
+      }} />}
 
       {staged.length > 0 && (
         <div className="mt-3 rounded-lg border border-ink-150 p-3">
@@ -226,7 +232,7 @@ export function VoiceLibrary({ clips, adminId }: { clips: ClipRow[]; adminId: st
           <button
             type="button"
             onClick={upload}
-            disabled={busy || !usable.length}
+            disabled={busy || !usable.length || !adminId}
             className="pressable mt-3 rounded-lg bg-[var(--action)] px-3 py-2 text-sm font-medium text-[var(--on-action)]
                        transition-opacity disabled:opacity-50"
           >
@@ -284,7 +290,7 @@ export function VoiceLibrary({ clips, adminId }: { clips: ClipRow[]; adminId: st
                 <button
                   type="button"
                   onClick={() => toggle(clip)}
-                  disabled={busy}
+                  disabled={busy || !adminId}
                   className={`shrink-0 rounded-md px-2 py-1 text-xs ${
                     clip.is_active
                       ? 'bg-ok-soft text-ok'

@@ -21,16 +21,24 @@ const LANGUAGES: { code: string; label: string }[] = [
   { code: 'en', label: 'English' },
   { code: 'te', label: 'తెలుగు' },
   { code: 'hi', label: 'हिन्दी' },
+  { code: 'ta', label: 'தமிழ்' },
+  { code: 'kn', label: 'ಕನ್ನಡ' },
+  { code: 'ml', label: 'മലയാളം' },
+  { code: 'mr', label: 'मराठी' },
+  { code: 'bn', label: 'বাংলা' },
+  { code: 'gu', label: 'ગુજરાતી' },
 ];
 
 export function SoundSettings({
   staffId,
   enabled,
   language,
+  volume,
 }: {
   staffId: string;
   enabled: boolean;
   language: string;
+  volume: number;
 }) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -39,7 +47,7 @@ export function SoundSettings({
   const [saved, setSaved] = useState(false);
 
   const save = useCallback(
-    async (patch: { sound_enabled?: boolean; sound_language?: string }) => {
+    async (patch: { sound_enabled?: boolean; sound_language?: string; sound_volume?: number }) => {
       setBusy(true);
       setProblem(null);
       setSaved(false);
@@ -104,10 +112,19 @@ export function SoundSettings({
           ))}
         </div>
         <p className="mt-2 text-xs text-ink-500">
-          Recorded voices are preferred. If a clip is missing, supported device speech is used when available.
-          A restaurant event setting can override the language.
+          English, Telugu and Hindi have device-speech fallback when supported. Other languages require recorded clips.
+          Your restaurant controls which events speak, not your language or volume.
         </p>
       </div>
+
+      <label className="mt-4 block text-sm text-ink-800">
+        Voice volume: {Math.round(volume * 100)}%
+        <select className="mt-1 block w-full rounded-md border border-ink-200 p-2" value={volume} disabled={busy || !enabled}
+          onChange={e => save({ sound_volume: Number(e.target.value) })}>
+          {[...new Set([0, .25, .5, .75, 1, volume])].sort((a,b) => a-b).map(v => <option key={v} value={v}>{Math.round(v*100)}%</option>)}
+        </select>
+      </label>
+      <p className="mt-1 text-xs text-ink-500">Some phones use the device media volume for recordings.</p>
 
       {problem && (
         <p className="mt-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { fallbackMessage, isFreshForStaff, tableLabel, VOICE_MAX_AGE_MS, type StaffNotification } from '@/lib/staff-voice-message';
+import { fallbackMessage, isFreshForStaff, VOICE_MAX_AGE_MS, type StaffNotification } from '@/lib/staff-voice-message';
 
 type Clip = { seq: number; audio_url: string };
 type Props = { staffId: string; enabled: boolean; language: string; role: string };
@@ -26,7 +26,6 @@ export function StaffVoice({ staffId, enabled, language, role }: Props) {
     let playing = false;
     let cancelPlayback: (() => void) | undefined;
     const queue: StaffNotification[] = [];
-    const cache = new Map<string, Clip[]>();
     const start = Date.now();
     const storageKey = 'tabletap:voice:' + staffId;
     try {
@@ -71,54 +70,27 @@ export function StaffVoice({ staffId, enabled, language, role }: Props) {
     }
 
     async function speak(row: StaffNotification) {
-      // Each event resolves the branch-specific owner override first, then
-      // restaurant-wide defaults. A failed settings query fails closed.
-      const { data: configs, error: configError } = await client.from('voice_notification_configs')
-        .select('branch_id,is_enabled,language,volume,message_template,delivery_mode,audio_url')
-        .eq('restaurant_id', row.restaurant_id!).eq('event_key', row.event_key).eq('target_role', role)
-        .or('branch_id.eq.' + row.branch_id + ',branch_id.is.null');
-      if (stopped || configError) return;
-      const config = configs?.find(c => c.branch_id === row.branch_id) ?? configs?.find(c => c.branch_id === null);
-      if (config?.is_enabled === false) return;
-      const voiceLanguage = config?.language || language;
-      const volume = Number(config?.volume ?? 1);
-      if (!volume || config?.delivery_mode === 'chime') return;
-      if (config?.delivery_mode === 'audio_file' && config.audio_url) {
-        await playClip(config.audio_url, volume);
-        return;
-      }
-      const custom: string = config?.message_template?.trim() || '';
-      const label = tableLabel(row);
-      const key = voiceLanguage + '|' + row.event_key + '|' + label;
-      let clips = cache.get(key);
-      if (!clips && label && !custom) {
-        const { data, error } = await client.rpc('voice_announcement', {
-          p_event_key: row.event_key, p_table_label: label, p_language: voiceLanguage,
-        });
-        if (!error) {
-          clips = Array.isArray(data) ? (data as Clip[]).sort((a,b) => a.seq-b.seq) : [];
-          cache.set(key, clips);
-        }
-      }
+      const { data, error } = await client.rpc('staff_voice_context', { p_notification: row.id });
+      const context = Array.isArray(data) ? data[0] : null;
+      if (stopped || error || !context) return;
+      const voiceLanguage: string = context.language;
+      const volume = Number(context.volume);
+      if (!(volume > 0 && volume <= 1)) return;
+      const label: string = context.table_label || '';
+      const { data: recorded, error: clipError } = await client.rpc('voice_announcement', {
+        p_event_key: row.event_key, p_table_label: label, p_language: voiceLanguage,
+      });
       if (stopped) return;
-      if (clips?.length && !custom) {
+      const clips = !clipError && Array.isArray(recorded) ? (recorded as Clip[]).sort((a,b) => a.seq-b.seq) : [];
+      if (clips.length) {
         let complete = true;
         for (const clip of clips) {
           if (!await playClip(clip.audio_url, volume)) { complete = false; break; }
         }
         if (complete) return;
       }
-      // Device-local speech, only when a matching language voice is installed.
-      let missing = false;
-      const rendered = custom
-        ? custom.replace(/\{\{([a-z_]+)\}\}/g, (_match: string, key: string) => {
-            const value = key === 'table_number' ? label : row.payload?.[key];
-            if (typeof value === 'string' || typeof value === 'number') return String(value);
-            missing = true;
-            return '';
-          })
-        : fallbackMessage(row, voiceLanguage);
-      const message = missing ? fallbackMessage(row, voiceLanguage) : rendered;
+      // Use the same language for recorded clips and the free device-local fallback.
+      const message = fallbackMessage({ ...row, payload: { ...row.payload, table_number: label } }, voiceLanguage);
       if (!message || !('speechSynthesis' in window) || stopped) return;
       const voice = speechSynthesis.getVoices().find(v => v.lang.toLowerCase().split('-')[0] === voiceLanguage);
       if (!voice && voiceLanguage !== 'en') return;

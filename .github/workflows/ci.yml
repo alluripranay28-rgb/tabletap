@@ -63,6 +63,9 @@ jobs:
       - name: Mobile order tracking
         run: node scripts/test-tracking-browser.cjs
 
+      - name: Mobile voice recording and playback
+        run: node scripts/test-voice-browser.cjs
+
   # Local container stack on CI only; nothing is linked to hosted Supabase.
   realtime-integration:
     if: github.event_name == 'pull_request'

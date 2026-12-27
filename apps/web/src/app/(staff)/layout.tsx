@@ -150,6 +150,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
               staffId={identity.staffId}
               soundEnabled={identity.soundEnabled}
               soundLanguage={identity.soundLanguage}
+              soundVolume={identity.soundVolume}
             />
             {showsDuty && (
               <DutyToggle

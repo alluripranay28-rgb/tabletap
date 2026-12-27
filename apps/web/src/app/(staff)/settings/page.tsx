@@ -36,7 +36,7 @@ export default async function SettingsPage() {
     // trusted to configure tables is who prints their stickers.
     qr: can(identity, 'table.manage'),
   };
-  const voiceAllowed = can(identity, 'config.voice');
+  const voiceAllowed = identity.role === 'owner';
   if (!voiceAllowed && !Object.values(allowed).some(Boolean)) redirect('/');
 
   const supabase = await createClient();
@@ -76,10 +76,11 @@ export default async function SettingsPage() {
       : Promise.resolve({ data: [] }),
   ]);
 
-  const [voiceEvents, voiceConfigs] = voiceAllowed ? await Promise.all([
+  const [voiceEvents, voiceConfigs, voiceMaster] = voiceAllowed ? await Promise.all([
     supabase.from('notification_events').select('key,label,target_roles').order('label'),
-    supabase.from('voice_notification_configs').select('id,branch_id,event_key,target_role,is_enabled,language,volume,message_template').eq('restaurant_id', identity.restaurantId),
-  ]) : [{ data: [] }, { data: [] }];
+    supabase.from('voice_notification_configs').select('id,branch_id,event_key,target_role,is_enabled').eq('restaurant_id', identity.restaurantId),
+    supabase.from('restaurant_voice_settings').select('is_enabled').eq('restaurant_id', identity.restaurantId).maybeSingle(),
+  ]) : [{ data: [] }, { data: [] }, { data: null }];
 
   return (
     <>
@@ -98,7 +99,7 @@ export default async function SettingsPage() {
       branchId={identity.branchId}
       restaurantId={identity.restaurantId}
     />
-    {voiceAllowed && <div className="mt-4"><VoiceSettings restaurantId={identity.restaurantId}
+    {voiceAllowed && <div className="mt-4"><VoiceSettings initialMaster={voiceMaster.data?.is_enabled ?? true}
       branches={(branches.data ?? []) as BranchRow[]} events={voiceEvents.data ?? []} initial={voiceConfigs.data ?? []} /></div>}
     </>
   );
