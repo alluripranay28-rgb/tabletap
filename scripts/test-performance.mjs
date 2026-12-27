@@ -271,3 +271,15 @@ test('public marketing hero has its verified intrinsic dimensions and only its p
   ]);
   assert.deepEqual(websiteMediaPatterns(undefined), []);
 });
+
+test('voice recovery keeps healthy polling inside freshness and bounds retries', async () => {
+  const { VOICE_HEALTHY_POLL_MS, VOICE_DEGRADED_POLL_MS, VOICE_MAX_ATTEMPTS, voiceRetryDelay, notificationId } =
+    await import('../apps/web/src/lib/staff-voice-delivery.ts');
+  assert.equal(VOICE_HEALTHY_POLL_MS, 60_000);
+  assert.equal(VOICE_DEGRADED_POLL_MS, 20_000);
+  assert.equal(VOICE_MAX_ATTEMPTS, 4);
+  assert.deepEqual([1,2,3,4].map(voiceRetryDelay), [2000,4000,8000,10000]);
+  assert.equal(notificationId({id:'00000000-0000-0000-0000-000000000001'}),'00000000-0000-0000-0000-000000000001');
+  assert.equal(notificationId({id:'bad'}),null);
+  assert.equal(notificationId(null),null);
+});

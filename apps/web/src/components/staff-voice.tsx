@@ -2,12 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { fallbackMessage, isFreshForStaff, VOICE_MAX_AGE_MS, type StaffNotification } from '@/lib/staff-voice-message';
+import { fallbackMessage, VOICE_MAX_AGE_MS, type StaffNotification } from '@/lib/staff-voice-message';
+import { notificationId, voiceRetryDelay, VOICE_HEALTHY_POLL_MS, VOICE_DEGRADED_POLL_MS, VOICE_MAX_ATTEMPTS } from '@/lib/staff-voice-delivery';
 
 type Clip = { seq: number; audio_url: string };
 type Props = { staffId: string; enabled: boolean; language: string; role: string };
 
-const FIELDS = 'id,restaurant_id,branch_id,recipient_staff_id,event_key,title,payload,created_at,read_at,acknowledged_at,dismissed_at,expires_at';
+type Delivery = { language: string; volume: number; table_label: string; event_key: string; title: string; clips: Clip[] };
+type Pending = { id: string; expires: number; attempt: number; next: number };
+type Result = 'done' | 'retry';
 const LOCALES: Record<string, string> = { en: 'en-IN', hi: 'hi-IN', te: 'te-IN' };
 
 /** One announcer across all signed-in staff screens. A private wake-up is
@@ -15,7 +18,6 @@ const LOCALES: Record<string, string> = { en: 'en-IN', hi: 'hi-IN', te: 'te-IN' 
 export function StaffVoice({ staffId, enabled, language, role }: Props) {
   const client = useMemo(() => createClient(), []);
   const [armed, setArmed] = useState(false);
-  const seen = useRef(new Map<string, number>());
   const audio = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
@@ -24,23 +26,34 @@ export function StaffVoice({ staffId, enabled, language, role }: Props) {
     let busy = false;
     let pending = false;
     let playing = false;
+    let healthy = false;
+    let poll: number | undefined;
+    let retry: number | undefined;
     let cancelPlayback: (() => void) | undefined;
-    const queue: StaffNotification[] = [];
+    const queue = new Map<string, Pending>();
+    const seen = new Map<string, number>();
     const start = Date.now();
     const storageKey = 'tabletap:voice:' + staffId;
-    try {
-      for (const [id, time] of JSON.parse(sessionStorage.getItem(storageKey) || '[]') as [string, number][]) {
-        if (start - time < VOICE_MAX_AGE_MS) seen.current.set(id, time);
-      }
-    } catch { /* private browsing */ }
-
+    // Web Locks serialize playback of one event across tabs on this device.
+    // Older browsers retain the original per-tab deduplication behavior.
+    const locks = navigator.locks;
+    const visible = () => !stopped && document.visibilityState === 'visible';
+    function readSeen(storage: Storage) {
+      try {
+        for (const [id, time] of JSON.parse(storage.getItem(storageKey) || '[]') as [string, number][]) {
+          if (Date.now() - time < VOICE_MAX_AGE_MS) seen.set(id, time);
+        }
+      } catch { /* private browsing or unavailable storage */ }
+    }
+    try { readSeen(sessionStorage); if (locks) readSeen(localStorage); } catch { /* best effort */ }
     function remember(id: string) {
       const now = Date.now();
-      for (const [key, time] of seen.current) {
-        if (now - time > VOICE_MAX_AGE_MS) seen.current.delete(key);
-      }
-      seen.current.set(id, now);
-      try { sessionStorage.setItem(storageKey, JSON.stringify([...seen.current])); } catch { /* best effort */ }
+      if (locks) { try { readSeen(localStorage); } catch { /* best effort */ } }
+      for (const [key, time] of seen) if (now - time > VOICE_MAX_AGE_MS) seen.delete(key);
+      seen.set(id, now);
+      // Bound persisted data even during unusual notification bursts.
+      const snapshot = JSON.stringify([...seen].slice(-1000));
+      try { sessionStorage.setItem(storageKey, snapshot); if (locks) localStorage.setItem(storageKey, snapshot); } catch { /* best effort */ }
     }
 
     async function playClip(url: string, volume: number): Promise<boolean> {
@@ -69,93 +82,143 @@ export function StaffVoice({ staffId, enabled, language, role }: Props) {
       });
     }
 
-    async function speak(row: StaffNotification) {
-      const { data, error } = await client.rpc('staff_voice_context', { p_notification: row.id });
-      const context = Array.isArray(data) ? data[0] : null;
-      if (stopped || error || !context) return;
-      const voiceLanguage: string = context.language;
+    async function speak(id: string): Promise<Result> {
+      const { data, error } = await client.rpc('staff_voice_delivery', { p_notification: id });
+      if (!visible() || error) return 'retry';
+      const context = Array.isArray(data) ? data[0] as Delivery | undefined : undefined;
+      // No row is an intentional denial (read, expired, muted, or wrong recipient).
+      if (!context) return 'done';
+      const voiceLanguage = context.language;
       const volume = Number(context.volume);
-      if (!(volume > 0 && volume <= 1)) return;
-      const label: string = context.table_label || '';
-      const { data: recorded, error: clipError } = await client.rpc('voice_announcement', {
-        p_event_key: row.event_key, p_table_label: label, p_language: voiceLanguage,
-      });
-      if (stopped) return;
-      const clips = !clipError && Array.isArray(recorded) ? (recorded as Clip[]).sort((a,b) => a.seq-b.seq) : [];
+      if (!(volume > 0 && volume <= 1)) return 'done';
+      const clips = Array.isArray(context.clips) ? [...context.clips].sort((a,b) => a.seq-b.seq) : [];
       if (clips.length) {
         let complete = true;
         for (const clip of clips) {
-          if (!await playClip(clip.audio_url, volume)) { complete = false; break; }
+          if (!visible() || !await playClip(clip.audio_url, volume)) { complete = false; break; }
         }
-        if (complete) return;
+        if (complete) return 'done';
       }
-      // Use the same language for recorded clips and the free device-local fallback.
-      const message = fallbackMessage({ ...row, payload: { ...row.payload, table_number: label } }, voiceLanguage);
-      if (!message || !('speechSynthesis' in window) || stopped) return;
+      if (!visible()) return 'retry';
+      // Same language only; the server resolves the actual table and event.
+      const row = { event_key: context.event_key, title: context.title, payload: { table_number: context.table_label } } as StaffNotification;
+      const message = fallbackMessage(row, voiceLanguage);
+      if (!message || !('speechSynthesis' in window)) return clips.length ? 'retry' : 'done';
       const voice = speechSynthesis.getVoices().find(v => v.lang.toLowerCase().split('-')[0] === voiceLanguage);
-      if (!voice && voiceLanguage !== 'en') return;
-      await new Promise<void>(resolve => {
+      if (!voice && voiceLanguage !== 'en') return clips.length ? 'retry' : 'done';
+      return new Promise<Result>(resolve => {
         const utterance = new SpeechSynthesisUtterance(message);
         utterance.lang = LOCALES[voiceLanguage] || voiceLanguage;
         utterance.volume = volume;
         if (voice) utterance.voice = voice;
-        const timer = window.setTimeout(() => { speechSynthesis.cancel(); resolve(); }, 20_000);
-        const finish = () => { clearTimeout(timer); cancelPlayback = undefined; resolve(); };
-        cancelPlayback = () => { finish(); speechSynthesis.cancel(); };
-        utterance.onend = finish;
-        utterance.onerror = finish;
-        speechSynthesis.speak(utterance);
+        let done = false;
+        const finish = (result: Result) => {
+          if (done) return;
+          done = true; clearTimeout(timer); cancelPlayback = undefined; resolve(result);
+        };
+        const timer = window.setTimeout(() => { finish('retry'); speechSynthesis.cancel(); }, 20_000);
+        cancelPlayback = () => { finish('retry'); speechSynthesis.cancel(); };
+        utterance.onend = () => finish('done');
+        utterance.onerror = () => finish('retry');
+        try { speechSynthesis.speak(utterance); } catch { finish('retry'); }
       });
     }
 
+    function enqueue(id: string, expires = Date.now() + VOICE_MAX_AGE_MS) {
+      if (stopped || queue.has(id) || expires <= Date.now()) return;
+      if (seen.has(id) && Date.now() - seen.get(id)! < VOICE_MAX_AGE_MS) return;
+      seen.delete(id);
+      queue.set(id, { id, expires, attempt: 0, next: 0 });
+      void drain();
+    }
+    async function deliver(id: string): Promise<Result> {
+      const run = async (): Promise<Result> => {
+        if (!visible()) return 'retry';
+        if (locks) { try { readSeen(localStorage); } catch { /* best effort */ } }
+        if (seen.has(id)) return 'done';
+        const result = await speak(id);
+        if (!stopped && result === 'done') remember(id);
+        return result;
+      };
+      // A competing tab may be speaking; wait briefly and recheck its durable result.
+      return locks ? locks.request(storageKey + ':' + id, { ifAvailable: true }, lock => lock ? run() : 'retry') : run();
+    }
     async function drain() {
-      if (playing) return;
+      if (playing || !visible() || !navigator.onLine) return;
       playing = true;
+      window.clearTimeout(retry);
       try {
-        while (queue.length && !stopped) {
-          const row = queue.shift()!;
-          if (!isFreshForStaff(row, staffId, Date.now())) continue;
-          try { await speak(row); } catch { /* push and screen remain available */ }
+        while (visible() && navigator.onLine) {
+          const now = Date.now();
+          for (const [id, item] of queue) if (item.expires <= now) queue.delete(id);
+          const item = [...queue.values()].find(value => value.next <= now);
+          if (!item) break;
+          let result: Result = 'retry';
+          try { result = await deliver(item.id); } catch { /* transient read or playback failure */ }
+          if (stopped) break;
+          if (result === 'done') queue.delete(item.id);
+          else if (visible() && navigator.onLine) {
+            item.attempt++;
+            if (item.attempt >= VOICE_MAX_ATTEMPTS) { queue.delete(item.id); remember(item.id); }
+            else item.next = Date.now() + voiceRetryDelay(item.attempt);
+          }
         }
-      } finally { playing = false; }
+      } finally {
+        playing = false;
+        if (visible() && navigator.onLine && queue.size) {
+          const next = Math.min(...[...queue.values()].map(value => value.next));
+          retry = window.setTimeout(() => void drain(), Math.max(0, next - Date.now()));
+        }
+      }
     }
 
     async function reconcile() {
-      if (stopped || document.visibilityState !== 'visible') return;
+      if (!visible() || !navigator.onLine) return;
       if (busy) { pending = true; return; }
       busy = true;
       try {
         do {
           pending = false;
           const since = new Date(Math.max(start - 15_000, Date.now() - VOICE_MAX_AGE_MS)).toISOString();
-          const { data, error } = await client.from('notifications').select(FIELDS)
+          const { data, error } = await client.from('notifications').select('id,created_at')
             .eq('recipient_staff_id', staffId).is('read_at', null)
             .is('acknowledged_at', null).is('dismissed_at', null)
-            .gte('created_at', since).order('created_at').limit(250);
-          if (error || stopped) return;
-          for (const row of (data ?? []) as StaffNotification[]) {
-            if (seen.current.has(row.id) || !isFreshForStaff(row, staffId, Date.now())) continue;
-            remember(row.id);
-            queue.push(row);
-          }
-          void drain();
-        } while (pending && !stopped);
+            .gte('created_at', since).order('created_at', { ascending: false }).limit(250);
+          if (error || !visible()) return;
+          // Prefer the most recent bounded window, play oldest first within it.
+          for (const row of [...(data ?? [])].reverse()) enqueue(row.id, Date.parse(row.created_at) + VOICE_MAX_AGE_MS);
+        } while (pending && visible());
       } catch { /* reconnect/interval retries */ }
       finally { busy = false; }
     }
-
+    function schedulePoll() {
+      window.clearTimeout(poll);
+      if (!visible()) return;
+      poll = window.setTimeout(() => { void reconcile(); schedulePoll(); }, healthy ? VOICE_HEALTHY_POLL_MS : VOICE_DEGRADED_POLL_MS);
+    }
+    const wake = () => {
+      if (!visible()) { window.clearTimeout(poll); window.clearTimeout(retry); return; }
+      void reconcile(); void drain(); schedulePoll();
+    };
     const channel = client.channel('staff:' + staffId, { config: { private: true } })
-      .on('broadcast', { event: 'notification' }, () => void reconcile())
-      .subscribe(status => { if (status === 'SUBSCRIBED') void reconcile(); });
-    const wake = () => void reconcile();
-    const interval = window.setInterval(wake, 20_000);
+      .on('broadcast', { event: 'notification' }, message => {
+        if (!visible()) return; // visible catch-up recovers missed events
+        const id = notificationId(message.payload);
+        if (id) enqueue(id); else void reconcile();
+      })
+      .subscribe(status => {
+        healthy = status === 'SUBSCRIBED';
+        wake();
+      });
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);
-    void reconcile();
+    // Subscription may take time; degraded polling starts immediately.
+    schedulePoll();
+    if (!healthy) void reconcile();
     return () => {
       stopped = true;
-      queue.length = 0;
-      window.clearInterval(interval);
+      queue.clear();
+      window.clearTimeout(poll); window.clearTimeout(retry);
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('online', wake);
       cancelPlayback?.();
