@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from 'react';
 import type { RealtimeEvent } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
-import { adjustOrderEta, updateKitchenItemStatus } from '@/lib/rpc';
+import { adjustOrderEta, rejectKitchenOrder, updateKitchenItemStatus } from '@/lib/rpc';
 import { useRealtimeFeed } from '@/lib/realtime';
 import { useRefreshQueue } from '@/lib/use-refresh-queue';
 import { ConnectionBadge } from '@/components/connection-badge';
@@ -100,6 +100,8 @@ export function KitchenBoard({
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const [etaEdit, setEtaEdit] = useState<{ orderId: string; minutes: string } | null>(null);
+  const [rejectEdit, setRejectEdit] = useState<{ orderId: string; reason: string } | null>(null);
+  const [rejectBusy, setRejectBusy] = useState(false);
   const [etaBusy, setEtaBusy] = useState(false);
   const etaLock = useRef(false);
   const locks = useRef(new Set<string>());
@@ -229,6 +231,30 @@ export function KitchenBoard({
         }
       }
     });
+  }
+
+  async function rejectOrder(orderId: string, reason: string) {
+    const rows = queue.filter(row => row.order_id === orderId);
+    const ids = rows.map(row => row.order_item_id);
+    const cleanReason = reason.trim();
+    if (station !== 'all' || !rows.length || rows.some(row => row.status !== 'pending')
+      || cleanReason.length < 3 || cleanReason.length > 250 || !acquireKitchenItems(locks.current, ids)) return;
+    setRejectBusy(true);
+    setBusyIds(new Set(locks.current));
+    setError(null);
+    try {
+      await rejectKitchenOrder(createClient(), orderId, cleanReason);
+      setQueue(previous => previous.filter(row => row.order_id !== orderId));
+      setRejectEdit(null);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not reject this order. Please retry.');
+      try { await refresh(); } catch { /* Keep the original error. */ }
+    } finally {
+      for (const id of ids) locks.current.delete(id);
+      setBusyIds(new Set(locks.current));
+      setRejectBusy(false);
+    }
   }
 
   async function loadHistory() {
@@ -468,13 +494,41 @@ export function KitchenBoard({
                             <div className="border-t border-ink-100 p-3">
                               <button
                                 type="button"
-                                disabled={isBusy(rows)}
+                                disabled={isBusy(rows) || rejectEdit?.orderId === first.order_id}
                                 onClick={() => moveItems(rows, 'preparing')}
                                 className="pressable w-full rounded-lg bg-[var(--action)] text-sm font-semibold text-[var(--on-action)]"
                               >
                                 {isBusy(rows) ? 'Saving…' : 'Start Preparing'} · {rows.filter((r) => r.status === 'pending').length}{' '}
                                 {rows.filter((r) => r.status === 'pending').length === 1 ? 'item' : 'items'}
                               </button>
+                            </div>
+                          )}
+                          {lane.key === 'to_accept' && station === 'all' &&
+                            optimistic.filter(r => r.order_id === first.order_id).every(r => r.status === 'pending') && (
+                            <div className="px-3 pb-3">
+                              {rejectEdit?.orderId === first.order_id ? (
+                                <form className="space-y-2 rounded-lg border border-err-soft bg-err-tint p-3"
+                                  onSubmit={e => { e.preventDefault(); void rejectOrder(first.order_id, rejectEdit.reason); }}>
+                                  <p className="text-sm font-semibold text-err">Reject the entire order?</p>
+                                  <p className="text-xs text-ink-700">All dishes will be cancelled and removed from the running bill. The reason will be recorded and staff notified.</p>
+                                  <label className="block text-xs font-medium text-ink-700">Rejection reason
+                                    <textarea required minLength={3} maxLength={250} rows={2} value={rejectEdit.reason}
+                                      disabled={rejectBusy} onChange={e => setRejectEdit({ orderId: first.order_id, reason: e.target.value })}
+                                      className="mt-1 w-full rounded-lg border border-ink-300 surface p-2 text-sm text-ink-900"
+                                      placeholder="e.g. Ingredients unavailable" />
+                                  </label>
+                                  <div className="flex gap-2">
+                                    <button type="button" disabled={rejectBusy} onClick={() => setRejectEdit(null)}
+                                      className="btn-s flex-1 border border-ink-300 text-ink-700">Cancel</button>
+                                    <button type="submit" disabled={rejectBusy || isBusy(rows) || rejectEdit.reason.trim().length < 3}
+                                      className="btn-s flex-1 bg-err-tint font-semibold text-err ring-1 ring-err-soft">{rejectBusy ? 'Rejecting…' : 'Confirm Rejection'}</button>
+                                  </div>
+                                </form>
+                              ) : (
+                                <button type="button" disabled={isBusy(rows) || rejectBusy}
+                                  onClick={() => setRejectEdit({ orderId: first.order_id, reason: '' })}
+                                  className="pressable w-full rounded-lg border border-err-soft text-sm font-semibold text-err">Reject Order</button>
+                              )}
                             </div>
                           )}
                           {rows.some(r => r.status === 'preparing') && (
