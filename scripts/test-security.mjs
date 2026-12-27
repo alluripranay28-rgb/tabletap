@@ -107,3 +107,49 @@ test('reset endpoint intake accepts only bounded same-origin JSON containing a U
   assert.equal((await readStaffResetRequest(request('x'.repeat(1025)))).status,413);
   assert.equal((await readStaffResetRequest(request(body,{'content-length':'1025'}))).status,413);
 });
+
+import { accountKey, apiReply, createAbuseLimiter, parseLogin, readJson, readMultipart } from '../apps/web/src/lib/api-protection.ts';
+test('existing easy reset format remains food word and four digits', () => {
+  for (let i=0;i<500;i++) assert.match(staffResetPassword(), /^[a-z]+-[1-9]\d{3}$/);
+});
+test('bounded login/API parser rejects streamed, cross-origin and malformed input', async () => {
+  const valid = await readJson(request('{"email":" staff@example.test ","password":"ginger-3283"}'));
+  assert.deepEqual(parseLogin(valid.value), {email:'staff@example.test',password:'ginger-3283'});
+  for (const bad of ['null','[]','{','123']) assert.equal((await readJson(request(bad))).status,400);
+  assert.equal((await readJson(request('{}', {'origin':'https://outside.invalid'}))).status,403);
+  assert.equal((await readJson(request('{}', {'sec-fetch-site':'same-site'}))).status,403);
+  assert.equal((await readJson(request('{}', {'content-type':'text/plain'}))).status,415);
+  assert.equal((await readJson(request('x'.repeat(4097)))).status,413);
+  assert.equal((await readJson(request('{}', {'content-length':'99999'}))).status,413);
+  assert.deepEqual(await readJson(new Request('https://tabletap.invalid/api/heartbeat',{method:'POST'}),8192,true),{value:{}});
+  assert.equal(parseLogin({email:'bad',password:'pass'}),null);
+  assert.equal(parseLogin({email:'staff@example.test',password:'x'.repeat(1025)}),null);
+});
+test('account limiter normalizes identifiers, differentiates accounts and bounds memory', () => {
+  assert.equal(accountKey('  Staff@Example.test '),accountKey('staff@example.test'));
+  assert.notEqual(accountKey('staff@example.test'),accountKey('other@example.test'));
+  assert(!accountKey('staff@example.test').includes('staff'));
+  let now = 0;
+  const limit = createAbuseLimiter(()=>now,3);
+  for(let i=0;i<10;i++) assert.equal(limit('account-a',10),0);
+  assert.equal(limit('account-a',10),60);
+  assert.equal(limit('account-b',10),0);
+  assert.equal(limit('global',50),0);
+  assert.equal(limit('overflow',10),60);
+  now=60_000;
+  assert.equal(limit('account-a',10),0);
+  const throttled=apiReply({error:'try again'},429,12);
+  assert.equal(throttled.headers.get('retry-after'),'12');
+  assert.match(throttled.headers.get('cache-control'),/no-store/);
+});
+test('multipart size is enforced even without Content-Length, small upload is intact', async () => {
+  const form = new FormData();
+  form.append('id','test');
+  form.append('file',new Blob(['test-data'],{type:'image/png'}),'image.png');
+  const make=()=>new Request('https://tabletap.invalid/api/media',{method:'POST',body:form});
+  const ok=await readMultipart(make(),4096);
+  assert.equal(ok.value.get('id'),'test');
+  assert.equal(await ok.value.get('file').text(),'test-data');
+  assert.equal((await readMultipart(make(),10)).status,413);
+  assert.equal((await readMultipart(request('{}'),4096)).status,415);
+});

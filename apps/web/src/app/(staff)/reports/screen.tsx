@@ -296,10 +296,10 @@ export function ReportsScreen({
               header={['Date', 'Bills', 'Settled', 'Gross', 'Discounts', 'Complimentary',
                 'Tax', 'Service charge', 'Total', 'Collected', 'Refunded', 'Outstanding']}
               rows={daily.map((d) => [
-                d.business_date, d.invoices, d.paid_invoices, rupees(d.gross_paise),
-                rupees(d.discounts_paise), rupees(d.complimentary_paise), rupees(d.tax_paise),
+                d.business_date, d.invoices, d.paid_invoices, canSeeFinancial ? rupees(d.gross_paise) : '',
+                canSeeFinancial ? rupees(d.discounts_paise) : '', canSeeFinancial ? rupees(d.complimentary_paise) : '', canSeeFinancial ? rupees(d.tax_paise) : '',
                 rupees(d.service_charge_paise), rupees(d.total_paise),
-                rupees(d.collected_paise), rupees(d.refunded_paise), rupees(d.outstanding_paise),
+                rupees(d.collected_paise), canSeeFinancial ? rupees(d.refunded_paise) : '', rupees(d.outstanding_paise),
               ])}
             />
           </Card>

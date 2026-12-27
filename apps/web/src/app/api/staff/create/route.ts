@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { apiLimit, apiReply, limited, readJson, UUID } from '@/lib/api-protection';
 import { getStaffIdentity } from '@/lib/auth';
 import { createServiceClient } from '@/lib/supabase/service';
 import { temporaryPassword, RANK } from '@/lib/temporary-password';
@@ -49,6 +50,8 @@ function isCreatable(value: unknown): value is CreatableRole {
 }
 
 export async function POST(request: Request) {
+  const incoming = apiLimit('staff-create', 'incoming', 300);
+  if (incoming) return limited(incoming);
   const identity = await getStaffIdentity();
   if (!identity) {
     return NextResponse.json({ error: 'Not signed in.' }, { status: 401 });
@@ -57,12 +60,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'You cannot manage staff.' }, { status: 403 });
   }
 
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: 'Malformed request.' }, { status: 400 });
-  }
+  const retry = apiLimit('staff-create-actor', identity.staffId, 30);
+  if (retry) return limited(retry);
+  const parsed = await readJson(request, 4096);
+  if ('error' in parsed) return apiReply({ error: parsed.error }, parsed.status);
+  const body = parsed.value;
 
   const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -70,15 +72,17 @@ export async function POST(request: Request) {
   const role = body.role;
   const branchId = typeof body.branchId === 'string' && body.branchId ? body.branchId : null;
 
-  if (fullName.length < 2) {
+  if (fullName.length < 2 || fullName.length > 200) {
     return NextResponse.json({ error: 'Enter the person’s name.' }, { status: 400 });
   }
   // Deliberately loose. The authority on whether an address exists is the
   // mail that reaches it, not a regular expression, and a strict pattern
   // here would reject real addresses and block a hire on a busy evening.
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (email.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return NextResponse.json({ error: 'Enter an email address they can sign in with.' }, { status: 400 });
   }
+  if (phone.length > 64 || (branchId && !UUID.test(branchId)))
+    return apiReply({ error: 'Invalid staff details.' }, 400);
   if (!isCreatable(role)) {
     return NextResponse.json(
       { error: 'Choose a role: manager, cashier, kitchen or waiter.' },

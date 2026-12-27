@@ -1,12 +1,9 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
 import { safeLoginRedirect } from '@/lib/safe-login-redirect';
 
 export function LoginForm({ next }: { next: string }) {
-  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -16,19 +13,25 @@ export function LoginForm({ next }: { next: string }) {
     e.preventDefault();
     setError(null);
     startTransition(async () => {
-      const { error } = await createClient().auth.signInWithPassword({ email, password });
-      if (error) {
+      let response: Response;
+      try {
+        response = await fetch('/api/auth/login', { method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
+      } catch {
+        setError('Could not sign in. Please try again.');
+        return;
+      }
+      if (response.status === 429) { setError('Too many attempts. Please try again shortly.'); return; }
+      if (!response.ok) {
         // Deliberately not distinguishing "no such account" from "wrong
         // password": the difference tells an attacker which staff emails exist.
         setError('That email and password do not match an account.');
         return;
       }
       const destination = safeLoginRedirect(next);
-      // The admin document has a scoped microphone Permissions-Policy.
-      // A client-side route transition cannot replace a document policy.
-      if (destination === '/admin') { window.location.replace(destination); return; }
-      router.replace(destination);
-      router.refresh();
+      // The server has written the SSR cookies. A document navigation resets
+      // the browser client's session cache and preserves the admin microphone policy.
+      window.location.replace(destination);
     });
   }
 

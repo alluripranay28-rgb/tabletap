@@ -1,25 +1,30 @@
 import { revalidatePath } from 'next/cache';
+import { apiLimit, apiReply, isCrossOrigin, limited, readMultipart, UUID } from '@/lib/api-protection';
 import { createClient } from '@/lib/supabase/server';
 import { MEDIA_MAX_BYTES, MEDIA_TYPES, validateMedia, mediaSignature } from '@/lib/website-media';
 
 export async function POST(request: Request) {
-  const fail = (message: string, status = 400) => Response.json({ error: message }, { status });
-  if (request.headers.get('sec-fetch-site') === 'cross-site') return fail('Forbidden', 403);
+  const fail = (message: string, status = 400) => apiReply({ error: message }, status);
+  const incoming = apiLimit('media', 'incoming', 300);
+  if (incoming) return limited(incoming);
+  if (isCrossOrigin(request)) return fail('Forbidden', 403);
   const supabase = await createClient();
   const { data: me } = await supabase.auth.getUser();
   if (!me.user) return fail('Sign in again.', 401);
   const { data: admin } = await supabase.from('platform_admins').select('admin_role')
     .eq('auth_user_id', me.user.id).maybeSingle();
   if (admin?.admin_role !== 'super_admin') return fail('Super Admin only.', 403);
-  if (Number(request.headers.get('content-length')) > MEDIA_MAX_BYTES + 65536) return fail('Upload exceeds 10 MiB.', 413);
-  let form: FormData;
-  try { form = await request.formData(); } catch { return fail('Invalid upload.'); }
+  const retry = apiLimit('media-admin', me.user.id, 30);
+  if (retry) return limited(retry);
+  const parsed = await readMultipart(request, MEDIA_MAX_BYTES + 65536);
+  if ('error' in parsed) return fail(parsed.error, parsed.status);
+  const form = parsed.value;
   const id = String(form.get('id') ?? '');
   const expected = Number(form.get('expected'));
   const alt = String(form.get('alt') ?? '').trim();
   const description = String(form.get('description') ?? '').trim();
   const restore = form.has('restore') ? Number(form.get('restore')) : null;
-  if (!/^[0-9a-f-]{36}$/i.test(id) || !form.has('expected') || !Number.isSafeInteger(expected) || expected < 0 ||
+  if (!UUID.test(id) || !form.has('expected') || !Number.isSafeInteger(expected) || expected < 0 ||
       (restore !== null && (!Number.isSafeInteger(restore) || restore < 0)) || alt.length > 500 || description.length > 1000) {
     return fail('Invalid media edit.');
   }
@@ -45,5 +50,5 @@ export async function POST(request: Request) {
   });
   if (error) return fail(error.message, error.code === '40001' ? 409 : 400);
   revalidatePath('/');
-  return Response.json({ version: data });
+  return apiReply({ version: data });
 }

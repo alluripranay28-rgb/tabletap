@@ -4396,6 +4396,24 @@ await test('claiming is exclusive, so two agents cannot print the same docket tw
   assertEq(agent.status, 'online', 'claiming counts as a heartbeat');
 });
 
+await test('phase 6 print reports are bound to active agents and claimed jobs', async () => {
+  await actAs(RIVAL_AUTH);
+  const other = (await one("select register_print_agent('3a3a3a3a-0000-0000-0000-000000000009','Rival test agent','linux') as r")).r.agent_id;
+  await actAsService();
+  const job = (await one(`insert into print_jobs (restaurant_id,branch_id,printer_id,agent_id,document_kind,payload,status,attempt)
+    values ($1,$2,$3,$4,'kot',convert_to('security regression','UTF8'),'printing',1) returning id`,
+    [PRINT_REST,BRANCH,kitchenPrinter,agentId])).id;
+  await expectError(()=>db.query('select report_print_job_for_agent($1,$2,true)',[other,job]),'unknown print job','other tenant cannot acknowledge');
+  assertEq((await one('select status from print_jobs where id=$1',[job])).status,'printing','the rejected request did not change the job');
+  await actAs(AUTH.owner);
+  await expectError(()=>db.query('select report_print_job_for_agent($1,$2,true)',[agentId,job]),'permission denied','browser cannot invoke service RPC');
+  await actAsService();
+  assertEq((await one('select report_print_job_for_agent($1,$2,true) as r',[agentId,job])).r.ok,true,'assigned agent can report');
+  assertEq((await one('select report_print_job_for_agent($1,$2,true) as r',[agentId,job])).r.ok,true,'duplicate success is idempotent');
+  await expectError(()=>db.query('select report_print_job_for_agent($1,$2,false)',[agentId,job]),'not claimed','stale failure cannot reopen printed job');
+  await db.query('delete from print_jobs where id=$1',[job]);
+});
+
 await test('a failure retries, and only gives up after max_attempts', async () => {
   await actAsService();
   const j = await one(`select id, attempt, max_attempts from print_jobs
@@ -5237,6 +5255,36 @@ await test('the reports run as the caller, so a rival sees none of this one\u201
   for (const fn of ['report_categories', 'report_busy', 'report_staff', 'report_tables']) {
     const r = await one(`select count(*)::int as n from ${fn}(${WIDE[0]}, ${WIDE[1]})`);
     assertEq(r.n, 0, `${fn} leaks nothing either`);
+  }
+});
+
+await test('phase 6 reports enforce database permissions and financial redaction', async () => {
+  await actAs(AUTH.waiter1);
+  for (const fn of ['report_items','report_categories','report_busy','report_staff','report_tables']) {
+    const row = await one(`select count(*)::int n from ${fn}(${WIDE[0]},${WIDE[1]})`);
+    assertEq(row.n,0,fn + ' denies a waiter with no report grant');
+  }
+  for (const view of ['v_daily_sales','v_daily_collections','v_item_performance','v_staff_performance']) {
+    assertEq((await one(`select count(*)::int n from ${view}`)).n,0,view + ' denies a waiter');
+  }
+  await actAs(AUTH.manager);
+  const allowed = await one('select count(*)::int n, count(gross_paise)::int gross, count(tax_paise)::int tax from v_daily_sales');
+  assert(allowed.n > 0,'manager still sees basic report rows');
+  assertEq(allowed.gross,0,'gross masked without financial grant');
+  assertEq(allowed.tax,0,'tax masked without financial grant');
+  await actAs(AUTH.owner);
+  const own = await one('select count(gross_paise)::int n from v_daily_sales');
+  assert(own.n > 0,'owner retains financial details');
+  await actAsService();
+  await db.query(`insert into staff_permission_overrides (staff_id, permission_key, is_granted)
+    values ($1,'reports.view',false) on conflict (staff_id,permission_key) do update set is_granted=false`,[STAFF.manager]);
+  try {
+    await actAs(AUTH.manager);
+    assertEq((await one('select count(*)::int n from v_daily_sales')).n,0,'explicit deny takes effect immediately');
+    assertEq((await one(`select count(*)::int n from report_items(${WIDE[0]},${WIDE[1]})`)).n,0,'explicit deny also applies to RPC');
+  } finally {
+    await actAsService();
+    await db.query("delete from staff_permission_overrides where staff_id=$1 and permission_key='reports.view'",[STAFF.manager]);
   }
 });
 
