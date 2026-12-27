@@ -15,6 +15,7 @@ export type QueueRow = {
   pending_verifications: number;
   pending_cash_requests: number;
   open_splits: number;
+  cashier_held_at?: string | null;
 };
 
 /** A table that has asked for its bill and has no invoice yet. */
@@ -54,3 +55,4 @@ export type CashRow = {
   requested_at: string;
   status: string;
 };
+
