@@ -502,7 +502,7 @@ export function CashierBoard({
       </Card>}
 
       </div></>}
-      {detail&&<BillActions key={detail.invoice_id} row={detail} permissions={permissions} onClose={()=>setDetailId(null)} onDone={()=>void refresh()} refreshKey={refreshKey}/>
+      {detail&&<BillActions key={detail.invoice_id} row={detail} permissions={permissions} onClose={()=>setDetailId(null)} onDone={()=>void refresh()} refreshKey={refreshKey}/>}
 
       {qr && (
         <Sheet title="Scan to pay" onClose={() => setQr(null)}>
