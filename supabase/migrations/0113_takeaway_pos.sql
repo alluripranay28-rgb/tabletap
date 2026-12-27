@@ -300,272 +300,55 @@ left join lateral (
    where cm.shift_id = s.id
 ) m on true;
 
-create or replace function public.close_shift(
-  p_shift_id     uuid,
-  p_counted_cash bigint,
-  p_reason       text default null
-) returns jsonb
-language plpgsql
-security definer
-set search_path to 'public', 'app', 'extensions'
-as $function$
-declare
-  cs        record;
-  sh        record;
-  pos       record;
-  v_var     bigint;
-  v_approval uuid;
-  -- Fifty rupees. Small enough that a real miscount is noticed, large
-  -- enough that rounding a hundred cash bills does not summon the owner.
-  v_threshold constant bigint := 5000;
+-- Wrap the installed closing functions instead of replacing their historical
+-- implementations: later migrations may add attendance or other side effects.
+alter function public.close_shift(uuid,bigint,text) rename to close_shift_before_takeaway;
+revoke all on function public.close_shift_before_takeaway(uuid,bigint,text) from public,anon,authenticated;
+create function public.close_shift(p_shift_id uuid,p_counted_cash bigint,p_reason text default null)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public,app as $$
+declare sh record;
 begin
-  select * into cs from app.current_staff();
-  if cs.staff_id is null or not app.staff_can('ops.manage_shift') then
-    raise exception 'you are not allowed to close a shift'
-      using errcode = 'insufficient_privilege';
-  end if;
-  select * into sh from shifts where id = p_shift_id and restaurant_id = cs.restaurant_id for update;
-  if not found then
-    raise exception 'no such shift' using errcode = 'no_data_found';
-  end if;
-  if sh.status = 'closed' then
-    return jsonb_build_object('shift_id', p_shift_id, 'already_closed', true,
-                              'variance_paise', sh.variance_paise);
-  end if;
-  if p_counted_cash is null or p_counted_cash < 0 then
-    raise exception 'count the drawer before closing it'
-      using errcode = 'invalid_parameter_value';
-  end if;
+ if app.current_staff_id() is null or not app.staff_can('ops.manage_shift') then raise exception 'you are not allowed to close a shift' using errcode='insufficient_privilege'; end if;
+ select * into sh from public.shifts where id=p_shift_id and restaurant_id=app.current_restaurant_id() for update;
+ if not found then raise exception 'no such shift' using errcode='no_data_found'; end if;
+ return public.close_shift_before_takeaway(p_shift_id,p_counted_cash,p_reason);
+end $$;
+revoke all on function public.close_shift(uuid,bigint,text) from public,anon;
+grant execute on function public.close_shift(uuid,bigint,text) to authenticated;
 
-  select * into pos from v_shift_cash where shift_id = p_shift_id;
-  v_var := p_counted_cash - pos.expected_cash_paise;
-
-  -- A variance needs an explanation before it needs an approval. Asking for
-  -- one at the moment of counting gets a real answer; asking tomorrow gets
-  -- "not sure".
-  if v_var <> 0 and coalesce(trim(p_reason), '') = '' then
-    raise exception 'the drawer is % off; say why before closing',
-      round(abs(v_var) / 100.0, 2)
-      using errcode = 'invalid_parameter_value', hint = 'variance_needs_a_reason';
-  end if;
-
-  if abs(v_var) >= v_threshold then
-    v_approval := app.raise_approval_request(
-      sh.restaurant_id, sh.branch_id, 'cash_discrepancy', cs.staff_id,
-      coalesce(trim(p_reason), 'unexplained'), 'shifts', p_shift_id, abs(v_var),
-      jsonb_build_object('counted_paise', p_counted_cash,
-                         'expected_paise', pos.expected_cash_paise,
-                         'variance_paise', v_var),
-      'Cash discrepancy of ' || round(abs(v_var) / 100.0, 2) ||
-        ' on the ' || coalesce(sh.label, 'day') || ' shift');
-  end if;
-
-  update shifts
-     set status = 'closed',
-         closed_by = cs.staff_id,
-         closed_at = now(),
-         counted_cash_paise = p_counted_cash,
-         expected_cash_paise = pos.expected_cash_paise,
-         variance_reason = nullif(trim(p_reason), ''),
-         approval_request_id = coalesce(v_approval, approval_request_id)
-   where id = p_shift_id;
-
-  return jsonb_build_object(
-    'shift_id', p_shift_id,
-    'expected_cash_paise', pos.expected_cash_paise,
-    'counted_cash_paise', p_counted_cash,
-    'variance_paise', v_var,
-    'approval_request_id', v_approval);
-end;
-$function$;
-
-create or replace function public.day_close_preview(
-  p_branch_id uuid,
-  p_date      date default null
-) returns jsonb
-language plpgsql
-stable
-security definer
-set search_path to 'public', 'app', 'extensions'
-as $function$
-declare cs record; b record; v_date date; v_out jsonb;
+alter function public.day_close_preview(uuid,date) rename to day_close_preview_before_takeaway;
+revoke all on function public.day_close_preview_before_takeaway(uuid,date) from public,anon,authenticated;
+create function public.day_close_preview(p_branch_id uuid,p_date date default null)
+returns jsonb language plpgsql stable security definer set search_path=pg_catalog,public,app as $$
+declare result jsonb; sales jsonb; collections jsonb; blockers jsonb; s record; p record; u record; b record; d date;
 begin
-  select * into cs from app.current_staff();
-  if cs.staff_id is null or not app.staff_can('reports.view') then
-    raise exception 'you are not allowed to see the day''s figures'
-      using errcode = 'insufficient_privilege';
-  end if;
-  select * into b from branches where id = p_branch_id and restaurant_id = cs.restaurant_id;
-  if not found then
-    raise exception 'no such branch' using errcode = 'no_data_found';
-  end if;
-  -- The restaurant's own date, not the server's: a bill settled at half
-  -- past midnight in Bengaluru belongs to the night that is ending.
-  v_date := coalesce(p_date, (now() at time zone b.timezone)::date);
+ result:=public.day_close_preview_before_takeaway(p_branch_id,p_date);
+ select * into b from public.branches where id=p_branch_id;
+ d:=(result->>'business_date')::date;
+ select coalesce(sum(gross_paise),0) gross,coalesce(sum(tax_paise),0) tax,coalesce(sum(total_paise),0) total,count(*) qty into s
+  from public.takeaway_orders where branch_id=p_branch_id and status<>'rejected' and (created_at at time zone b.timezone)::date=d;
+ select coalesce(sum(amount_paise) filter(where method='upi'),0) upi,coalesce(sum(amount_paise) filter(where method='cash'),0) cash,
+ coalesce(sum(amount_paise) filter(where method='card'),0) other into p from public.takeaway_payments where branch_id=p_branch_id and (verified_at at time zone b.timezone)::date=d;
+ select count(*) qty,coalesce(sum(total_paise),0) total into u from public.takeaway_orders where branch_id=p_branch_id and status not in ('rejected','picked_up') and paid_at is null;
+ sales:=result->'sales'; collections:=result->'collections'; blockers:=result->'blockers';
+ sales:=sales||jsonb_build_object('gross_paise',(sales->>'gross_paise')::bigint+s.gross,'tax_paise',(sales->>'tax_paise')::bigint+s.tax,'net_paise',(sales->>'net_paise')::bigint+s.total,'invoices',(sales->>'invoices')::bigint+s.qty);
+ collections:=collections||jsonb_build_object('upi_paise',(collections->>'upi_paise')::bigint+p.upi,'cash_paise',(collections->>'cash_paise')::bigint+p.cash,'other_paise',(collections->>'other_paise')::bigint+p.other);
+ blockers:=blockers||jsonb_build_object('unpaid_invoices',(blockers->>'unpaid_invoices')::bigint+u.qty,'unpaid_amount_paise',(blockers->>'unpaid_amount_paise')::bigint+u.total);
+ return result||jsonb_build_object('sales',sales,'collections',collections,'blockers',blockers);
+end $$;
+revoke all on function public.day_close_preview(uuid,date) from public,anon;
+grant execute on function public.day_close_preview(uuid,date) to authenticated;
 
-  select jsonb_build_object(
-    'branch_id', p_branch_id,
-    'business_date', v_date,
-    'already_closed', exists (select 1 from daily_closings
-                               where branch_id = p_branch_id and business_date = v_date),
-    'sales', (
-      select jsonb_build_object(
-        'gross_paise', coalesce(sum(i.gross_paise), 0),
-        'discounts_paise', coalesce(sum(i.item_discount_paise + i.bill_discount_paise), 0),
-        'complimentary_paise', coalesce(sum(i.complimentary_paise), 0),
-        'tax_paise', coalesce(sum(i.tax_paise), 0),
-        'service_charge_paise', coalesce(sum(i.service_charge_paise), 0),
-        'net_paise', coalesce(sum(i.total_paise), 0),
-        'invoices', count(*))
-        from (select restaurant_id,branch_id,gross_paise,item_discount_paise,bill_discount_paise,complimentary_paise,tax_paise,service_charge_paise,total_paise,voided_at,issued_at from invoices
-        union all select restaurant_id,branch_id,gross_paise,0::bigint,0::bigint,0::bigint,tax_paise,0::bigint,total_paise,null::timestamptz,created_at from takeaway_orders where status<>'rejected') i
-       where i.branch_id = p_branch_id and i.voided_at is null
-         and (i.issued_at at time zone b.timezone)::date = v_date),
-    'collections', (
-      select jsonb_build_object(
-        'upi_paise', coalesce(sum(p.amount_paise) filter (where p.method = 'upi'), 0),
-        'cash_paise', coalesce(sum(p.amount_paise) filter (where p.method = 'cash'), 0),
-        'other_paise', coalesce(sum(p.amount_paise)
-                        filter (where p.method not in ('upi','cash')), 0))
-        from (select branch_id,method,amount_paise,status::text,verified_at from payments
-        union all select branch_id,method,amount_paise,'verified'::text,verified_at from takeaway_payments) p
-       -- 'verified' is this schema's word for money that landed, and
-       -- verified_at is when it landed. payments has no created_at: a
-       -- payment row exists from the moment a QR is generated, and that
-       -- is not a collection.
-       where p.branch_id = p_branch_id and p.status = 'verified'
-         and (p.verified_at at time zone b.timezone)::date = v_date),
-    'covers', (
-      select coalesce(sum(ds.guest_count), 0) from dining_sessions ds
-       where ds.branch_id = p_branch_id
-         and (ds.opened_at at time zone b.timezone)::date = v_date),
-    -- Everything below is a reason not to close yet.
-    'blockers', jsonb_build_object(
-      -- 'billing' counts too: the bill is printed but the guests are still
-      -- at the table and the money is still outside the till.
-      'open_sessions', (select count(*) from dining_sessions ds
-                         where ds.branch_id = p_branch_id
-                           and ds.status in ('open','billing')),
-      'unpaid_invoices', (select count(*) from invoices i
-                           where i.branch_id = p_branch_id and i.voided_at is null
-                             and i.balance_paise > 0
-                             and (i.issued_at at time zone b.timezone)::date = v_date) + (select count(*) from takeaway_orders t where t.branch_id=p_branch_id and t.status not in ('rejected','picked_up') and t.paid_at is null),
-      'unpaid_amount_paise', (select coalesce(sum(i.balance_paise), 0) from invoices i
-                               where i.branch_id = p_branch_id and i.voided_at is null
-                                 and i.balance_paise > 0
-                                 and (i.issued_at at time zone b.timezone)::date = v_date) + (select coalesce(sum(t.total_paise),0) from takeaway_orders t where t.branch_id=p_branch_id and t.status not in ('rejected','picked_up') and t.paid_at is null),
-      'open_shifts', (select count(*) from shifts s
-                       where s.branch_id = p_branch_id and s.status in ('open','closing')),
-      'pending_verifications', (select count(*) from payments p
-                                 where p.branch_id = p_branch_id
-                                   and p.status = 'awaiting_verification'),
-      'unresolved_complaints', (select count(*) from complaints c
-                                 where c.branch_id = p_branch_id
-                                   -- A rejected complaint has been dealt
-                                   -- with; it is not hanging over the day.
-                                   and c.status not in ('resolved','closed','rejected')))
-  ) into v_out;
-
-  return v_out;
-end;
-$function$;
-
-create or replace function public.close_day(
-  p_branch_id    uuid,
-  p_date         date default null,
-  p_force_reason text default null,
-  p_notes        text default null
-) returns jsonb
-language plpgsql
-security definer
-set search_path to 'public', 'app', 'extensions'
-as $function$
-declare
-  cs       record;
-  b        record;
-  v_date   date;
-  pre      jsonb;
-  blockers jsonb;
-  v_blocked boolean;
-  v_variance bigint;
-  v_id     uuid;
+alter function public.close_day(uuid,date,text,text) rename to close_day_before_takeaway;
+revoke all on function public.close_day_before_takeaway(uuid,date,text,text) from public,anon,authenticated;
+create function public.close_day(p_branch_id uuid,p_date date default null,p_force_reason text default null,p_notes text default null)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public,app as $$
+declare b record;
 begin
-  select * into cs from app.current_staff();
-  if cs.staff_id is null or not app.staff_can('ops.daily_closing') then
-    raise exception 'you are not allowed to close the day'
-      using errcode = 'insufficient_privilege';
-  end if;
-  select * into b from branches where id = p_branch_id and restaurant_id = cs.restaurant_id for update;
-  if not found then
-    raise exception 'no such branch' using errcode = 'no_data_found';
-  end if;
-  v_date := coalesce(p_date, (now() at time zone b.timezone)::date);
-
-  if exists (select 1 from daily_closings
-              where branch_id = p_branch_id and business_date = v_date) then
-    -- The snapshot is the point. Closing twice would either overwrite the
-    -- frozen numbers or quietly do nothing, and both are worse than saying so.
-    raise exception 'this day is already closed'
-      using errcode = 'unique_violation', hint = 'day_already_closed';
-  end if;
-
-  -- The same function the screen read, so the snapshot cannot disagree with
-  -- what the person was looking at when they pressed the button.
-  pre := public.day_close_preview(p_branch_id, v_date);
-  blockers := pre -> 'blockers';
-  v_blocked := (blockers ->> 'open_sessions')::int > 0
-            or (blockers ->> 'unpaid_invoices')::int > 0
-            or (blockers ->> 'open_shifts')::int > 0
-            or (blockers ->> 'pending_verifications')::int > 0;
-
-  if v_blocked and coalesce(trim(p_force_reason), '') = '' then
-    raise exception 'the day is not finished: % open tables, % unpaid bills, % open shifts, % claims to verify',
-      blockers ->> 'open_sessions', blockers ->> 'unpaid_invoices',
-      blockers ->> 'open_shifts', blockers ->> 'pending_verifications'
-      using errcode = 'invalid_parameter_value', hint = 'day_not_finished';
-  end if;
-
-  select coalesce(sum(s.variance_paise), 0) into v_variance
-    from shifts s
-   where s.branch_id = p_branch_id and s.shift_date = v_date and s.status = 'closed';
-
-  insert into daily_closings (
-    restaurant_id, branch_id, business_date,
-    gross_sales_paise, discounts_paise, complimentary_paise, tax_paise,
-    service_charge_paise, net_sales_paise,
-    upi_collected_paise, cash_collected_paise, other_collected_paise,
-    orders_count, covers_count, average_order_paise,
-    open_sessions_count, unpaid_invoices_count, unpaid_amount_paise,
-    unresolved_complaints_count, pending_verifications_count,
-    cash_variance_paise, closed_by, forced_close, force_reason, notes
-  ) values (
-    cs.restaurant_id, p_branch_id, v_date,
-    (pre -> 'sales' ->> 'gross_paise')::bigint,
-    (pre -> 'sales' ->> 'discounts_paise')::bigint,
-    (pre -> 'sales' ->> 'complimentary_paise')::bigint,
-    (pre -> 'sales' ->> 'tax_paise')::bigint,
-    (pre -> 'sales' ->> 'service_charge_paise')::bigint,
-    (pre -> 'sales' ->> 'net_paise')::bigint,
-    (pre -> 'collections' ->> 'upi_paise')::bigint,
-    (pre -> 'collections' ->> 'cash_paise')::bigint,
-    (pre -> 'collections' ->> 'other_paise')::bigint,
-    (pre -> 'sales' ->> 'invoices')::int,
-    (pre ->> 'covers')::int,
-    case when (pre -> 'sales' ->> 'invoices')::int > 0
-         then (pre -> 'sales' ->> 'net_paise')::bigint / (pre -> 'sales' ->> 'invoices')::int
-         else 0 end,
-    (blockers ->> 'open_sessions')::int,
-    (blockers ->> 'unpaid_invoices')::int,
-    (blockers ->> 'unpaid_amount_paise')::bigint,
-    (blockers ->> 'unresolved_complaints')::int,
-    (blockers ->> 'pending_verifications')::int,
-    v_variance, cs.staff_id,
-    v_blocked, nullif(trim(p_force_reason), ''), p_notes
-  ) returning id into v_id;
-
-  return jsonb_build_object('closing_id', v_id, 'business_date', v_date,
-                            'forced', v_blocked,
-                            'net_sales_paise', (pre -> 'sales' ->> 'net_paise')::bigint,
-                            'cash_variance_paise', v_variance);
-end;
-$function$;
+ if app.current_staff_id() is null or not app.staff_can('ops.daily_closing') then raise exception 'you are not allowed to close the day' using errcode='insufficient_privilege'; end if;
+ select * into b from public.branches where id=p_branch_id and restaurant_id=app.current_restaurant_id() for update;
+ if not found then raise exception 'no such branch' using errcode='no_data_found'; end if;
+ return public.close_day_before_takeaway(p_branch_id,p_date,p_force_reason,p_notes);
+end $$;
+revoke all on function public.close_day(uuid,date,text,text) from public,anon;
+grant execute on function public.close_day(uuid,date,text,text) to authenticated;
