@@ -7387,6 +7387,8 @@ await test('staff voice topic is private to the exact recipient', async () => {
   await actAs(AUTH.waiter1);
   assert(await mayListen(`staff:${STAFF.waiter1}`), 'can subscribe to own notifications');
   assert(!(await mayListen(`staff:${STAFF.waiter2}`)), 'cannot subscribe to another waiter');
+  const privilege = await one(`select has_table_privilege('authenticated', 'realtime_events', 'INSERT') as allowed`);
+  assertEq(privilege.allowed, false, 'browser cannot forge business events or staff notifications');
   await actAsGuest(sessionId);
   assert(!(await mayListen(`staff:${STAFF.waiter1}`)), 'guest cannot subscribe to staff');
   await actAsAnon();

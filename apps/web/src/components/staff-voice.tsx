@@ -46,8 +46,8 @@ export function StaffVoice({ staffId, enabled, language, role }: Props) {
 
     async function playClip(url: string, volume: number): Promise<boolean> {
       if (stopped) return false;
-      const player = audio.current;
-      if (!player) return false;
+      if (!audio.current) return false;
+      const player: HTMLAudioElement = audio.current;
       return new Promise(resolve => {
         let done = false;
         function finish(ok: boolean) {
@@ -87,7 +87,7 @@ export function StaffVoice({ staffId, enabled, language, role }: Props) {
         await playClip(config.audio_url, volume);
         return;
       }
-      const custom = config?.message_template?.trim() || '';
+      const custom: string = config?.message_template?.trim() || '';
       const label = tableLabel(row);
       const key = voiceLanguage + '|' + row.event_key + '|' + label;
       let clips = cache.get(key);
@@ -111,7 +111,7 @@ export function StaffVoice({ staffId, enabled, language, role }: Props) {
       // Device-local speech, only when a matching language voice is installed.
       let missing = false;
       const rendered = custom
-        ? custom.replace(/\{\{([a-z_]+)\}\}/g, (_, key: string) => {
+        ? custom.replace(/\{\{([a-z_]+)\}\}/g, (_match: string, key: string) => {
             const value = key === 'table_number' ? label : row.payload?.[key];
             if (typeof value === 'string' || typeof value === 'number') return String(value);
             missing = true;

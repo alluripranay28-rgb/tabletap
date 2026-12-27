@@ -88,3 +88,7 @@ revoke all on function app.route_staff_voice_events() from public, authenticated
 drop trigger if exists realtime_events_route_staff_voice on realtime_events;
 create trigger realtime_events_route_staff_voice after insert on realtime_events
   for each row execute function app.route_staff_voice_events();
+
+-- Business events must be created by the security-definer business RPCs.
+-- A browser may replay its readable ledger rows, never publish a new one.
+revoke insert, update, delete on realtime_events from anon, authenticated;
