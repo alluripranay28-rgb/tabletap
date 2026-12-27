@@ -128,7 +128,7 @@ export default async function AdminPage() {
     supabase.from('website_publications')
       .select('version_no, note, published_at, is_current, rolled_back_from')
       .order('version_no', { ascending: false }).limit(50),
-    supabase.from('website_media').select('id, url, alt_text, title, created_at')
+    supabase.from('website_media').select('id, url, alt_text, title, created_at, mime_type, revisions:website_media_revisions(version_no, storage_path, mime_type, alt_text, description, created_at)')
       .eq('is_active', true).order('created_at', { ascending: false }),
     supabase.from('website_features').select('*').order('sort_order').order('created_at'),
     supabase.from('website_solutions').select('*').order('sort_order').order('created_at'),

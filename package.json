@@ -17,7 +17,7 @@
     "lint": "npm run lint --workspace @tabletap/web",
     "worker": "npm start --workspace @tabletap/worker",
     "worker:once": "npm run once --workspace @tabletap/worker",
-    "test:units": "node scripts/test-units.mjs",
+    "test:units": "node scripts/test-units.mjs && node --test scripts/test-website-media.mjs",
     "test:performance": "node --test scripts/test-performance.mjs",
     "test:security": "node --test scripts/test-security.mjs"
   },

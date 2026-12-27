@@ -11,12 +11,12 @@ import { createClient } from '@/lib/supabase/server';
  */
 export type SiteDoc = Record<string, unknown>;
 
-export type SiteFeature = { id: string; icon: string | null; title: string; body: string; category: string | null ; media_url: string | null; media_alt: string | null };
-export type SiteSolution = { id: string; slug: string; title: string; summary: string; body: string; audience: string | null; media_url: string | null; media_alt: string | null };
-export type SiteTestimonial = { id: string; quote: string; author_name: string; author_role: string | null; business_name: string | null; media_url: string | null; media_alt: string | null };
+export type SiteFeature = { id: string; icon: string | null; title: string; body: string; category: string | null ; media_url: string | null; media_alt: string | null; media_mime?: string | null; media_description?: string | null };
+export type SiteSolution = { id: string; slug: string; title: string; summary: string; body: string; audience: string | null; media_url: string | null; media_alt: string | null; media_mime?: string | null; media_description?: string | null };
+export type SiteTestimonial = { id: string; quote: string; author_name: string; author_role: string | null; business_name: string | null; media_url: string | null; media_alt: string | null; media_mime?: string | null; media_description?: string | null };
 export type SiteFaq = { id: string; question: string; answer: string; category: string | null };
 export type SiteLegalPage = { id: string; slug: string; title: string; body: string; effective_from: string | null };
-export type SiteShowcase = { id: string; title: string; caption: string; kind: string; media_url: string | null; media_alt: string | null };
+export type SiteShowcase = { id: string; title: string; caption: string; kind: string; media_url: string | null; media_alt: string | null; media_mime?: string | null; media_description?: string | null };
 export type SitePlan = {
   code: string; name: string; description: string | null; tagline: string | null;
   price_monthly_paise: number | null; price_annual_paise: number | null;
@@ -53,16 +53,37 @@ export async function getPublishedSite(): Promise<PublishedSite | null> {
 
   if (!data) return null;
   const snap = (data.snapshot ?? {}) as Partial<PublishedSite>;
+  const home = snap.documents?.homepage ?? {};
+  const groups = [snap.features ?? [], snap.solutions ?? [], snap.testimonials ?? [], snap.showcase ?? []];
+  const urls = [...new Set([text(home, 'hero_image'), ...groups.flatMap(g => g.map(m => m.media_url ?? ''))].filter(Boolean))];
+  // The public site is dynamic. Only media overrides for the live snapshot
+  // can be returned by this RPC; other unsaved content remains private.
+  const { data: overrides } = urls.length ? await supabase.rpc('published_website_media', { p_urls: urls }) : { data: [] };
+  type Override = { source_url: string; storage_path: string | null; mime_type: string | null; alt_text: string; description: string | null };
+  const byUrl = new Map<string, Override>(((overrides ?? []) as Override[]).map(o => [o.source_url, o]));
+  const urlFor = (o: Override) => o.storage_path
+    ? supabase.storage.from('website-media').getPublicUrl(o.storage_path).data.publicUrl : o.source_url;
+  function apply<T extends { media_url: string | null; media_alt: string | null }>(items: T[]): T[] {
+    return items.map(item => {
+      const o = byUrl.get(item.media_url ?? '');
+      return o ? { ...item, media_url: urlFor(o), media_alt: o.alt_text, media_mime: o.mime_type, media_description: o.description } : item;
+    });
+  }
+  const hero = byUrl.get(text(home, 'hero_image'));
+  const documents = hero
+    ? { ...snap.documents, homepage: { ...home, hero_image: urlFor(hero), hero_image_alt: hero.alt_text,
+        hero_image_mime: hero.mime_type, hero_image_description: hero.description } }
+    : snap.documents ?? {};
   return {
     version_no: data.version_no,
     published_at: data.published_at,
-    documents: snap.documents ?? {},
-    features: snap.features ?? [],
-    solutions: snap.solutions ?? [],
-    testimonials: snap.testimonials ?? [],
+    documents,
+    features: apply(snap.features ?? []),
+    solutions: apply(snap.solutions ?? []),
+    testimonials: apply(snap.testimonials ?? []),
     faqs: snap.faqs ?? [],
     legal_pages: snap.legal_pages ?? [],
-    showcase: snap.showcase ?? [],
+    showcase: apply(snap.showcase ?? []),
     plans: snap.plans ?? [],
   };
 }
