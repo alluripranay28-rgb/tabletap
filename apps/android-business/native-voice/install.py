@@ -34,3 +34,12 @@ if not any(e.get(a+"name")=="android.intent.action.TTS_SERVICE" for e in queries
     ET.SubElement(ET.SubElement(queries,"intent"),"action",{a+"name":"android.intent.action.TTS_SERVICE"})
 tree.write(manifest, encoding="utf-8", xml_declaration=True)
 print("Native voice overlay applied")
+
+# Capacitor's plugin declares Firebase as an implementation dependency, which
+# is not exposed to the app's Java compiler. Add it explicitly to the app.
+gradle = root / "android/app/build.gradle"
+g = gradle.read_text()
+marker = "implementation 'com.google.firebase:firebase-messaging:24.1.0'"
+if marker not in g:
+    with gradle.open("a") as out:
+        out.write("\ndependencies { " + marker + " }\n")
