@@ -528,6 +528,11 @@ export type CancelItemResult =
   | { cancelled: false; item_id: string; approval_request_id: string; reason: string }
   | { item_id: string; already: true };
 
+export const rejectKitchenOrder = (client: SupabaseClient, orderId: string, reason: string) =>
+  call<{ order_id: string; rejected_items: number; already: boolean }>(client, 'reject_kitchen_order', {
+    p_order_id: orderId, p_reason: reason,
+  });
+
 export const cancelOrderItem = (client: SupabaseClient, itemId: string, reason: string) =>
   call<CancelItemResult>(client, 'cancel_order_item', { p_item_id: itemId, p_reason: reason });
 
