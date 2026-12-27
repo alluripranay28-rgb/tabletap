@@ -904,13 +904,13 @@ await test('requesting the bill twice is a no-op, not a second request', async (
   assertEq(r.r.already_requested, true, 'idempotent');
 });
 
-await test('asking for the bill issues it and calls nobody yet', async () => {
+await test('asking for the bill issues it and informs the on-duty cashier', async () => {
   await actAsService();
-  // 0088: the guest gets the invoice and the two ways to pay on their own
-  // screen, so there is nothing for a cashier to accept until money moves.
+  // The guest still gets the invoice automatically; the cashier is informed, not asked to approve.
   const rows = await q(`select s.role from notifications n join staff s on s.id = n.recipient_staff_id
                          where n.event_key = 'bill.requested' and n.session_id = $1`, [sessionId]);
-  assertEq(rows.length, 0, 'no cashier or waiter was called by the request itself');
+  assertEq(rows.length, 1, 'exactly one cashier notification for this branch');
+  assertEq(rows[0].role, 'cashier', 'only the relevant cashier hears the request');
 
   const inv = await one(`select status, total_paise from invoices where session_id = $1`, [sessionId]);
   assertEq(inv.status, 'issued', 'the invoice exists the moment the bill is asked for');
@@ -7381,6 +7381,17 @@ await test('staff may listen to their own branch and to no other', async () => {
   assert(!(await mayListen('branch:not-a-uuid')),
     'a malformed topic is refused rather than raising');
   assert(!(await mayListen('anything-else')), 'and so is a topic of another shape');
+});
+
+await test('staff voice topic is private to the exact recipient', async () => {
+  await actAs(AUTH.waiter1);
+  assert(await mayListen(`staff:${STAFF.waiter1}`), 'can subscribe to own notifications');
+  assert(!(await mayListen(`staff:${STAFF.waiter2}`)), 'cannot subscribe to another waiter');
+  await actAsGuest(sessionId);
+  assert(!(await mayListen(`staff:${STAFF.waiter1}`)), 'guest cannot subscribe to staff');
+  await actAsAnon();
+  assert(!(await mayListen(`staff:${STAFF.waiter1}`)), 'anonymous visitor cannot subscribe');
+  await actAsService();
 });
 
 await test('a guest hears their own session and nobody else\'s', async () => {

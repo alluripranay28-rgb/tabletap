@@ -104,8 +104,8 @@ export function SoundSettings({
           ))}
         </div>
         <p className="mt-2 text-xs text-ink-500">
-          Alerts are recorded voices, not a machine reading text. If a clip has not been recorded in
-          your language yet, that alert stays silent rather than speaking the wrong one.
+          Recorded voices are preferred. If a clip is missing, supported device speech is used when available.
+          A restaurant event setting can override the language.
         </p>
       </div>
 

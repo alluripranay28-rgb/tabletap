@@ -33,14 +33,14 @@ async function staff(role,id){
   const client=createClient(API_URL,ANON_KEY,{auth});
   unwrap(await client.auth.signInWithPassword({email,password}),'local staff login');clients.push(client);return client;
 }
-async function subscribe(g){
+async function subscribe(g, scope='session', event='event'){
   // The disposable stack restarts its gateway during db reset. A socket may
   // briefly fail before the gateway is listening, even after PostgREST works.
   // Retry only the initial subscription, never event delivery or assertions.
   let last;
   for(let attempt=1;attempt<=4;attempt++){
-    const channel=g.client.channel('session:'+g.id,{config:{private:true}})
-      .on('broadcast',{event:'event'},message=>g.events.push(message.payload));
+    const channel=g.client.channel(scope+':'+g.id,{config:{private:true}})
+      .on('broadcast',{event},message=>g.events.push(message.payload));
     try{
       await new Promise((resolve,reject)=>{
         const guard=setTimeout(()=>reject(Error('Private channel timed out')),15000);
@@ -66,6 +66,16 @@ try{
   await Promise.all([subscribe(a),subscribe(b),subscribe(other)]);
   const kitchen=await staff('kitchen','44444444-0000-0000-0000-000000000004');
   const waiter=await staff('waiter','44444444-0000-0000-0000-000000000005');
+  const kitchenFeed={client:kitchen,id:'44444444-0000-0000-0000-000000000004',events:[]};
+  const waiterFeed={client:waiter,id:'44444444-0000-0000-0000-000000000005',events:[]};
+  await Promise.all([subscribe(kitchenFeed,'staff','notification'),subscribe(waiterFeed,'staff','notification')]);
+  async function notificationFor(feed,event,subject){
+    const rows=unwrap(await feed.client.from('notifications').select('id,event_key,recipient_staff_id')
+      .eq('recipient_staff_id',feed.id).eq('event_key',event).eq('subject_id',subject),'notification lookup');
+    assert.equal(rows.length,1);
+    await until(()=>feed.events.some(e=>e.id===rows[0].id),event+' private wake-up');
+    return rows[0].id;
+  }
   async function order(request){
     return rpc(a.client,'place_order',{p_session_id:a.id,p_client_request_id:request,p_items:[{item_id:'88888888-0000-0000-0000-000000000001',quantity:1}],
       p_latitude:12.971599,p_longitude:77.641220,p_accuracy:15,p_instructions:null});
@@ -74,6 +84,8 @@ try{
   const snap=await snapshot(a);
   const o=snap.orders.find(o=>o.id===first.order_id);assert.ok(o);assert.ok(snap.server_now);
   await bothEvent(a,b,'order.placed',o.id);
+  const kitchenAlert=await notificationFor(kitchenFeed,'order.placed',o.id);
+  assert.ok(!waiterFeed.events.some(e=>e.id===kitchenAlert),'kitchen alert never goes to waiter');
   assert.equal(trackingStage(o),'received');
   const item=o.order_items[0].id;
   for(const stage of ['accepted','preparing','ready']){
@@ -81,6 +93,8 @@ try{
     await bothEvent(a,b,'item.'+stage,item);
     for(const g of [a,b])assert.equal(trackingStage((await snapshot(g)).orders.find(x=>x.id===o.id)),stage);
   }
+  const readyAlert=await notificationFor(waiterFeed,'item.ready',item);
+  assert.ok(!kitchenFeed.events.some(e=>e.id===readyAlert),'ready alert never goes to kitchen');
   // Separate live order, then update its ETA without changing stage.
   const second=await order('local-realtime-order-002');
   const secondSnap=(await snapshot(a)).orders.find(o=>o.id===second.order_id);

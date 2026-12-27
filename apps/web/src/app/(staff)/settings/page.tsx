@@ -4,6 +4,7 @@ import { can, getStaffIdentity } from '@/lib/auth';
 import { type PosRow } from './pos';
 import { type AgentRow, type PrinterRow } from './printers';
 import { type QrRow, type TemplateRow } from './qr-designer';
+import { VoiceSettings } from './voice-settings';
 import { SettingsScreen } from './screen';
 import type { BrandingRow, BranchRow, UpiRow, WhatsAppConnectionRow, WhatsAppRow } from './types';
 
@@ -35,7 +36,8 @@ export default async function SettingsPage() {
     // trusted to configure tables is who prints their stickers.
     qr: can(identity, 'table.manage'),
   };
-  if (!Object.values(allowed).some(Boolean)) redirect('/');
+  const voiceAllowed = can(identity, 'config.voice');
+  if (!voiceAllowed && !Object.values(allowed).some(Boolean)) redirect('/');
 
   const supabase = await createClient();
   const [restaurant, branches, upi, whatsapp, connections, agents, printers, pos,
@@ -74,7 +76,13 @@ export default async function SettingsPage() {
       : Promise.resolve({ data: [] }),
   ]);
 
+  const [voiceEvents, voiceConfigs] = voiceAllowed ? await Promise.all([
+    supabase.from('notification_events').select('key,label,target_roles').order('label'),
+    supabase.from('voice_notification_configs').select('id,branch_id,event_key,target_role,is_enabled,language,volume,message_template').eq('restaurant_id', identity.restaurantId),
+  ]) : [{ data: [] }, { data: [] }];
+
   return (
+    <>
     <SettingsScreen
       allowed={allowed}
       restaurant={(restaurant.data ?? null) as BrandingRow | null}
@@ -90,5 +98,8 @@ export default async function SettingsPage() {
       branchId={identity.branchId}
       restaurantId={identity.restaurantId}
     />
+    {voiceAllowed && <div className="mt-4"><VoiceSettings restaurantId={identity.restaurantId}
+      branches={(branches.data ?? []) as BranchRow[]} events={voiceEvents.data ?? []} initial={voiceConfigs.data ?? []} /></div>}
+    </>
   );
 }

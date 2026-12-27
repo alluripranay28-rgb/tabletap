@@ -6,6 +6,7 @@ import { AccountCard } from '@/components/account-card';
 import { redirect } from 'next/navigation';
 import { ROLE_HOME, type Permission } from '@tabletap/shared';
 import { can, getStaffIdentity } from '@/lib/auth';
+import { StaffVoice } from '@/components/staff-voice';
 import { DutyToggle } from '@/components/duty-toggle';
 
 type NavItem = {
@@ -50,7 +51,7 @@ const NAV: NavItem[] = [
      which are gated separately inside it (config.payments and
      table.manage). Gating the link on payments alone hid the QR codes
      from everyone who could manage tables but not money. */
-  { href: '/settings', label: 'Settings', anyOf: ['config.payments', 'table.manage'] },
+  { href: '/settings', label: 'Settings', anyOf: ['config.payments', 'table.manage', 'config.voice'] },
   { href: '/support', label: 'Help', },
 ];
 
@@ -136,6 +137,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
                 person" rather than in settings, which is about the
                 restaurant. It renders nothing where push is unavailable. */}
             <InstallApp />
+            <StaffVoice key={identity.staffId} staffId={identity.staffId} role={identity.role} enabled={identity.soundEnabled} language={identity.soundLanguage} />
             {/* The name was already here and already the only thing in the
                 header about who you are, so it is where someone looks for
                 their own account. It opens a card over the screen rather

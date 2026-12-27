@@ -32,8 +32,6 @@ export default async function KitchenPage() {
       initialQueue={queue ?? []}
       stations={stations ?? []}
       branchId={identity?.branchId ?? ''}
-      soundEnabled={identity?.soundEnabled ?? false}
-      soundLanguage={identity?.soundLanguage ?? 'en'}
     />
   );
 }
