@@ -1550,6 +1550,90 @@ console.log('\nCorrections');
 let fixSession;
 let fixInvoice;
 
+
+/** Kitchen rejection has its own narrow authority; rollback each fixture to
+ * leave the rest of the long restaurant scenario unchanged. */
+async function withKitchenRejectFixture(run) {
+  await actAsService();
+  await db.exec('begin');
+  try {
+    const tbl = await one("insert into restaurant_tables(restaurant_id,branch_id,label) values($1,$2,'REJECT-TEST') returning id", [REST, BRANCH]);
+    await db.query("insert into table_qr_codes(restaurant_id,branch_id,table_id,public_code) values($1,$2,$3,'REJECT001')", [REST, BRANCH, tbl.id]);
+    const sid = (await one("select open_table_session('REJECT001') as s")).s.session_id;
+    await actAsGuest(sid);
+    const order = (await one('select place_order($1, $2, $3::jsonb, $4, $5, $6) as r',
+      [sid, 'reject-test-1', cart, INSIDE.lat, INSIDE.lon, INSIDE.acc])).r;
+    await actAsService();
+    const items = await q('select id from order_items where order_id = $1 order by id', [order.order_id]);
+    await run(sid, order.order_id, items);
+  } finally { await db.exec('rollback'); await actAsService(); }
+}
+
+async function rejectDenied(fn, hint, message) {
+  await db.exec('savepoint reject_denied');
+  try { await expectError(fn, hint, message); }
+  finally { await db.exec('rollback to savepoint reject_denied'); await db.exec('release savepoint reject_denied'); }
+}
+
+await test('kitchen rejects an untouched order atomically, with reason, staff and Realtime events', async () => {
+  await withKitchenRejectFixture(async (sid, oid, items) => {
+    await actAs(AUTH.kitchen);
+    const result = (await one('select reject_kitchen_order($1, $2) as r', [oid, 'Ingredients unavailable'])).r;
+    assertEq(result.rejected_items, items.length, 'all dishes rejected');
+    assertEq(result.already, false, 'first rejection');
+    const retry = (await one('select reject_kitchen_order($1, $2) as r', [oid, 'Duplicate click'])).r;
+    assertEq(retry.already, true, 'repeat is harmless');
+    await actAsService();
+    const o = await one('select status, cancelled_at is not null as stamped from orders where id=$1', [oid]);
+    assertEq(o.status, 'cancelled', 'parent order cancelled');
+    assert(o.stamped, 'cancellation stamped');
+    const rows = await q('select status, cancel_reason, cancelled_by, cancelled_after_prep from order_items where order_id=$1', [oid]);
+    assert(rows.every(x => x.status === 'cancelled' && x.cancel_reason === 'Ingredients unavailable' &&
+      x.cancelled_by === STAFF.kitchen && x.cancelled_after_prep === false), 'audit preserved; no preparation waste');
+    const gate = await one('select * from app.session_billing_eligible($1)', [sid]);
+    assertEq(gate.total_items, 0, 'no rejected items counted in the bill');
+    const events = await one("select count(*)::int as n from realtime_events where event_key='order.cancelled' and subject_id=any($1::uuid[])", [items.map(x => x.id)]);
+    assertEq(events.n, items.length * 2, 'one branch and one guest event per dish, without duplicates');
+    const recipients = await q("select recipient_staff_id from notifications where subject_id=$1 and event_key='order.cancelled'", [oid]);
+    assert(recipients.some(x => x.recipient_staff_id === STAFF.manager), 'manager notified');
+    assert(recipients.some(x => x.recipient_staff_id === STAFF.cashier), 'cashier notified');
+  });
+});
+
+await test('kitchen rejection rejects missing reason, guests, waiters and cross-tenant staff', async () => {
+  await withKitchenRejectFixture(async (sid, oid) => {
+    await actAsGuest(sid);
+    await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'Unavailable']), 'permission denied', 'guest');
+    await actAs(AUTH.waiter1);
+    await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'Unavailable']), 'not permitted', 'waiter');
+    await actAs(RIVAL_AUTH);
+    await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'Unavailable']), 'not permitted', 'cross tenant');
+    await actAs(AUTH.kitchen);
+    await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'  ']), 'reason_required', 'reason required');
+    await actAsService();
+    assertEq((await one('select status from orders where id=$1',[oid])).status,'pending','no unauthorized change');
+  });
+});
+
+await test('kitchen rejection refuses the entire ticket if any dish was started or a bill exists', async () => {
+  await withKitchenRejectFixture(async (sid, oid, items) => {
+    await actAs(AUTH.kitchen);
+    await db.query("select update_kitchen_item_status($1,'preparing')", [items[0].id]);
+    await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'Unavailable']), 'order_already_started', 'started');
+    await actAsService();
+    assertEq((await one("select count(*)::int n from order_items where order_id=$1 and status='cancelled'", [oid])).n, 0, 'no partial cancellation');
+  });
+  await withKitchenRejectFixture(async (sid, oid) => {
+    await actAs(AUTH.owner);
+    const invoice = (await one('select issue_invoice($1,$2) as r', [sid,'Manager-approved test override'])).r;
+    assert(invoice.invoice_id, 'bill already issued');
+    await actAs(AUTH.kitchen);
+    await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'Unavailable']), 'bill_locked', 'issued bill');
+    await actAsService();
+    assertEq((await one("select count(*)::int n from order_items where order_id=$1 and status='cancelled'", [oid])).n, 0, 'billed lines untouched');
+  });
+});
+
 await test('a late table orders, so there is something to correct', async () => {
   await actAsService();
   const r = await one(`select open_table_session('SG007IND') as s`);
