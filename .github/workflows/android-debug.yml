@@ -1,7 +1,7 @@
 name: Android debug APK
 on:
   push:
-    branches: [feature/android-business]
+    branches: [feature/android-business, feature/android-background-voice]
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,12 +34,13 @@ jobs:
           if [ ! -d android ]; then ./node_modules/.bin/cap add android; fi
           cp google-services.json android/app/google-services.json
           ./node_modules/.bin/cap sync android
+          python3 native-voice/install.py
       - run: |
           cd "$RUNNER_TEMP/tabletap-android/android"
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: TableTap-Business-debug
+          name: TableTap-Business-Voice-debug
           path: ${{ runner.temp }}/tabletap-android/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
