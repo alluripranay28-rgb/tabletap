@@ -20,7 +20,7 @@ export function isFreshForStaff(row: StaffNotification, staffId: string, now: nu
     !row.dismissed_at && (!row.expires_at || Date.parse(row.expires_at) > now) &&
     age >= -30_000 && age <= VOICE_MAX_AGE_MS;
 }
-export function tableLabel(row: StaffNotification): string {
+export function tableLabel(row: Pick<StaffNotification, 'payload'>): string {
   const label = row.payload?.table_number ?? row.payload?.table_label;
   return typeof label === 'string' || typeof label === 'number' ? String(label).trim() : '';
 }
@@ -94,7 +94,7 @@ const phrases: Record<string, Record<string, string>> = {
   },
 };
 
-export function fallbackMessage(row: StaffNotification, language: string): string {
+export function fallbackMessage(row: Pick<StaffNotification, 'event_key' | 'title' | 'payload'>, language: string): string {
   const phrase = phrases[language]?.[row.event_key];
   // Never speak another language without the staff member's choice.
   if (!phrase) return language === 'en' ? row.title : '';

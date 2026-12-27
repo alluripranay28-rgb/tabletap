@@ -47,11 +47,16 @@ const config: NextConfig = {
         headers: [
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-          // The guest app asks for geolocation (requirement 4) and nothing
-          // else; staff screens ask for nothing at all.
+          // Default deny microphone access; only the admin recorder needs it.
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), payment=(), geolocation=(self)' },
           { key: 'X-Frame-Options', value: 'DENY' },
         ],
+      },
+      // Last matching header overrides the default. The recorder itself
+      // remains available only to an authenticated Super Admin.
+      {
+        source: '/admin',
+        headers: [{ key: 'Permissions-Policy', value: 'camera=(), microphone=(self), payment=(), geolocation=(self)' }],
       },
     ];
   },

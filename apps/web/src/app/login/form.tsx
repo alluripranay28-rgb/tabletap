@@ -23,7 +23,11 @@ export function LoginForm({ next }: { next: string }) {
         setError('That email and password do not match an account.');
         return;
       }
-      router.replace(safeLoginRedirect(next));
+      const destination = safeLoginRedirect(next);
+      // The admin document has a scoped microphone Permissions-Policy.
+      // A client-side route transition cannot replace a document policy.
+      if (destination === '/admin') { window.location.replace(destination); return; }
+      router.replace(destination);
       router.refresh();
     });
   }
