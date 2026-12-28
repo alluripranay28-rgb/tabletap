@@ -185,7 +185,7 @@ export function BillsBoard({
               <button
                 type="button"
                 onClick={() => void open(b)}
-                className="flex w-full items-center gap-3 px-4 py-2.5 text-left"
+                className="staff-bill-row flex w-full items-center gap-3 px-4 py-2.5 text-left"
               >
                 <span className="text-sm font-medium text-ink-900">{b.invoice_number}</span>
                 <span className="text-xs text-ink-500">Table {b.table_label}</span>

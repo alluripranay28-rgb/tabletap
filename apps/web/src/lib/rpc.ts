@@ -528,6 +528,11 @@ export type CancelItemResult =
   | { cancelled: false; item_id: string; approval_request_id: string; reason: string }
   | { item_id: string; already: true };
 
+export const rejectKitchenOrder = (client: SupabaseClient, orderId: string, reason: string) =>
+  call<{ order_id: string; rejected_items: number; already: boolean }>(client, 'reject_kitchen_order', {
+    p_order_id: orderId, p_reason: reason,
+  });
+
 export const cancelOrderItem = (client: SupabaseClient, itemId: string, reason: string) =>
   call<CancelItemResult>(client, 'cancel_order_item', { p_item_id: itemId, p_reason: reason });
 
@@ -735,4 +740,16 @@ export const markItemComplimentary = (client: SupabaseClient, itemId: string, re
   call<ComplimentaryResult>(client, 'mark_item_complimentary', {
     p_item_id: itemId,
     p_reason: reason,
+  });
+
+
+export const setCashierBillHold = (client: SupabaseClient, invoiceId: string, hold: boolean) =>
+  call<{ held: boolean }>(client, 'set_cashier_bill_hold', {
+    p_invoice_id: invoiceId, p_hold: hold,
+  });
+
+export const recordCardPayment = (client: SupabaseClient, invoiceId: string, expectedPaise: number, reference: string, splitId?: string) =>
+  call<{ payment_id: string; already: boolean; invoice_status: string; balance_paise: number }>(client, 'record_card_payment', {
+    p_invoice_id: invoiceId, p_expected_paise: expectedPaise,
+    p_terminal_reference: reference, p_split_id: splitId ?? null,
   });

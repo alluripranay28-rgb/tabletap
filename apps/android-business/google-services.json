@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "515148695128",
+    "project_id": "tabletap-6bf33",
+    "storage_bucket": "tabletap-6bf33.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:515148695128:android:c4e3218357112ec1092c2d",
+        "android_client_info": {
+          "package_name": "com.tabletap.business"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD0B24oi-u_qr_u4fOWnPeu5q8zH2GXOeA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1550,6 +1550,90 @@ console.log('\nCorrections');
 let fixSession;
 let fixInvoice;
 
+
+/** Kitchen rejection has its own narrow authority; rollback each fixture to
+ * leave the rest of the long restaurant scenario unchanged. */
+async function withKitchenRejectFixture(run) {
+  await actAsService();
+  await db.exec('begin');
+  try {
+    const tbl = await one("insert into restaurant_tables(restaurant_id,branch_id,label) values($1,$2,'REJECT-TEST') returning id", [REST, BRANCH]);
+    await db.query("insert into table_qr_codes(restaurant_id,branch_id,table_id,public_code) values($1,$2,$3,'REJECT001')", [REST, BRANCH, tbl.id]);
+    const sid = (await one("select open_table_session('REJECT001') as s")).s.session_id;
+    await actAsGuest(sid);
+    const order = (await one('select place_order($1, $2, $3::jsonb, $4, $5, $6) as r',
+      [sid, 'reject-test-1', cart, INSIDE.lat, INSIDE.lon, INSIDE.acc])).r;
+    await actAsService();
+    const items = await q('select id from order_items where order_id = $1 order by id', [order.order_id]);
+    await run(sid, order.order_id, items);
+  } finally { await db.exec('rollback'); await actAsService(); }
+}
+
+async function rejectDenied(fn, hint, message) {
+  await db.exec('savepoint reject_denied');
+  try { await expectError(fn, hint, message); }
+  finally { await db.exec('rollback to savepoint reject_denied'); await db.exec('release savepoint reject_denied'); }
+}
+
+await test('kitchen rejects an untouched order atomically, with reason, staff and Realtime events', async () => {
+  await withKitchenRejectFixture(async (sid, oid, items) => {
+    await actAs(AUTH.kitchen);
+    const result = (await one('select reject_kitchen_order($1, $2) as r', [oid, 'Ingredients unavailable'])).r;
+    assertEq(result.rejected_items, items.length, 'all dishes rejected');
+    assertEq(result.already, false, 'first rejection');
+    const retry = (await one('select reject_kitchen_order($1, $2) as r', [oid, 'Duplicate click'])).r;
+    assertEq(retry.already, true, 'repeat is harmless');
+    await actAsService();
+    const o = await one('select status, cancelled_at is not null as stamped from orders where id=$1', [oid]);
+    assertEq(o.status, 'cancelled', 'parent order cancelled');
+    assert(o.stamped, 'cancellation stamped');
+    const rows = await q('select status, cancel_reason, cancelled_by, cancelled_after_prep from order_items where order_id=$1', [oid]);
+    assert(rows.every(x => x.status === 'cancelled' && x.cancel_reason === 'Ingredients unavailable' &&
+      x.cancelled_by === STAFF.kitchen && x.cancelled_after_prep === false), 'audit preserved; no preparation waste');
+    const gate = await one('select * from app.session_billing_eligible($1)', [sid]);
+    assertEq(gate.total_items, 0, 'no rejected items counted in the bill');
+    const events = await one("select count(*)::int as n from realtime_events where event_key='order.cancelled' and subject_id=any($1::uuid[])", [items.map(x => x.id)]);
+    assertEq(events.n, items.length * 2, 'one branch and one guest event per dish, without duplicates');
+    const recipients = await q("select recipient_staff_id from notifications where subject_id=$1 and event_key='order.cancelled'", [oid]);
+    assert(recipients.some(x => x.recipient_staff_id === STAFF.manager), 'manager notified');
+    assert(recipients.some(x => x.recipient_staff_id === STAFF.cashier), 'cashier notified');
+  });
+});
+
+await test('kitchen rejection rejects missing reason, guests, waiters and cross-tenant staff', async () => {
+  await withKitchenRejectFixture(async (sid, oid) => {
+    await actAsGuest(sid);
+    await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'Unavailable']), 'permission denied', 'guest');
+    await actAs(AUTH.waiter1);
+    await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'Unavailable']), 'permission order.update_kitchen required', 'waiter');
+    await actAs(RIVAL_AUTH);
+    await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'Unavailable']), 'not permitted', 'cross tenant');
+    await actAs(AUTH.kitchen);
+    await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'  ']), 'reason_required', 'reason required');
+    await actAsService();
+    assertEq((await one('select status from orders where id=$1',[oid])).status,'pending','no unauthorized change');
+  });
+});
+
+await test('kitchen rejection refuses the entire ticket if any dish was started or a bill exists', async () => {
+  await withKitchenRejectFixture(async (sid, oid, items) => {
+    await actAs(AUTH.kitchen);
+    await db.query("select update_kitchen_item_status($1,'preparing')", [items[0].id]);
+    await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'Unavailable']), 'order_already_started', 'started');
+    await actAsService();
+    assertEq((await one("select count(*)::int n from order_items where order_id=$1 and status='cancelled'", [oid])).n, 0, 'no partial cancellation');
+  });
+  await withKitchenRejectFixture(async (sid, oid) => {
+    await actAs(AUTH.owner);
+    const invoice = (await one('select issue_invoice($1,$2) as r', [sid,'Manager-approved test override'])).r;
+    assert(invoice.invoice_id, 'bill already issued');
+    await actAs(AUTH.kitchen);
+    await rejectDenied(() => db.query('select reject_kitchen_order($1,$2)', [oid,'Unavailable']), 'bill_locked', 'issued bill');
+    await actAsService();
+    assertEq((await one("select count(*)::int n from order_items where order_id=$1 and status='cancelled'", [oid])).n, 0, 'billed lines untouched');
+  });
+});
+
 await test('a late table orders, so there is something to correct', async () => {
   await actAsService();
   const r = await one(`select open_table_session('SG007IND') as s`);
@@ -4396,6 +4480,24 @@ await test('claiming is exclusive, so two agents cannot print the same docket tw
   assertEq(agent.status, 'online', 'claiming counts as a heartbeat');
 });
 
+await test('phase 6 print reports are bound to active agents and claimed jobs', async () => {
+  await actAs(RIVAL_AUTH);
+  const other = (await one("select register_print_agent('3a3a3a3a-0000-0000-0000-000000000009','Rival test agent','linux') as r")).r.agent_id;
+  await actAsService();
+  const job = (await one(`insert into print_jobs (restaurant_id,branch_id,printer_id,agent_id,document_kind,payload,status,attempt)
+    values ($1,$2,$3,$4,'kot',convert_to('security regression','UTF8'),'printing',1) returning id`,
+    [PRINT_REST,BRANCH,kitchenPrinter,agentId])).id;
+  await expectError(()=>db.query('select report_print_job_for_agent($1,$2,true)',[other,job]),'unknown print job','other tenant cannot acknowledge');
+  assertEq((await one('select status from print_jobs where id=$1',[job])).status,'printing','the rejected request did not change the job');
+  await actAs(AUTH.owner);
+  await expectError(()=>db.query('select report_print_job_for_agent($1,$2,true)',[agentId,job]),'permission denied','browser cannot invoke service RPC');
+  await actAsService();
+  assertEq((await one('select report_print_job_for_agent($1,$2,true) as r',[agentId,job])).r.ok,true,'assigned agent can report');
+  assertEq((await one('select report_print_job_for_agent($1,$2,true) as r',[agentId,job])).r.ok,true,'duplicate success is idempotent');
+  await expectError(()=>db.query('select report_print_job_for_agent($1,$2,false)',[agentId,job]),'not claimed','stale failure cannot reopen printed job');
+  await db.query('delete from print_jobs where id=$1',[job]);
+});
+
 await test('a failure retries, and only gives up after max_attempts', async () => {
   await actAsService();
   const j = await one(`select id, attempt, max_attempts from print_jobs
@@ -5237,6 +5339,36 @@ await test('the reports run as the caller, so a rival sees none of this one\u201
   for (const fn of ['report_categories', 'report_busy', 'report_staff', 'report_tables']) {
     const r = await one(`select count(*)::int as n from ${fn}(${WIDE[0]}, ${WIDE[1]})`);
     assertEq(r.n, 0, `${fn} leaks nothing either`);
+  }
+});
+
+await test('phase 6 reports enforce database permissions and financial redaction', async () => {
+  await actAs(AUTH.waiter1);
+  for (const fn of ['report_items','report_categories','report_busy','report_staff','report_tables']) {
+    const row = await one(`select count(*)::int n from ${fn}(${WIDE[0]},${WIDE[1]})`);
+    assertEq(row.n,0,fn + ' denies a waiter with no report grant');
+  }
+  for (const view of ['v_daily_sales','v_daily_collections','v_item_performance','v_staff_performance']) {
+    assertEq((await one(`select count(*)::int n from ${view}`)).n,0,view + ' denies a waiter');
+  }
+  await actAs(AUTH.manager);
+  const allowed = await one('select count(*)::int n, count(gross_paise)::int gross, count(tax_paise)::int tax from v_daily_sales');
+  assert(allowed.n > 0,'manager still sees basic report rows');
+  assertEq(allowed.gross,0,'gross masked without financial grant');
+  assertEq(allowed.tax,0,'tax masked without financial grant');
+  await actAs(AUTH.owner);
+  const own = await one('select count(gross_paise)::int n from v_daily_sales');
+  assert(own.n > 0,'owner retains financial details');
+  await actAsService();
+  await db.query(`insert into staff_permission_overrides (staff_id, permission_key, is_granted)
+    values ($1,'reports.view',false) on conflict (staff_id,permission_key) do update set is_granted=false`,[STAFF.manager]);
+  try {
+    await actAs(AUTH.manager);
+    assertEq((await one('select count(*)::int n from v_daily_sales')).n,0,'explicit deny takes effect immediately');
+    assertEq((await one(`select count(*)::int n from report_items(${WIDE[0]},${WIDE[1]})`)).n,0,'explicit deny also applies to RPC');
+  } finally {
+    await actAsService();
+    await db.query("delete from staff_permission_overrides where staff_id=$1 and permission_key='reports.view'",[STAFF.manager]);
   }
 });
 
@@ -7582,6 +7714,125 @@ await test('the sweep is still a net, and finds nothing the trigger already did'
     1, 'and there is still exactly one delivery row, not two');
   await db.query(`delete from notifications where id = $1`, [n.id]);
   await db.query(`delete from push_subscriptions where endpoint = $1`, [probe2]);
+});
+
+// --- Cashier workflow (0112) -----------------------------------------------
+console.log('\nCashier workflow');
+let cardBill, cardSplitBill;
+await test('cashier hold is shared queue metadata, never a financial change', async () => {
+  cardBill = await billedTable([{item_id:'88888888-0000-0000-0000-000000000002',quantity:1}], 'cashier-card-0112');
+  await actAs(AUTH.cashier);
+  const hold = await one('select set_cashier_bill_hold($1,true) as r',[cardBill.invoiceId]);
+  assertEq(hold.r.held,true,'held');
+  const row=await one('select cashier_held_at,balance_paise,status from v_cashier_queue where invoice_id=$1',[cardBill.invoiceId]);
+  assert(row.cashier_held_at,'shared hold timestamp');
+  assertEq(row.balance_paise,cardBill.total,'unchanged total');
+  assertEq(row.status,'issued','unchanged status');
+  await actAs(RIVAL_AUTH);
+  await expectError(()=>db.query('select set_cashier_bill_hold($1,false)',[cardBill.invoiceId]),'not permitted','cross tenant hold denied');
+  await actAs(AUTH.cashier);
+  await db.query('select set_cashier_bill_hold($1,false)',[cardBill.invoiceId]);
+  assertEq((await one('select cashier_held_at from v_cashier_queue where invoice_id=$1',[cardBill.invoiceId])).cashier_held_at,null,'resumed');
+});
+await test('card recording requires cashier authority, exact amount and verified terminal reference',async()=>{
+  await actAsGuest(cardBill.sessionId);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total]),'permission denied','guest blocked');
+  await actAs(RIVAL_AUTH);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total]),'not permitted','tenant blocked');
+  await actAs(AUTH.kitchen);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total]),'payment.collect_cash','permission blocked');
+  await actAs(AUTH.waiter1);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total]),'bill.generate','waiter cannot record terminal payments');
+  await actAs(AUTH.cashier);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'X')",[cardBill.invoiceId,cardBill.total]),'terminal transaction reference','reference required');
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total-1]),'Amount changed','stale balance blocked');
+  const upi=await one('select create_upi_payment_request($1) as p',[cardBill.invoiceId]);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total]),'Resolve outstanding','live UPI is not silently cancelled');
+  await db.query("select verify_payment($1,false,null,'No credit, guest chose card')",[upi.p.payment_id]);
+  const done=await one("select record_card_payment($1,$2,'TEST-CARD-0112') as r",[cardBill.invoiceId,cardBill.total]);
+  assertEq(done.r.invoice_status,'paid','settled');
+  assertEq(done.r.balance_paise,0,'no balance');
+  const again=await one("select record_card_payment($1,$2,'test-card-0112') as r",[cardBill.invoiceId,cardBill.total]);
+  assertEq(again.r.already,true,'idempotent retry');
+  assertEq(again.r.payment_id,done.r.payment_id,'same payment');
+  await actAsService();
+  const rc=await one('select payment_methods from receipts where invoice_id=$1',[cardBill.invoiceId]);
+  assert(rc.payment_methods.includes('card'),'real receipt created by normal settlement');
+  assertEq((await one("select count(*) n from payments where invoice_id=$1 and status='verified'",[cardBill.invoiceId])).n,1,'one payment');
+});
+await test('card split is bounded, blocks pending cash, and cannot reuse reference across invoices',async()=>{
+  cardSplitBill=await billedTable([{item_id:'88888888-0000-0000-0000-000000000002',quantity:2}], 'cashier-split-card-0112');
+  await actAs(AUTH.cashier);
+  const ss=(await one("select split_invoice($1,'equal',2) as r",[cardSplitBill.invoiceId])).r.splits;
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardSplitBill.invoiceId,cardSplitBill.total]),'already been recorded','reuse denied');
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-SPLIT-0112')",[cardSplitBill.invoiceId,cardSplitBill.total]),'specific split','unsplit debit refused');
+  const req=(await one('select request_cash_payment($1,$2) as r',[cardSplitBill.invoiceId,ss[0].id])).r;
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-SPLIT-0112',$3)",[cardSplitBill.invoiceId,Number(ss[1].amount_paise),ss[1].id]),'Resolve outstanding','pending cash cannot be bypassed');
+  await db.query('select confirm_cash_collection($1,$2)',[req.cash_collection_id,Number(ss[0].amount_paise)]);
+  const result=await one("select record_card_payment($1,$2,'TEST-CARD-SPLIT-0112',$3) as r",[cardSplitBill.invoiceId,Number(ss[1].amount_paise),ss[1].id]);
+  assertEq(result.r.invoice_status,'paid','cash + card settlement');
+  await actAsService();
+  const rc=await one('select payment_methods from receipts where invoice_id=$1',[cardSplitBill.invoiceId]);
+  assert(rc.payment_methods.includes('cash')&&rc.payment_methods.includes('card'),'combined receipt methods');
+});
+
+// --- Standalone takeaway POS -------------------------------------------------
+console.log('\nStandalone takeaway POS');
+let takeaway;
+const takeawayRequest='01130000-0000-4000-8000-000000000001';
+const takeawayItem='88888888-0000-0000-0000-000000000002';
+await test('takeaway has branch authorization, server prices and no dining table allocation',async()=>{
+  await actAsService();
+  // Earlier closing tests deliberately closed this disposable test day.
+  await db.query('delete from daily_closings where branch_id=$1',[BRANCH]);
+  await db.query('update branches set ordering_paused=false where id=$1',[BRANCH]);
+  await db.query("update menu_items set is_active=true,is_available=true,unavailable_until=null,available_from=null,available_to=null,available_days='{0,1,2,3,4,5,6}' where id=$1",[takeawayItem]);
+  await db.query("update menu_categories set is_active=true,is_paused=false,available_from=null,available_to=null,available_days='{0,1,2,3,4,5,6}' where id=(select category_id from menu_items where id=$1)",[takeawayItem]);
+  const before=await one('select count(*) n from dining_sessions where branch_id=$1',[BRANCH]);
+  const cart=JSON.stringify([{item_id:takeawayItem,quantity:1,unit_price_paise:1}]);
+  await actAs(AUTH.waiter1);
+  await expectError(()=>db.query('select create_takeaway_order($1,$2,$3::jsonb)',[BRANCH,takeawayRequest,cart]),'Not permitted','waiter denied');
+  await actAs(RIVAL_AUTH);
+  await expectError(()=>db.query('select create_takeaway_order($1,$2,$3::jsonb)',[BRANCH,takeawayRequest,cart]),'Not permitted','foreign branch denied');
+  await actAs(AUTH.cashier);
+  takeaway=(await one('select create_takeaway_order($1,$2,$3::jsonb) r',[BRANCH,takeawayRequest,cart])).r;
+  assert(takeaway.total_paise>1,'server prices not client price');
+  const again=(await one('select create_takeaway_order($1,$2,$3::jsonb) r',[BRANCH,takeawayRequest,cart])).r;
+  assertEq(again.id,takeaway.id,'idempotent cart retry');
+  await actAsService();
+  assertEq((await one('select count(*) n from dining_sessions where branch_id=$1',[BRANCH])).n,before.n,'zero dining sessions created');
+});
+await test('takeaway requires kitchen preparation, verified payment and pickup',async()=>{
+  await actAs(AUTH.cashier);
+  await expectError(()=>db.query("select pay_takeaway($1,$2,'card','TA-TERM-0113')",[takeaway.id,takeaway.total_paise]),'must be ready','cannot pay before ready');
+  await expectError(()=>db.query("select transition_takeaway($1,'ready')",[takeaway.id]),'Not permitted','cashier cannot mark kitchen ready');
+  await actAs(AUTH.kitchen);
+  await expectError(()=>db.query("select transition_takeaway($1,'ready')",[takeaway.id]),'Invalid transition','no skipped preparation');
+  await db.query("select transition_takeaway($1,'preparing')",[takeaway.id]);
+  await db.query("select transition_takeaway($1,'ready')",[takeaway.id]);
+  await actAs(AUTH.cashier);
+  await expectError(()=>db.query("select transition_takeaway($1,'picked_up')",[takeaway.id]),'Invalid transition','unpaid pickup refused');
+  await expectError(()=>db.query("select pay_takeaway($1,$2,'card','TA-TERM-0113')",[takeaway.id,takeaway.total_paise-1]),'amount changed','stale total denied');
+  await expectError(()=>db.query("select pay_takeaway($1,$2,'card','TEST-CARD-0112')",[takeaway.id,takeaway.total_paise]),'Bank reference already recorded','dine-in credit cannot be reused');
+  await db.query("select pay_takeaway($1,$2,'card','TA-TERM-0113')",[takeaway.id,takeaway.total_paise]);
+  await db.query("select pay_takeaway($1,$2,'card','TA-TERM-0113')",[takeaway.id,takeaway.total_paise]);
+  await db.query("select transition_takeaway($1,'picked_up')",[takeaway.id]);
+  await actAsService();
+  assertEq((await one('select count(*) n from takeaway_payments where order_id=$1',[takeaway.id])).n,1,'one payment only');
+  assertEq((await one('select status from takeaway_orders where id=$1',[takeaway.id])).status,'picked_up','picked up');
+  await actAs(AUTH.owner);
+  assert((await one("select collected_paise from v_daily_collections where branch_id=$1 and method='card' order by business_date desc limit 1",[BRANCH])).collected_paise>=takeaway.total_paise,'combined collection totals');
+  const ownerSales=await one("select total_paise, gross_paise from v_daily_sales where branch_id=$1 order by business_date desc limit 1",[BRANCH]);
+  assert(Number(ownerSales.total_paise)>=Number(takeaway.total_paise),'combined sales include takeaway');
+  assert(Number(ownerSales.gross_paise)>0,'owner sees combined financial fields');
+  await actAs(AUTH.manager);
+  const managerSales=await one("select total_paise,gross_paise,tax_paise from v_daily_sales where branch_id=$1 order by business_date desc limit 1",[BRANCH]);
+  assertEq(managerSales.total_paise,ownerSales.total_paise,'manager sees same combined totals');
+  assertEq(managerSales.gross_paise,null,'combined financial details hidden');
+  assertEq(managerSales.tax_paise,null,'combined tax hidden');
+  await actAs(AUTH.waiter1);
+  assertEq((await one("select count(*)::int n from v_daily_sales")).n,0,'waiter cannot see combined sales');
+
 });
 
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);

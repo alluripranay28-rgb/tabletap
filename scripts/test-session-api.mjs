@@ -29,6 +29,29 @@ try {
   assert(ready,'Local Next route did not start');
   const anon = createClient(API_URL, ANON_KEY, {auth:{persistSession:false,autoRefreshToken:false}});
   const admin = createClient(API_URL,SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
+  // Real Auth through the protected route, using only the disposable local stack.
+  const email = 'phase6-login-' + Date.now() + '@example.test';
+  const password = 'ginger-3283';
+  const created = await admin.auth.admin.createUser({email,password,email_confirm:true});
+  assert(!created.error,created.error?.message);
+  const phase6Login = (body, headers={}) => fetch(origin+'/api/auth/login',{method:'POST',
+    headers:{'content-type':'application/json',...headers},body:JSON.stringify(body),signal:AbortSignal.timeout(30_000)});
+  try {
+    assert.equal((await phase6Login({email,password},{'sec-fetch-site':'cross-site'})).status,403);
+    assert.equal((await phase6Login({email,password:'incorrect'})).status,401);
+    const signedIn=await phase6Login({email,password});
+    assert.equal(signedIn.status,200);
+    assert.deepEqual(await signedIn.json(),{ok:true});
+    assert.match(signedIn.headers.get('cache-control'),/no-store/);
+    const authCookies=signedIn.headers.getSetCookie().map(c=>{
+      const pair=c.split(';')[0]; const index=pair.indexOf('=');
+      return {name:pair.slice(0,index),value:decodeURIComponent(pair.slice(index+1))};
+    });
+    assert(authCookies.length>0,'server wrote session cookies');
+    const cookieClient=createServerClient(API_URL,ANON_KEY,{cookies:{getAll:()=>authCookies,setAll:()=>{}}});
+    const identity=await cookieClient.auth.getUser();
+    assert.equal(identity.data.user?.id,created.data.user.id,'SSR cookie authenticates the actual user');
+  } finally { await admin.auth.admin.deleteUser(created.data.user.id); }
   const forbidden = await anon.rpc('open_table_session',{p_public_code:'SG008IND',p_guest_count:2});
   assert(forbidden.error,'Direct anonymous session opening must be denied');
   const scan = await call({public_code:'SG008IND',guest_count:2});

@@ -1,5 +1,6 @@
 import 'server-only';
 import { createServiceClient } from '@/lib/supabase/service';
+import { apiReply } from '@/lib/api-protection';
 
 /**
  * Authenticating a print agent.
@@ -18,7 +19,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 export async function agentFromRequest(request: Request) {
   const header = request.headers.get('authorization') ?? '';
   const key = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  if (!key) return null;
+  if (!key || key.length > 256) return null;
 
   const supabase = createServiceClient();
   const { data, error } = await supabase.rpc('print_agent_for_key', { p_key: key });
@@ -36,5 +37,5 @@ export async function agentFromRequest(request: Request) {
  * agent like a broken server rather than a rejected key.
  */
 export function unauthorised() {
-  return Response.json({ error: 'unknown or inactive agent' }, { status: 401 });
+  return apiReply({ error: 'unknown or inactive agent' }, 401);
 }

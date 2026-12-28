@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { apiLimit, apiReply, isCrossOrigin, limited } from '@/lib/api-protection';
 import { getStaffIdentity } from '@/lib/auth';
 import { createServiceClient } from '@/lib/supabase/service';
 import { staffResetPassword } from '@/lib/temporary-password';
@@ -34,6 +35,9 @@ import { staffResetDenial, readStaffResetRequest } from '@/lib/staff-password-re
  */
 
 export async function POST(request: Request) {
+  const incoming = apiLimit('staff-reset', 'incoming', 300);
+  if (incoming) return limited(incoming);
+  if (isCrossOrigin(request)) return apiReply({ error: 'Cross-origin request refused.' }, 403);
   const identity = await getStaffIdentity();
   if (!identity) {
     return NextResponse.json({ error: 'Not signed in.' }, { status: 401 });
@@ -42,9 +46,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'You cannot manage staff.' }, { status: 403 });
   }
 
+  const retry = apiLimit('staff-reset-actor', identity.staffId, 20);
+  if (retry) return limited(retry);
   const parsed = await readStaffResetRequest(request);
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const { staffId } = parsed;
+  const targetRetry = apiLimit('staff-reset-target', identity.staffId + ':' + staffId, 5);
+  if (targetRetry) return limited(targetRetry);
   if (staffId === identity.staffId) {
     return NextResponse.json(
       { error: 'Use the emailed link to change your own password.' },

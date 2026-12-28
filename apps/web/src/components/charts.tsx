@@ -34,7 +34,7 @@ export function HBars({
       {top.map(([label, value]) => (
         <div
           key={label}
-          className="my-[5px] grid grid-cols-[130px_1fr_auto] items-center gap-2 text-xs"
+          className="staff-chart-row my-[5px] grid grid-cols-[130px_1fr_auto] items-center gap-2 text-xs"
         >
           <span className="truncate text-ink-700">{label}</span>
           <span className="min-w-0">

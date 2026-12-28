@@ -1,3 +1,6 @@
+import { redirect } from 'next/navigation';
+import { ROLE_HOME } from '@tabletap/shared';
+import { getStaffIdentity, isPlatformAdmin } from '@/lib/auth';
 import Link from 'next/link';
 import { LoginForm } from './form';
 import { safeLoginRedirect } from '@/lib/safe-login-redirect';
@@ -8,6 +11,12 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string; reason?: string }>;
 }) {
   const { next, reason } = await searchParams;
+  if (reason !== 'no_staff_record') {
+    const identity = await getStaffIdentity();
+    if (identity) redirect(ROLE_HOME[identity.role]);
+    if (await isPlatformAdmin()) redirect('/admin');
+  }
+
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-6">

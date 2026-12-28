@@ -109,12 +109,12 @@ export default async function OwnerPage() {
     avgPrep === null ? '—' : avgPrep === 0 ? 'under a minute' : `${avgPrep} min`;
 
   return (
-    <div className="space-y-6">
+    <div className="staff-dashboard space-y-6">
       <h1 className="text-[22px] font-bold text-ink-900">Today</h1>
 
       {/* .stats — auto-fill from 150px, 10px gap, so nine of these wrap to
           the width they are given instead of to a column count we guessed. */}
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5">
+      <div className="staff-stats grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5">
         <Stat label="Collected today" value={<Money paise={Number(todayRow?.collected_paise ?? 0)} />} />
         <Stat label="Paid orders today" value={todayRow?.paid_invoices ?? 0} />
         <Stat label="Average order value" value={<Money paise={Number(todayRow?.average_order_paise ?? 0)} />} />
@@ -170,7 +170,7 @@ export default async function OwnerPage() {
         ) : (
           <ul className="divide-y divide-ink-100">
             {staff.map((s) => (
-              <li key={s.full_name} className="flex items-center gap-3 py-2">
+              <li key={s.full_name} className="staff-team-row flex items-center gap-3 py-2">
                 <span className={`size-2 rounded-full ${s.is_on_duty ? 'bg-ok' : 'bg-ink-300'}`} aria-hidden />
                 <span className="truncate text-sm text-ink-800">{s.full_name}</span>
                 <span className="text-xs capitalize text-ink-500">{s.role}</span>

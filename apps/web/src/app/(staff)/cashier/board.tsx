@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useRef, useState } from 'react';
 import { formatPaise, parseRupeesToPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
@@ -7,6 +8,7 @@ import { useRealtimeFeed } from '@/lib/realtime';
 import { useRefreshQueue } from '@/lib/use-refresh-queue';
 import {
   issueInvoice,
+  setCashierBillHold,
   createUpiPaymentRequest,
   verifyPayment,
   requestCashPayment,
@@ -20,6 +22,9 @@ import { Card, EmptyState, Money, Pill, Stat } from '@/components/ui';
 import { UpiQr } from './qr';
 import { VerifyForm } from './verify-form';
 import type { AwaitingRow, CashRow, PaymentRow, QueueRow } from './types';
+import { BillActions, type BillPermissions } from './bill-actions';
+import { CounterTools } from './counter-tools';
+import { TakeawayPos } from './takeaway-pos';
 import { Sheet } from '@/components/sheet';
 
 /**
@@ -42,6 +47,7 @@ export function CashierBoard({
   initialPayments,
   initialCash,
   canOverride,
+  permissions,
 }: {
   branchId: string;
   initialQueue: QueueRow[];
@@ -49,6 +55,7 @@ export function CashierBoard({
   initialPayments: PaymentRow[];
   initialCash: CashRow[];
   canOverride: boolean;
+  permissions: BillPermissions;
 }) {
   const supabase = useRef(createClient()).current;
 
@@ -57,6 +64,10 @@ export function CashierBoard({
   const [payments, setPayments] = useState(initialPayments);
   const [cash, setCash] = useState(initialCash);
 
+  const [section,setSection]=useState<'billing'|'floor'|'history'|'takeaway'>('billing');
+  const [filter,setFilter]=useState<'all'|'requested'|'upi'|'open'|'cash'|'held'>('all');
+  const [detailId,setDetailId]=useState<string|null>(null);
+  const busyLock=useRef(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [qr, setQr] = useState<UpiPaymentRequest | null>(null);
@@ -136,7 +147,8 @@ export function CashierBoard({
         key.startsWith('invoice.') ||
         key.startsWith('payment.') ||
         key.startsWith('item.') ||
-        key.startsWith('order.')
+        key.startsWith('order.') ||
+        key.startsWith('table.') || key.startsWith('session.') || key.startsWith('shift.')
       ) {
         void refresh();
       }
@@ -144,15 +156,17 @@ export function CashierBoard({
   });
 
   async function run(key: string, work: () => Promise<void>) {
-    if (busyId) return;
+    if (busyLock.current) return;
+    busyLock.current=true;
     setError(key, null);
     setBusyId(key);
     try {
       await work();
       await refresh();
     } catch (error) {
-      setError(key, error instanceof RpcError ? error.message : 'That did not go through. Nothing was changed.');
+      setError(key, error instanceof RpcError ? error.message : 'Action could not be confirmed. Recheck billing state before retrying.');
     } finally {
+      busyLock.current=false;
       setBusyId(null);
     }
   }
@@ -160,20 +174,34 @@ export function CashierBoard({
   const claimed = payments.filter((p) => p.status === 'awaiting_verification');
   const outstanding = queue.reduce((sum, row) => sum + Number(row.balance_paise ?? 0), 0);
 
+  const detail=queue.find(row=>row.invoice_id===detailId);
+  const held=queue.filter(row=>row.cashier_held_at);
+  const visibleQueue=filter==='held'?held:queue;
+  const show=(name:typeof filter)=>filter==='all'||filter===name;
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-[22px] font-bold text-ink-900">Billing</h1>
+    <div className="staff-dashboard space-y-6">
+      <div className="staff-page-heading flex items-center justify-between">
+        <h1 className="text-[22px] font-bold text-ink-900">Billing &amp; Counter</h1>
         <ConnectionBadge state={state} />
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="staff-stats grid gap-3 sm:grid-cols-4">
         <Stat label="Bills to issue" value={awaiting.length} />
         <Stat label="Open bills" value={queue.length} />
         <Stat label="Outstanding" value={<Money paise={outstanding} />} />
         <Stat label="To verify" value={claimed.length} hint="Check the bank credit first" />
       </div>
 
+      <div className="staff-billing-tabs flex flex-wrap items-center gap-2">
+        {([['billing','Table Billing'],['floor','Active Tables'],['takeaway','Takeaway POS'],['history','Transaction History']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={section===value} onClick={()=>setSection(value)} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section===value?'bg-[var(--action)] text-[var(--on-action)]':'border border-ink-300 text-ink-800'}`}>{label}</button>)}
+        {permissions.shift&&<Link href="/closing" className="ml-auto rounded-xl border border-ink-300 px-4 py-2 text-sm font-semibold">Open / Close Shift</Link>}
+      </div>
+      {(section==='floor'||section==='history')&&<CounterTools mode={section} branchId={branchId} permissions={permissions} refreshKey={refreshKey} onDone={()=>void refresh()}/>}
+      {section==='takeaway'&&<TakeawayPos branchId={branchId} refreshKey={refreshKey} onDone={()=>void refresh()}/>}
+      {section==='billing'&&<>
+      <div className="staff-billing-filters flex flex-wrap gap-2">
+        {([['all','All',awaiting.length+queue.length+claimed.length+cash.length],['requested','Bill requests',awaiting.length],['upi','UPI verification',claimed.length],['open','Open bills',queue.length],['cash','Cash requests',cash.length],['held','Held bills',held.length]] as const).map(([value,label,count])=><button key={value} type="button" aria-pressed={filter===value} onClick={()=>setFilter(value)} className={`rounded-full border px-3 py-2 text-xs font-semibold ${filter===value?'bg-[var(--action)] text-[var(--on-action)]':'border-ink-300 text-ink-700'}`}>{label}{value!=='all'?' · '+count:''}</button>)}
+      </div>
       {/* Two columns from `xl` up, as the prototype has it: a counter
           screen is wide and these four cards are each short, so stacking
           them put the cash to collect below the fold while half the screen
@@ -182,7 +210,7 @@ export function CashierBoard({
           short instead of stretching it to match its neighbour. */}
       <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
       {/* 1 — asked for the bill, no invoice yet */}
-      <Card title="Asked for the bill">
+      {show('requested')&&<Card title="Asked for the bill">
         {!awaiting.length ? (
           <EmptyState title="No tables waiting for a bill" />
         ) : (
@@ -210,7 +238,7 @@ export function CashierBoard({
                       </span>
                     )}
 
-                    <div className="ml-auto flex items-center gap-2">
+                    <div className="staff-task-actions ml-auto flex items-center gap-2">
                       {blocked && canOverride && overrideFor !== row.session_id && (
                         <button
                           type="button"
@@ -225,11 +253,11 @@ export function CashierBoard({
                       )}
                       <button
                         type="button"
-                        disabled={busyId !== null || (blocked && !canOverride)}
+                        disabled={busyId !== null || blocked}
                         onClick={() => void run(key, async () => void (await issueInvoice(supabase, row.session_id)))}
                         className="pressable rounded-lg bg-[var(--action)] px-4 py-1.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40"
                       >
-                        {busyId === key ? 'Issuing…' : 'Issue invoice'}
+                        {busyId === key ? 'Issuing…' : 'Generate Bill'}
                       </button>
                     </div>
                   </div>
@@ -288,10 +316,10 @@ export function CashierBoard({
             })}
           </ul>
         )}
-      </Card>
+      </Card>}
 
       {/* 2 — claimed, awaiting a human */}
-      <Card title="UPI payments awaiting verification" action={<Pill tone="warn">A claim is not a payment</Pill>}>
+      {show('upi')&&<Card title="UPI payments awaiting verification" action={<Pill tone="warn">A claim is not a payment</Pill>}>
         {!claimed.length ? (
           <EmptyState title="Nothing to verify" body="A guest's “I have paid” lands here, not in the bill." />
         ) : (
@@ -317,15 +345,15 @@ export function CashierBoard({
             ))}
           </ul>
         )}
-      </Card>
+      </Card>}
 
       {/* 3 — open invoices and how to take money for them */}
-      <Card title="Open bills">
-        {!queue.length ? (
+      {(show('open')||filter==='held')&&<Card title={filter==='held'?'Held bills':'Open bills'}>
+        {!visibleQueue.length ? (
           <EmptyState title="No open bills" />
         ) : (
           <ul className="divide-y divide-ink-100">
-            {queue.map((row) => {
+            {visibleQueue.map((row) => {
               const upiKey = `upi:${row.invoice_id}`;
               const cashKey = `cash:${row.invoice_id}`;
               return (
@@ -339,13 +367,16 @@ export function CashierBoard({
                         of {formatPaise(row.total_paise)} · {formatPaise(row.paid_paise)} paid
                       </span>
                     )}
+                    {row.cashier_held_at&&<Pill tone="warn">Held · still payable</Pill>}
                     {row.pending_verifications > 0 && <Pill tone="warn">claim pending</Pill>}
                     {row.pending_cash_requests > 0 && <Pill tone="neutral">cash requested</Pill>}
 
-                    <div className="ml-auto flex items-center gap-2">
+                    <div className="staff-task-actions ml-auto flex flex-wrap items-center gap-2">
+                      <button type="button" className="rounded-lg border border-ink-300 px-3 py-1.5 text-sm font-medium" onClick={()=>setDetailId(row.invoice_id)}>View / Print Bill</button>
+                      <button type="button" disabled={busyId!==null} className="rounded-lg border border-ink-300 px-3 py-1.5 text-sm font-medium" onClick={()=>void run(`hold:${row.invoice_id}`,async()=>{await setCashierBillHold(supabase,row.invoice_id,!row.cashier_held_at);})}>{row.cashier_held_at?'Resume':'Hold Bill'}</button>
                       <button
                         type="button"
-                        disabled={busyId !== null}
+                        disabled={busyId !== null || row.open_splits>0}
                         onClick={() =>
                           void run(upiKey, async () => {
                             setQr(await createUpiPaymentRequest(supabase, row.invoice_id));
@@ -357,13 +388,13 @@ export function CashierBoard({
                       </button>
                       <button
                         type="button"
-                        disabled={busyId !== null}
+                        disabled={busyId !== null || row.open_splits>0}
                         onClick={() =>
                           void run(cashKey, async () => void (await requestCashPayment(supabase, row.invoice_id)))
                         }
                         className="rounded-lg border border-ink-300 px-3 py-1.5 text-sm font-medium text-ink-800 disabled:opacity-40"
                       >
-                        {busyId === cashKey ? 'Recording…' : 'Take cash'}
+                        {busyId === cashKey ? 'Recording…' : 'Collect Cash'}
                       </button>
                       <button
                         type="button"
@@ -383,13 +414,14 @@ export function CashierBoard({
                       invoiceId={row.invoice_id}
                       totalPaise={row.total_paise}
                       refreshKey={refreshKey}
+                      canCard={permissions.card}
                       onQr={setQr}
                       onDone={refresh}
                     />
                   )}
-                  {(errors[upiKey] || errors[cashKey]) && (
+                  {(errors[upiKey] || errors[cashKey] || errors[`hold:${row.invoice_id}`]) && (
                     <p role="alert" className="mt-2 text-sm text-err">
-                      {errors[upiKey] ?? errors[cashKey]}
+                      {errors[upiKey] ?? errors[cashKey] ?? errors[`hold:${row.invoice_id}`]}
                     </p>
                   )}
                 </li>
@@ -397,10 +429,10 @@ export function CashierBoard({
             })}
           </ul>
         )}
-      </Card>
+      </Card>}
 
       {/* 4 — cash on the counter */}
-      <Card title="Cash to collect">
+      {show('cash')&&<Card title="Cash to collect">
         {!cash.length ? (
           <EmptyState title="No cash requests" />
         ) : (
@@ -423,7 +455,7 @@ export function CashierBoard({
                       {new Date(row.requested_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                     </span>
 
-                    <div className="ml-auto flex items-center gap-2">
+                    <div className="staff-task-actions ml-auto flex items-center gap-2">
                       <label htmlFor={`recv-${row.id}`} className="sr-only">
                         Amount received
                       </label>
@@ -469,9 +501,10 @@ export function CashierBoard({
             })}
           </ul>
         )}
-      </Card>
+      </Card>}
 
-      </div>
+      </div></>}
+      {detail&&<BillActions key={detail.invoice_id} row={detail} permissions={permissions} onClose={()=>setDetailId(null)} onDone={()=>void refresh()} refreshKey={refreshKey}/>}
 
       {qr && (
         <Sheet title="Scan to pay" onClose={() => setQr(null)}>
@@ -507,3 +540,4 @@ export function CashierBoard({
     </div>
   );
 }
+
