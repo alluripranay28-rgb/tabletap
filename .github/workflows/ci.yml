@@ -63,6 +63,9 @@ jobs:
       - name: Mobile order tracking
         run: node scripts/test-tracking-browser.cjs
 
+      - name: Waiter service browser regression
+        run: node scripts/test-waiter-browser.cjs
+
       - name: Marketing homepage layout stability
         run: node scripts/test-website-browser.cjs
 
