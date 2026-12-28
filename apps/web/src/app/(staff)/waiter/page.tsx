@@ -1,3 +1,4 @@
+import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { can, getStaffIdentity } from '@/lib/auth';
 import { Worklist, type FloorTable, type Task } from './worklist';
@@ -19,6 +20,9 @@ export const dynamic = 'force-dynamic';
  */
 export default async function WaiterPage() {
   const identity = await getStaffIdentity();
+  if (!identity) redirect('/login');
+  // Match the existing Service navigation and order page permission gate.
+  if (!can(identity, 'order.mark_served')) redirect('/');
   const supabase = await createClient();
 
   let acknowledgements = supabase.from('service_requests').select('id').eq('status', 'acknowledged');
