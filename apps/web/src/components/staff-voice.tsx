@@ -83,6 +83,10 @@ export function StaffVoice({ staffId, enabled, language, role }: Props) {
     }
 
     async function speak(id: string): Promise<Result> {
+      const cap=(window as unknown as {Capacitor?: {getPlatform?:()=>string; Plugins?: {TableTapVoice?: {hasPlayed(options:{staffId:string;notificationId:string}):Promise<{played:boolean}>}}}}).Capacitor;
+      if(cap?.getPlatform?.()==='android') {
+        try { if((await cap.Plugins?.TableTapVoice?.hasPlayed({staffId,notificationId:id}))?.played) return 'done'; } catch {}
+      }
       const { data, error } = await client.rpc('staff_voice_delivery', { p_notification: id });
       if (!visible() || error) return 'retry';
       const context = Array.isArray(data) ? data[0] as Delivery | undefined : undefined;

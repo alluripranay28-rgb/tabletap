@@ -64,11 +64,12 @@ export function AccountCard({
            URL. A card costs nothing to open from a narrow header; only the
            role line drops, because the name is the part that identifies
            whose account this is. */
-        className="rounded-lg px-2 py-1 text-right transition-colors hover:bg-ink-50"
+        className="staff-account-trigger min-w-0 rounded-lg px-2 py-1 text-right transition-colors hover:bg-ink-50"
         title="Your account"
+        aria-label={`Your account, ${fullName}`}
         aria-haspopup="dialog"
       >
-        <div className="text-sm font-medium text-ink-800">{fullName}</div>
+        <div className="staff-account-name text-sm font-medium text-ink-800">{fullName}</div>
         <div className="hidden text-xs capitalize text-ink-500 sm:block">{role}</div>
       </button>
 

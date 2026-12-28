@@ -1,4 +1,6 @@
 'use client';
+import { openPrintDocument } from '@/lib/native-printer';
+import { AndroidPrinterSetup } from '@/components/android-printer-setup';
 import { useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { Card, Money, Pill, EmptyState } from '@/components/ui';
@@ -18,11 +20,8 @@ const button='rounded-lg border border-ink-300 px-3 py-2 text-sm font-semibold d
 const primary='rounded-lg bg-[var(--action)] px-3 py-2 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40';
 const field='w-full rounded-lg border border-ink-300 px-3 py-2 text-sm';
 
-function printTicket(ticket:Ticket,kot=false){
- const win=window.open('','_blank','width=480,height=700');
- if(!win)throw new Error('Allow pop-ups to print.');
- win.opener=null;
- const doc=win.document;doc.title=ticket.ticket_number;
+async function printTicket(ticket:Ticket,kot=false){
+ const {doc,finish}=openPrintDocument(kot?'kitchen':'billing',ticket.ticket_number);
  const style=doc.createElement('style');style.textContent='@page{margin:5mm}body{font:13px monospace;max-width:320px;margin:20px auto;color:#000}h2{text-align:center}p{margin:6px 0}hr{border:0;border-top:1px dashed #333}';doc.head.append(style);
  const line=(value:string,heading=false)=>{const p=doc.createElement(heading?'h2':'p');p.textContent=value;doc.body.append(p);};
  line(ticket.restaurant_name,true);if(ticket.address)line(ticket.address);if(ticket.gstin)line('GSTIN: '+ticket.gstin);
@@ -30,19 +29,19 @@ function printTicket(ticket:Ticket,kot=false){
  doc.body.append(doc.createElement('hr'));
  for(const item of ticket.items){line(item.quantity+' × '+item.name+(item.variant?' / '+item.variant:'')+(kot?'':' — '+formatPaise(item.total_paise)));if(item.addons.length)line(item.addons.join(', '));if(item.instructions)line(item.instructions);}
  if(!kot){doc.body.append(doc.createElement('hr'));line('Included tax / tax charged: '+formatPaise(ticket.tax_paise));line('TOTAL: '+formatPaise(ticket.total_paise),true);line(ticket.paid_at?'PAID · '+ticket.payment_method?.toUpperCase():'NOT PAID');if(ticket.paid_at)line(new Date(ticket.paid_at).toLocaleString());}
- win.focus();win.print();
+ await finish();
 }
 
-export function TakeawayTickets({mode,branchId,refreshKey,onDone}:{mode:TicketMode;branchId:string;refreshKey:number;onDone:()=>void}){
+export function TakeawayTickets({mode,branchId,refreshKey,onDone,onActiveCount,visible=true}:{mode:TicketMode;branchId:string;refreshKey:number;onDone:()=>void;onActiveCount?:(count:number|null)=>void;visible?:boolean}){
  const [client]=useState(createClient);const [tickets,setTickets]=useState<Ticket[]>([]);const [err,setErr]=useState('');const [busy,setBusy]=useState(false);const [history,setHistory]=useState(false);const [attempt,setAttempt]=useState(0);
  const [selected,setSelected]=useState<string|null>(null);const [method,setMethod]=useState<'upi'|'card'|'cash'>('cash');const [reference,setReference]=useState('');const [received,setReceived]=useState('');const [confirmed,setConfirmed]=useState(false);const [reject,setReject]=useState<string|null>(null);const [reason,setReason]=useState('');
  const lock=useRef(false);
  useEffect(()=>{let active=true;void(async()=>{
-  if(!branchId)return;
+  if(!branchId){onActiveCount?.(null);return;}
   let q=client.from('takeaway_orders').select('id,ticket_number,status,items,restaurant_name,address,gstin,gross_paise,tax_paise,total_paise,paid_at,payment_method,created_at,rejection_reason,upi_vpa,upi_payee').eq('branch_id',branchId);
   q=history?q.in('status',['picked_up','rejected']).order('created_at',{ascending:false}).limit(50):q.in('status',['pending','preparing','ready']).order('created_at').limit(100);
-  const r=await q;if(!active)return;if(r.error){setErr(r.error.message);return;}setTickets((r.data??[]) as Ticket[]);
- })();return()=>{active=false;};},[branchId,client,refreshKey,history,attempt]);
+  const r=await q;if(!active)return;if(r.error){setErr(r.error.message);onActiveCount?.(null);return;}setTickets((r.data??[]) as Ticket[]);if(!history)onActiveCount?.((r.data??[]).length);
+ })();return()=>{active=false;};},[branchId,client,refreshKey,history,attempt,onActiveCount]);
  async function run(fn:()=>PromiseLike<{error:{message:string}|null}>){
   if(lock.current)return;lock.current=true;setBusy(true);setErr('');
   try{const r=await fn();if(r.error)throw new Error(r.error.message);setSelected(null);setReject(null);setAttempt(n=>n+1);onDone();}
@@ -52,8 +51,10 @@ export function TakeawayTickets({mode,branchId,refreshKey,onDone}:{mode:TicketMo
  const transition=(id:string,status:string,why?:string)=>run(()=>client.rpc('transition_takeaway',{p_order_id:id,p_status:status,p_reason:why??null}));
  const chosen=tickets.find(t=>t.id===selected);const cash=parseRupeesToPaise(received);
  const paymentValid=!!chosen&&(method==='cash'?cash!==null&&cash>=chosen.total_paise:confirmed&&reference.trim().length>=4&&(method!=='upi'||!!chosen.upi_vpa));
- function print(t:Ticket,kot=false){try{printTicket(t,kot);}catch(e){setErr(e instanceof Error?e.message:'Print failed');}}
+ function print(t:Ticket,kot=false){void printTicket(t,kot).catch(e=>setErr(e instanceof Error?e.message:'Print failed'));}
+ if(!visible)return null;
  return <Card title={mode==='kitchen'?'Takeaway kitchen tickets':'Takeaway tickets'}>
+  <AndroidPrinterSetup kind="kitchen"/>{mode==='cashier'&&<AndroidPrinterSetup kind="billing"/>}
   <div className="mb-3 flex flex-wrap gap-2"><button className={button} type="button" onClick={()=>setHistory(false)} aria-pressed={!history}>Active</button>{mode==='cashier'&&<button className={button} type="button" onClick={()=>setHistory(true)} aria-pressed={history}>Recent completed</button>}<button className={button} type="button" onClick={()=>setAttempt(n=>n+1)}>Refresh</button></div>
   {err&&<p role="alert" className="mb-2 text-sm text-err">{err}</p>}
   {!tickets.length?<EmptyState title="No takeaway tickets"/>:<div className="grid gap-3 md:grid-cols-2">{tickets.map(t=><article key={t.id} className="rounded-xl border border-ink-200 p-3 space-y-2">
@@ -123,9 +124,9 @@ export function TakeawayPos({branchId,refreshKey,onDone}:{branchId:string;refres
  return <div className="space-y-4"><Card title="New takeaway order">
   {error&&<p role="alert" className="mb-2 text-sm text-err">{error}</p>}
   {created&&<p role="status" className="mb-3 text-sm text-ok">Sent {created.ticket_number} to kitchen · {formatPaise(created.total_paise)} incl. applicable tax.</p>}
-  <div className="grid gap-4 lg:grid-cols-[2fr_1fr]"><div className="space-y-2"><input className={field} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search menu"/>
-   <div className="flex gap-2 overflow-x-auto"><button type="button" className={!category?primary:button} onClick={()=>setCategory('')}>All</button>{categories.map(c=><button type="button" key={c.id} className={category===c.id?primary:button} onClick={()=>setCategory(c.id)}>{c.name}</button>)}</div>
-   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 max-h-[420px] overflow-y-auto">{items.filter(i=>categories.some(c=>c.id===i.category_id)&&(!category||i.category_id===category)&&i.name.toLowerCase().includes(search.toLowerCase())).map(i=><button type="button" key={i.id} disabled={busy||retrying} className="rounded-xl border border-ink-200 p-3 text-left disabled:opacity-40" onClick={()=>choose(i)}><strong className="block text-sm">{i.name}</strong><span className="text-xs text-ink-500">{formatPaise(i.base_price_paise)} · +</span></button>)}</div>
+  <div className="staff-takeaway-grid grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"><div className="space-y-2"><input className={field} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search menu"/>
+   <div className="staff-category-strip flex gap-2 overflow-x-auto"><button type="button" className={!category?primary:button} onClick={()=>setCategory('')}>All</button>{categories.map(c=><button type="button" key={c.id} className={category===c.id?primary:button} onClick={()=>setCategory(c.id)}>{c.name}</button>)}</div>
+   <div className="staff-menu-grid grid grid-cols-2 gap-2 sm:grid-cols-3 max-h-[420px] overflow-y-auto">{items.filter(i=>categories.some(c=>c.id===i.category_id)&&(!category||i.category_id===category)&&i.name.toLowerCase().includes(search.toLowerCase())).map(i=><button type="button" key={i.id} disabled={busy||retrying} className="rounded-xl border border-ink-200 p-3 text-left disabled:opacity-40" onClick={()=>choose(i)}><strong className="block text-sm">{i.name}</strong><span className="text-xs text-ink-500">{formatPaise(i.base_price_paise)} · +</span></button>)}</div>
    {pick&&<div className="rounded-xl border border-ink-300 p-3 space-y-2"><strong>{pick.name}</strong>{selectedVariants.length>0&&<select className={field} value={variant} onChange={e=>setVariant(e.target.value)}>{selectedVariants.map(v=><option key={v.id} value={v.id}>{v.name} · {formatPaise(v.price_paise)}</option>)}</select>}
     {selectedGroups.map(g=><fieldset key={g.id}><legend className="text-sm font-semibold">{g.name}</legend>{addons.filter(a=>a.group_id===g.id).map(a=><label key={a.id} className="flex gap-2 text-sm"><input type="checkbox" checked={extras.includes(a.id)} onChange={e=>setExtras(old=>e.target.checked?[...old,a.id]:old.filter(x=>x!==a.id))}/>{a.name} +{formatPaise(a.price_paise)}</label>)}</fieldset>)}
     <input className={field} placeholder="Cooking instructions (optional)" maxLength={250} value={instructions} onChange={e=>setInstructions(e.target.value)}/><button type="button" className={primary} disabled={!validOptions} onClick={()=>add(pick,variantRow,[...extras].sort(),instructions)}>Add item</button> <button type="button" className={button} onClick={()=>setPick(null)}>Cancel</button></div>}

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import { formatPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeFeed } from '@/lib/realtime';
@@ -18,6 +18,13 @@ import { ConnectionBadge } from '@/components/connection-badge';
 import { EmergencyControls } from './controls';
 import { TableActions } from './table-actions';
 import type { BranchControls, FloorRow, WaiterOption } from './types';
+
+const phoneViewport = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
+const subscribePhone = (onChange: () => void) => {
+  const query = window.matchMedia('(max-width: 767px)');
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+};
 
 type TableStyle = { ring: string; bg: string; label: string };
 
@@ -139,7 +146,9 @@ export function FloorBoard({
   }
 
   const open = tables.find((t) => t.table_id === openTableId) ?? null;
-  const [view, setView] = useState<'grid' | 'plan'>('plan');
+  const [viewChoice, setView] = useState<'grid' | 'plan' | null>(null);
+  const mobile = useSyncExternalStore(subscribePhone, phoneViewport, () => false);
+  const view = viewChoice ?? (mobile ? 'grid' : 'plan');
 
   const seated = tables.filter((t) => t.session_id).length;
   const onTables = tables.reduce((sum, t) => sum + Number(t.running_total_paise ?? 0), 0);
@@ -151,10 +160,10 @@ export function FloorBoard({
   const hasPlan = tables.some((t) => t.pos_x !== null && t.pos_y !== null);
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between gap-3">
+    <div className="staff-dashboard space-y-6">
+      <div className="staff-page-heading flex items-center justify-between gap-3">
         <h1 className="text-[22px] font-bold text-ink-900">Floor</h1>
-        <div className="flex items-center gap-3">
+        <div className="staff-heading-actions flex items-center gap-3">
           {can.transfer && (
             <Link href="/manager/layout" className="text-sm text-ink-600 underline">
               {hasPlan ? 'Edit plan' : 'Draw the plan'}
@@ -164,7 +173,7 @@ export function FloorBoard({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="staff-stats grid gap-3 sm:grid-cols-4">
         <Tile label="Seated" value={`${seated} / ${tables.length}`} />
         <Tile label="On the tables" value={formatPaise(onTables)} hint="Not yet billed" />
         <Tile label="To clean" value={String(needCleaning)} />
@@ -197,7 +206,7 @@ export function FloorBoard({
       )}
 
       {hasPlan && view === 'plan' && (
-        <div className="relative aspect-square w-full overflow-hidden rounded-xl border border-ink-200 bg-ink-50">
+        <div className="staff-floor-map relative aspect-square w-full overflow-hidden rounded-xl border border-ink-200 bg-ink-50">
           {tables.filter((t) => t.pos_x !== null && t.pos_y !== null).map((t) => {
             const style = STATE_STYLE[t.state] ?? UNKNOWN_STATE;
             return (
@@ -387,7 +396,7 @@ function Tile({
   tone?: 'normal' | 'danger';
 }) {
   return (
-    <div className="rounded-xl border border-ink-200 surface px-4 py-3">
+    <div className="staff-stat rounded-xl border border-ink-200 surface px-4 py-3">
       <p className="text-xs text-ink-500">{label}</p>
       <p
         className={`mt-0.5 text-lg font-semibold tabular ${

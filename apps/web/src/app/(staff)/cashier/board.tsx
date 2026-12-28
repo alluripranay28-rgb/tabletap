@@ -179,27 +179,27 @@ export function CashierBoard({
   const visibleQueue=filter==='held'?held:queue;
   const show=(name:typeof filter)=>filter==='all'||filter===name;
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="staff-dashboard space-y-6">
+      <div className="staff-page-heading flex items-center justify-between">
         <h1 className="text-[22px] font-bold text-ink-900">Billing &amp; Counter</h1>
         <ConnectionBadge state={state} />
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="staff-stats grid gap-3 sm:grid-cols-4">
         <Stat label="Bills to issue" value={awaiting.length} />
         <Stat label="Open bills" value={queue.length} />
         <Stat label="Outstanding" value={<Money paise={outstanding} />} />
         <Stat label="To verify" value={claimed.length} hint="Check the bank credit first" />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="staff-billing-tabs flex flex-wrap items-center gap-2">
         {([['billing','Table Billing'],['floor','Active Tables'],['takeaway','Takeaway POS'],['history','Transaction History']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={section===value} onClick={()=>setSection(value)} className={`rounded-xl px-4 py-2 text-sm font-semibold ${section===value?'bg-[var(--action)] text-[var(--on-action)]':'border border-ink-300 text-ink-800'}`}>{label}</button>)}
         {permissions.shift&&<Link href="/closing" className="ml-auto rounded-xl border border-ink-300 px-4 py-2 text-sm font-semibold">Open / Close Shift</Link>}
       </div>
       {(section==='floor'||section==='history')&&<CounterTools mode={section} branchId={branchId} permissions={permissions} refreshKey={refreshKey} onDone={()=>void refresh()}/>}
       {section==='takeaway'&&<TakeawayPos branchId={branchId} refreshKey={refreshKey} onDone={()=>void refresh()}/>}
       {section==='billing'&&<>
-      <div className="flex flex-wrap gap-2">
+      <div className="staff-billing-filters flex flex-wrap gap-2">
         {([['all','All',awaiting.length+queue.length+claimed.length+cash.length],['requested','Bill requests',awaiting.length],['upi','UPI verification',claimed.length],['open','Open bills',queue.length],['cash','Cash requests',cash.length],['held','Held bills',held.length]] as const).map(([value,label,count])=><button key={value} type="button" aria-pressed={filter===value} onClick={()=>setFilter(value)} className={`rounded-full border px-3 py-2 text-xs font-semibold ${filter===value?'bg-[var(--action)] text-[var(--on-action)]':'border-ink-300 text-ink-700'}`}>{label}{value!=='all'?' · '+count:''}</button>)}
       </div>
       {/* Two columns from `xl` up, as the prototype has it: a counter
@@ -238,7 +238,7 @@ export function CashierBoard({
                       </span>
                     )}
 
-                    <div className="ml-auto flex items-center gap-2">
+                    <div className="staff-task-actions ml-auto flex items-center gap-2">
                       {blocked && canOverride && overrideFor !== row.session_id && (
                         <button
                           type="button"
@@ -371,7 +371,7 @@ export function CashierBoard({
                     {row.pending_verifications > 0 && <Pill tone="warn">claim pending</Pill>}
                     {row.pending_cash_requests > 0 && <Pill tone="neutral">cash requested</Pill>}
 
-                    <div className="ml-auto flex flex-wrap items-center gap-2">
+                    <div className="staff-task-actions ml-auto flex flex-wrap items-center gap-2">
                       <button type="button" className="rounded-lg border border-ink-300 px-3 py-1.5 text-sm font-medium" onClick={()=>setDetailId(row.invoice_id)}>View / Print Bill</button>
                       <button type="button" disabled={busyId!==null} className="rounded-lg border border-ink-300 px-3 py-1.5 text-sm font-medium" onClick={()=>void run(`hold:${row.invoice_id}`,async()=>{await setCashierBillHold(supabase,row.invoice_id,!row.cashier_held_at);})}>{row.cashier_held_at?'Resume':'Hold Bill'}</button>
                       <button
@@ -455,7 +455,7 @@ export function CashierBoard({
                       {new Date(row.requested_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                     </span>
 
-                    <div className="ml-auto flex items-center gap-2">
+                    <div className="staff-task-actions ml-auto flex items-center gap-2">
                       <label htmlFor={`recv-${row.id}`} className="sr-only">
                         Amount received
                       </label>

@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { nativePrinter,readPrinter,sendThermal } from '@/lib/native-printer';
+import { AndroidPrinterSetup } from '@/components/android-printer-setup';
+import { formatPaise } from '@tabletap/shared';
+import { receiptDate } from '@/lib/receipt-pdf';
+import type { ReceiptData } from '@/app/r/[token]/receipt';
 import { createClient } from '@/lib/supabase/client';
 import { completeTableCleaning, issueInvoice, mergeSessions, transferTable } from '@/lib/rpc';
 import { Card, EmptyState, Money, Pill } from '@/components/ui';
@@ -19,6 +24,33 @@ export function CounterTools({mode,branchId,permissions,refreshKey,onDone}:{
   const [floor,setFloor]=useState<Floor[]>([]);
   const [receipts,setReceipts]=useState<Receipt[]>([]);
   const [receiptError,setReceiptError]=useState('');
+  const [android,setAndroid]=useState(false);
+  const [printing,setPrinting]=useState(false);
+  const [printNote,setPrintNote]=useState('');
+  const printLock=useRef(false);
+  useEffect(()=>{let active=true;queueMicrotask(()=>{if(active)setAndroid(!!nativePrinter());});return ()=>{active=false;};},[]);
+  async function printReceipt(token:string){
+    if(printLock.current)return;
+    const profile=readPrinter('billing');
+    if(!profile){setPrintNote('Configure the Android bill printer first.');return;}
+    printLock.current=true;setPrinting(true);setPrintNote('');
+    try{
+      const {data,error}=await client.rpc('receipt_by_token',{p_token:token});
+      if(error||!data)throw new Error('Receipt unavailable or expired.');
+      const r=data as ReceiptData;
+      const sum=r.lines.reduce((n,item)=>n+Number(item.total_paise),0);
+      const text=[r.restaurant_name,r.branch_address,r.gstin?'GSTIN: '+r.gstin:null,'PAYMENT RECEIPT',
+        'Bill: '+(r.invoice_number??r.receipt_number),r.table_label?'Table: '+r.table_label:null,
+        receiptDate(r.issued_at,r.timezone),'--------------------------------',
+        ...r.lines.flatMap(l=>[l.quantity+' × '+l.description+' — '+formatPaise(l.total_paise),l.variant,l.addons]),
+        '--------------------------------','Item total: '+formatPaise(sum),
+        ...(sum!==Number(r.total_paise)?['Net bill adjustments: '+formatPaise(Number(r.total_paise)-sum)]:[]),
+        'TOTAL PAID: '+formatPaise(r.total_paise),'Payment: '+r.payment_methods.join(' + '),'PAID · Restaurant confirmed',
+        r.thank_you_message||'Thank you! Visit again.'].filter(Boolean).join('\n');
+      await sendThermal(profile,text);setPrintNote('Receipt sent. Check the printed paper.');
+    }catch(e){setPrintNote(e instanceof Error?e.message:'Receipt print failed');}
+    finally{printLock.current=false;setPrinting(false);}
+  }
   const [floorError,setFloorError]=useState('');
   const [actionError,setActionError]=useState('');
   const [notice,setNotice]=useState('');
@@ -56,11 +88,14 @@ export function CounterTools({mode,branchId,permissions,refreshKey,onDone}:{
     const term=search.trim().toLowerCase();
     const filtered=receipts.filter(r=>[r.receipt_number,r.invoices?.invoice_number,r.invoices?.table_label_snapshot,...r.payment_methods].some(s=>s?.toLowerCase().includes(term)));
     return <Card title="Transaction history" action={<Pill tone="neutral">Latest 50 paid receipts</Pill>}>
+      <AndroidPrinterSetup kind="billing"/>
+      {printNote&&<p role="status" className="mb-2 text-sm">{printNote}</p>}
       <input className={input} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Find receipt, invoice, table or payment method" aria-label="Search receipts"/>
       {receiptError?<p role="alert" className="mt-2 text-err">{receiptError}</p>:!filtered.length?<EmptyState title="No matching paid receipts"/>:<ul className="divide-y divide-ink-100">{filtered.map(r=><li key={r.id} className="flex flex-wrap items-center gap-3 py-3">
         <div className="min-w-0 flex-1"><p className="font-semibold">{r.invoices?.invoice_number??r.receipt_number} · {r.invoices?.table_label_snapshot}</p><p className="text-xs text-ink-500">{new Date(r.issued_at).toLocaleString()} · {r.payment_methods.join(', ')}</p></div>
         <Money paise={r.total_paise}/><Pill tone="success">Paid</Pill>
         {(!r.expires_at||new Date(r.expires_at)>new Date())&&<Link href={`/r/${encodeURIComponent(r.public_token)}`} target="_blank" rel="noopener noreferrer" className={button}>View / Reprint Receipt</Link>}
+        {android&&(!r.expires_at||new Date(r.expires_at)>new Date())&&<button type="button" className={button} disabled={printing} onClick={()=>void printReceipt(r.public_token)}>Thermal receipt</button>}
       </li>)}</ul>}
     </Card>;
   }

@@ -1,4 +1,5 @@
 'use client';
+import { AndroidPrinterSetup } from '@/components/android-printer-setup';
 
 import { useCallback, useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
@@ -75,6 +76,8 @@ export function Printers({
 
   return (
     <Card title="Printers">
+      <AndroidPrinterSetup kind="kitchen"/>
+      <AndroidPrinterSetup kind="billing"/>
       {error && <p role="alert" className="mb-3 rounded-md bg-err-tint px-3 py-2 text-sm text-err">{error}</p>}
       {note && <p role="status" className="mb-3 rounded-md bg-ok-tint px-3 py-2 text-sm text-ok">{note}</p>}
 
