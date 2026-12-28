@@ -72,6 +72,32 @@ jobs:
       - name: Mobile voice recording and playback
         run: node scripts/test-voice-browser.cjs
 
+  waiter-check:
+    if: github.head_ref == 'feature/waiter-service-upgrade'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Waiter lint
+        run: npm exec --workspace @tabletap/web -- eslint 'src/app/(staff)/waiter'
+      - run: npm run typecheck
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://ci.invalid
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+          NEXT_PUBLIC_APP_URL: http://localhost:3000
+      - name: Install test browser
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.62.1
+          npx playwright install --with-deps chromium
+      - name: Waiter service browser regression
+        run: node scripts/test-waiter-browser.cjs
+
   # Local container stack on CI only; nothing is linked to hosted Supabase.
   realtime-integration:
     if: github.event_name == 'pull_request'
