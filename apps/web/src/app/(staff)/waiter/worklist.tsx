@@ -11,10 +11,11 @@ import {
   resolveServiceRequest,
   completeTableCleaning,
   confirmCashCollection,
+  requestBill,
   RpcError,
 } from '@/lib/rpc';
 import { ConnectionBadge } from '@/components/connection-badge';
-import { Card, EmptyState, Pill, Stat } from '@/components/ui';
+import { Card, EmptyState, Pill } from '@/components/ui';
 
 export type Task = {
   task_kind: 'food_ready' | 'service_request' | 'cash_collection' | 'table_cleaning';
@@ -33,12 +34,25 @@ export type FloorTable = {
   label: string;
   state: string;
   session_status: string | null;
+  session_id: string | null;
+  bill_requested_at: string | null;
+  items_total: number | null;
+  ordering_disabled: boolean;
   running_total_paise: number | null;
   items_outstanding: number | null;
   occupied_minutes: number | null;
   waiter_id: string | null;
 };
 
+type Filter = 'all' | Task['task_kind'];
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'food_ready', label: 'Food ready' },
+  { id: 'service_request', label: 'Requests' },
+  { id: 'cash_collection', label: 'Cash' },
+  { id: 'table_cleaning', label: 'Cleaning' },
+];
+const taskKey = (task: Task) => `${task.task_kind}:${task.task_id}`;
 const KIND: Record<Task['task_kind'], { label: string; tone: 'info' | 'warn' | 'success' | 'danger' }> = {
   food_ready: { label: 'Collect from kitchen', tone: 'success' },
   service_request: { label: 'Service request', tone: 'warn' },
@@ -72,12 +86,20 @@ export function Worklist({
   initialTasks,
   initialTables,
   canCollectCash,
+  initialAcknowledged = [],
+  initialReadFailed = false,
+  canManageRequests = false,
+  staffName = '',
 }: {
   staffId: string;
   branchId: string;
   initialTasks: Task[];
   initialTables: FloorTable[];
   canCollectCash: boolean;
+  initialAcknowledged?: string[];
+  initialReadFailed?: boolean;
+  canManageRequests?: boolean;
+  staffName?: string;
 }) {
   // Lazy state rather than useRef(...).current: a ref read during render
   // is what the rule objects to, and useState's initialiser is the form
@@ -88,7 +110,15 @@ export function Worklist({
   const [tasks, setTasks] = useState(initialTasks);
   const [tables, setTables] = useState(initialTables);
   const [wholeFloor, setWholeFloor] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [floorFilter, setFloorFilter] = useState<'all' | 'billing'>('all');
+  const floorRef = useRef<HTMLDivElement>(null);
+  const [search, setSearch] = useState('');
+  const [busyKeys, setBusyKeys] = useState<Set<string>>(() => new Set());
+  const locks = useRef(new Set<string>());
+  const [acknowledged, setAcknowledged] = useState<Set<string>>(() => new Set(initialAcknowledged));
+  const [refreshing, setRefreshing] = useState(false);
+  const [readFailed, setReadFailed] = useState(initialReadFailed);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [received, setReceived] = useState<Record<string, string>>({});
   // Re-render once a minute so the waiting times stay honest on a screen
@@ -125,7 +155,7 @@ export function Worklist({
    */
   const [optimistic, applyOptimistic] = useOptimistic(
     tasks,
-    (rows: Task[], doneKey: string) => rows.filter((r) => r.task_id !== doneKey),
+    (rows: Task[], doneKey: string) => rows.filter((r) => taskKey(r) !== doneKey),
   );
 
   const [, startTransition] = useTransition();
@@ -133,23 +163,29 @@ export function Worklist({
   const seq = useRef(0);
   const readSnapshot = useCallback(async () => {
     const mine = ++seq.current;
-    const [work, floor] = await Promise.all([
-      supabase
-        .from('v_waiter_worklist')
-        .select('*')
-        .order('priority', { ascending: true })
-        .order('since', { ascending: true }),
-      supabase
-        .from('v_floor_plan')
-        .select(
-          'table_id, label, state, session_status, running_total_paise, items_outstanding, occupied_minutes, waiter_id',
-        )
-        .order('label'),
-    ]);
-    if (mine !== seq.current) return;
-    if (work.data) setTasks(work.data as Task[]);
-    if (floor.data) setTables(floor.data as FloorTable[]);
-  }, [supabase]);
+    setRefreshing(true);
+    try {
+      let requests = supabase.from('service_requests').select('id').eq('status', 'acknowledged');
+      if (branchId) requests = requests.eq('branch_id', branchId);
+      const [work, floor, ack] = await Promise.all([
+        supabase.from('v_waiter_worklist').select('*')
+          .order('priority', { ascending: true }).order('since', { ascending: true }),
+        supabase.from('v_floor_plan')
+          .select('table_id, label, state, session_status, session_id, bill_requested_at, items_total, ordering_disabled, running_total_paise, items_outstanding, occupied_minutes, waiter_id')
+          .order('label'),
+        requests,
+      ]);
+      if (mine !== seq.current) return;
+      if (work.data) setTasks(work.data as Task[]);
+      if (floor.data) setTables(floor.data as FloorTable[]);
+      if (ack.data) setAcknowledged(new Set(ack.data.map((row) => row.id)));
+      setReadFailed(Boolean(work.error || floor.error || ack.error));
+    } catch {
+      if (mine === seq.current) setReadFailed(true);
+    } finally {
+      if (mine === seq.current) setRefreshing(false);
+    }
+  }, [supabase, branchId]);
 
   const refresh = useRefreshQueue(readSnapshot);
 
@@ -167,48 +203,82 @@ export function Worklist({
         key.startsWith('service.') ||
         key.startsWith('table.') ||
         key.startsWith('payment.') ||
-        key.startsWith('bill.')
+        key.startsWith('bill.') ||
+        key.startsWith('staff.') ||
+        key.startsWith('duty.')
       ) {
         void refresh();
       }
     },
   });
 
-  function run(key: string, work: () => Promise<unknown>) {
-    if (busyId === key) return;
+  // Per-task locks are synchronous; simultaneous taps on different tasks do
+  // not clear each other's busy state. Acknowledgement is not completion.
+  function run(key: string, work: () => Promise<unknown>, acknowledgeId?: string) {
+    if (locks.current.has(key)) return;
+    locks.current.add(key);
+    setBusyKeys((old) => new Set(old).add(key));
     setErrors((e) => {
       const next = { ...e };
       delete next[key];
       return next;
     });
-    setBusyId(key);
     startTransition(async () => {
-      applyOptimistic(key);
+      if (!acknowledgeId) applyOptimistic(key);
       try {
         await work();
+        if (acknowledgeId) {
+          setAcknowledged((old) => new Set(old).add(acknowledgeId));
+        } else {
+          setTasks((old) => old.filter((task) => taskKey(task) !== key));
+        }
         await refresh();
       } catch (error) {
-        const message = error instanceof RpcError ? error.message : 'That did not go through. Nothing was changed.';
+        const message = error instanceof RpcError ? error.message : 'Could not confirm the change. Check the task before retrying.';
         setErrors((e) => ({ ...e, [key]: message }));
-        // Put it back: the optimistic removal was a guess, and it was wrong.
         await refresh();
       } finally {
-        setBusyId(null);
+        locks.current.delete(key);
+        setBusyKeys((old) => {
+          const next = new Set(old);
+          next.delete(key);
+          return next;
+        });
       }
     });
   }
 
   const mine = optimistic.filter((t) => t.waiter_id === staffId || t.waiter_id === null);
   const others = optimistic.filter((t) => t.waiter_id !== staffId && t.waiter_id !== null);
-  const shown = wholeFloor ? [...mine, ...others] : mine;
-
+  const scoped = wholeFloor ? optimistic : mine;
+  const term = search.trim().toLowerCase();
+  const shown = scoped.filter((t) =>
+    (filter === 'all' || t.task_kind === filter) &&
+    (!term || t.table_label.toLowerCase().includes(term) || t.summary.toLowerCase().includes(term))
+  ).sort((a, b) => a.priority - b.priority || Date.parse(a.since) - Date.parse(b.since));
   const myTables = tables.filter((t) => t.waiter_id === staffId);
+  const activeTables = tables.filter((t) => t.waiter_id === staffId || (t.waiter_id === null && t.session_status !== null));
+  const awaitingBill = (t: FloorTable) => t.session_status === 'billing' || t.state === 'billing_pending';
+  const visibleTables = (wholeFloor ? tables : activeTables)
+    .filter((t) => (!term || t.label.toLowerCase().includes(term)) && (floorFilter === 'all' || awaitingBill(t)));
+  const tableTone = (t: FloorTable) => t.state === 'available' ? 'bg-ok-tint' :
+    awaitingBill(t) ? 'bg-bill-tint' : t.state === 'cleaning_required' ? 'bg-ink-100' :
+    scoped.some((task) => task.task_kind === 'food_ready' && task.session_id === t.session_id) ? 'bg-seated-tint' :
+    t.state === 'occupied' ? 'bg-warn-tint' : 'surface';
+  const scrollFloor = (billing: boolean) => {
+    setFloorFilter(billing ? 'billing' : 'all');
+    floorRef.current?.scrollIntoView({ block: 'start' });
+  };
   const oldest = mine.length ? Math.max(...mine.map((t) => minutesSince(t.since))) : 0;
+  const count = (kind: Filter) => kind === 'all' ? scoped.length : scoped.filter((t) => t.task_kind === kind).length;
 
   return (
     <div className="staff-dashboard space-y-6">
       <div className="staff-page-heading flex items-center justify-between">
-        <h1 className="text-[22px] font-bold text-ink-900">Your service list</h1>
+        <div>
+          <h1 className="text-[25px] font-bold tracking-tight text-ink-900">{staffName ? `Hello, ${staffName.split(' ')[0]}` : 'Service dashboard'}</h1>
+          <p className="text-xs text-ink-500">Your service dashboard</p>
+        </div>
         <div className="staff-heading-actions flex items-center gap-3">
           <button
             type="button"
@@ -232,19 +302,34 @@ export function Worklist({
         href="/waiter/order"
         className="pressable flex items-center justify-between gap-3 rounded-xl bg-[var(--action)] px-5 py-3 text-[var(--on-action)]"
       >
-        <span className="text-sm font-semibold">Take an order</span>
+        <span className="text-sm font-semibold">+ Take new order</span>
         <span className="text-xs opacity-80">menu · one tap to add</span>
       </Link>
 
-      <div className="staff-stats grid gap-3 sm:grid-cols-3">
-        <Stat label="Waiting on you" value={mine.length} />
-        <Stat label="Your tables" value={myTables.length} />
-        <Stat
-          label="Longest wait"
-          value={oldest ? `${oldest}m` : '—'}
-          hint={oldest >= 5 ? 'Someone has been waiting' : undefined}
-        />
+      {readFailed && (
+        <div role="alert" className="rounded-lg border border-err bg-err-tint px-3 py-2 text-sm text-err">
+          Some data could not be refreshed. Showing the last available information.
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <button type="button" onClick={() => setFilter('food_ready')} className="min-h-[94px] rounded-xl border border-ink-200 bg-ok-tint p-3 text-left">
+          <span className="block text-[28px] font-bold tabular text-ok">{mine.filter((t) => t.task_kind === 'food_ready').length}</span>
+          <span className="text-sm font-semibold text-ink-800">Food ready</span>
+        </button>
+        <button type="button" onClick={() => setFilter('service_request')} className="min-h-[94px] rounded-xl border border-ink-200 bg-warn-tint p-3 text-left">
+          <span className="block text-[28px] font-bold tabular text-warn">{mine.filter((t) => t.task_kind === 'service_request').length}</span>
+          <span className="text-sm font-semibold text-ink-800">Guest requests</span>
+        </button>
+        <button type="button" onClick={() => scrollFloor(false)} className="min-h-[94px] rounded-xl border border-ink-200 bg-seated-tint p-3 text-left">
+          <span className="block text-[28px] font-bold tabular text-ink-900">{myTables.length}</span>
+          <span className="text-sm font-semibold text-ink-800">My tables</span>
+        </button>
+        <button type="button" onClick={() => scrollFloor(true)} className="min-h-[94px] rounded-xl border border-ink-200 bg-bill-tint p-3 text-left">
+          <span className="block text-[28px] font-bold tabular text-ink-900">{activeTables.filter(awaitingBill).length}</span>
+          <span className="text-sm font-semibold text-ink-800">Bill requests</span>
+        </button>
       </div>
+      <p className="text-xs text-ink-600" aria-live="polite">{mine.length} tasks waiting · Longest wait: {oldest}m</p>
 
       {/* Two columns from `lg` up, as the prototype has it: the floor and
           the work beside each other rather than the floor buried under a
@@ -256,23 +341,50 @@ export function Worklist({
           the work, because our task rows carry what its rows do not — the
           cash amount a waiter types in, and the buttons that settle a task
           — and those need the width more than a grid of tiles does. */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="sr-only" htmlFor="waiter-search">Search tables or tasks</label>
+          <input
+            id="waiter-search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search table or task"
+            className="min-w-0 flex-1 rounded-lg border border-ink-300 px-3 py-3 text-sm"
+          />
+          {search && <button type="button" onClick={() => setSearch('')} className="rounded-lg border border-ink-300 px-3 py-3 text-sm">Clear</button>}
+          <button type="button" disabled={refreshing} onClick={() => void refresh()} className="rounded-lg border border-ink-300 px-3 py-3 text-sm font-semibold disabled:opacity-50">
+            {refreshing ? 'Syncing…' : 'Sync now'}
+          </button>
+        </div>
+        <div aria-label="Filter tasks" role="group" className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {FILTERS.map((tab) => (
+            <button key={tab.id} type="button" aria-pressed={filter === tab.id} onClick={() => setFilter(tab.id)}
+              className={`min-h-[44px] rounded-lg border px-3 py-2 text-sm font-semibold ${filter === tab.id ? 'border-ink-900 bg-ink-900 text-ink-50' : 'border-ink-200 surface text-ink-700'}`}>
+              {tab.label} <span className="ml-1 tabular">{count(tab.id)}</span>
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start">
       <Card
-        title={wholeFloor ? `All open tasks (${shown.length})` : `Waiting on you (${shown.length})`}
+        title={wholeFloor ? `All open tasks (${shown.length})` : `Your worklist (${shown.length})`}
         action={!wholeFloor && others.length > 0 ? <Pill tone="neutral">{others.length} with others</Pill> : undefined}
       >
         {!shown.length ? (
           <EmptyState
-            title="Nothing waiting"
-            body="Food ready for collection, guest requests, cash and tables to clear all arrive here."
+            title={scoped.length ? 'No matching tasks' : 'Nothing waiting'}
+            body={scoped.length ? 'Change the filter or clear the search to see other tasks.' : 'Food ready for collection, guest requests, cash and tables to clear all arrive here.'}
           />
         ) : (
-          <ul className="divide-y divide-ink-100">
+          <ul className="space-y-2">
             {shown.map((task) => {
-              const key = `${task.task_kind}:${task.task_id}`;
+              const key = taskKey(task);
+              const busy = busyKeys.has(key);
+              const isAcknowledged = task.task_kind === 'service_request' && acknowledged.has(task.task_id);
               const kind = KIND[task.task_kind];
               const waited = minutesSince(task.since);
               const isMine = task.waiter_id === staffId || task.waiter_id === null;
+              const canAct = isMine && (task.task_kind !== 'service_request' || task.waiter_id !== null || canManageRequests);
               const typed = received[task.task_id] ?? '';
 
               let receivedPaise: number | null = null;
@@ -289,7 +401,7 @@ export function Worklist({
                 // animate-rise so a task that arrives mid-service is seen
                 // to arrive, rather than appearing to have been there all
                 // along. It is 220ms and it is not repeated on re-render.
-                <li key={key} className={`animate-rise py-3 ${waited >= 10 ? 'bg-err-tint/40' : ''}`}>
+                <li key={key} className={`animate-rise rounded-xl border border-l-4 border-ink-200 px-3 py-3 ${task.task_kind === 'food_ready' ? 'border-l-ok' : task.task_kind === 'service_request' ? 'border-l-warn' : 'border-l-ink-400'} ${waited >= 10 ? 'bg-err-tint/40' : 'surface'}`}>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <Pill tone={kind.tone}>{kind.label}</Pill>
                     <span className="text-sm font-semibold text-ink-900">Table {task.table_label}</span>
@@ -299,54 +411,55 @@ export function Worklist({
                         <span className="ml-1 font-semibold tabular">{formatPaise(task.amount_paise)}</span>
                       )}
                     </span>
-                    {task.waiter_id === null && <Pill tone="neutral">unassigned</Pill>}
-                    <span className={`text-xs tabular ${waited >= 10 ? 'font-semibold text-err' : 'text-ink-500'}`}>
-                      {waited}m
+                    {task.waiter_id === null && <Pill tone="neutral">Unassigned</Pill>}
+                    {isAcknowledged && <Pill tone="info">On the way</Pill>}
+                    <span className={`text-xs tabular ${waited >= 10 ? 'font-semibold text-err' : waited >= 5 ? 'font-semibold text-warn' : 'text-ink-500'}`}>
+                      {waited}m {waited >= 10 ? '· overdue' : waited >= 5 ? '· waiting' : ''}
                     </span>
 
                     <div className="staff-task-actions ml-auto flex items-center gap-2">
-                      {!isMine ? (
-                        <span className="text-xs text-ink-500">another waiter&rsquo;s</span>
+                      {!canAct ? (
+                        <span className="text-xs text-ink-500">{isMine ? 'Awaiting assignment' : 'Another waiter’s task'}</span>
                       ) : task.task_kind === 'food_ready' ? (
                         <button
                           type="button"
-                          disabled={busyId === key}
+                          disabled={busy}
                           onClick={() => void run(key, () => markItemServed(supabase, task.task_id))}
-                          className="pressable rounded-lg bg-ok px-4 py-1.5 text-sm font-semibold text-ink-50 disabled:opacity-40"
+                          className="pressable min-h-[44px] rounded-lg bg-ok px-4 py-1.5 text-sm font-semibold text-ink-50 disabled:opacity-40"
                         >
-                          {busyId === key ? 'Serving…' : 'Served'}
+                          {busy ? 'Serving…' : 'Mark served'}
                         </button>
                       ) : task.task_kind === 'service_request' ? (
                         <>
                           <button
                             type="button"
-                            disabled={busyId === key}
+                            disabled={busy || isAcknowledged}
                             onClick={() =>
-                              void run(key, () => resolveServiceRequest(supabase, task.task_id, 'acknowledge'))
+                              void run(key, () => resolveServiceRequest(supabase, task.task_id, 'acknowledge'), task.task_id)
                             }
-                            className="rounded-lg border border-ink-300 px-3 py-1.5 text-sm font-medium text-ink-800 disabled:opacity-40"
+                            className="min-h-[44px] rounded-lg border border-ink-300 px-3 py-1.5 text-sm font-medium text-ink-800 disabled:opacity-40"
                           >
-                            On my way
+                            {isAcknowledged ? 'Acknowledged' : 'On my way'}
                           </button>
                           <button
                             type="button"
-                            disabled={busyId === key}
+                            disabled={busy}
                             onClick={() =>
                               void run(key, () => resolveServiceRequest(supabase, task.task_id, 'complete'))
                             }
-                            className="pressable rounded-lg bg-[var(--action)] px-4 py-1.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40"
+                            className="pressable min-h-[44px] rounded-lg bg-[var(--action)] px-4 py-1.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40"
                           >
-                            {busyId === key ? 'Closing…' : 'Done'}
+                            {busy ? 'Closing…' : 'Done'}
                           </button>
                         </>
                       ) : task.task_kind === 'table_cleaning' ? (
                         <button
                           type="button"
-                          disabled={busyId === key}
+                          disabled={busy}
                           onClick={() => void run(key, () => completeTableCleaning(supabase, task.task_id))}
-                          className="pressable rounded-lg bg-[var(--action)] px-4 py-1.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40"
+                          className="pressable min-h-[44px] rounded-lg bg-[var(--action)] px-4 py-1.5 text-sm font-semibold text-[var(--on-action)] disabled:opacity-40"
                         >
-                          {busyId === key ? 'Clearing…' : 'Cleaned'}
+                          {busy ? 'Clearing…' : 'Cleaned'}
                         </button>
                       ) : canCollectCash ? (
                         <>
@@ -359,20 +472,20 @@ export function Worklist({
                             inputMode="decimal"
                             onChange={(e) => setReceived((r) => ({ ...r, [task.task_id]: e.target.value }))}
                             placeholder="Received ₹"
-                            className="w-28 rounded-lg border border-ink-300 px-3 py-1.5 text-sm tabular outline-none focus:border-ink-500"
+                            className="min-h-[44px] w-28 rounded-lg border border-ink-300 px-3 py-1.5 text-sm tabular outline-none focus:border-ink-500"
                           />
                           <button
                             type="button"
-                            disabled={busyId !== null || receivedPaise === null || short}
+                            disabled={busy || receivedPaise === null || short}
                             onClick={() =>
                               void run(key, async () => {
                                 await confirmCashCollection(supabase, task.task_id, receivedPaise!);
                                 setReceived((r) => ({ ...r, [task.task_id]: '' }));
                               })
                             }
-                            className="pressable rounded-lg bg-ok px-4 py-1.5 text-sm font-semibold text-ink-50 disabled:opacity-40"
+                            className="pressable min-h-[44px] rounded-lg bg-ok px-4 py-1.5 text-sm font-semibold text-ink-50 disabled:opacity-40"
                           >
-                            {busyId === key ? 'Recording…' : 'Collected'}
+                            {busy ? 'Recording…' : 'Collected'}
                           </button>
                         </>
                       ) : (
@@ -407,28 +520,56 @@ export function Worklist({
         )}
       </Card>
 
-      <Card title={`Your tables (${myTables.length})`}>
-        {!myTables.length ? (
-          <EmptyState title="No tables assigned" body="Serving an unassigned table makes it yours." />
+      <div ref={floorRef} className="scroll-mt-28">
+      <Card title={`${wholeFloor ? 'Whole floor' : 'Your & unassigned tables'} (${visibleTables.length})`}>
+        <div className="mb-3 flex flex-wrap gap-2" aria-label="Filter tables" role="group">
+          <button type="button" aria-pressed={floorFilter === 'all'} onClick={() => setFloorFilter('all')} className={`min-h-[44px] rounded-lg border border-ink-300 px-3 text-sm ${floorFilter === 'all' ? 'bg-ink-900 text-ink-50' : 'surface'}`}>All tables</button>
+          <button type="button" aria-pressed={floorFilter === 'billing'} onClick={() => setFloorFilter('billing')} className={`min-h-[44px] rounded-lg border border-ink-300 px-3 text-sm ${floorFilter === 'billing' ? 'bg-ink-900 text-ink-50' : 'surface'}`}>Billing</button>
+        </div>
+        {!visibleTables.length ? (
+          <EmptyState title={term || floorFilter === 'billing' ? 'No matching tables' : 'No tables assigned'} body={term ? 'Clear the search to see more tables.' : floorFilter === 'billing' ? 'Bill requests appear here automatically.' : 'Serving an unassigned table makes it yours.'} />
         ) : (
           <div className="staff-table-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3">
-            {myTables.map((t) => (
-              <div key={t.table_id} className="rounded-lg border border-ink-200 px-3 py-2">
-                <div className="flex items-baseline justify-between">
-                  <span className="text-sm font-semibold text-ink-900">Table {t.label}</span>
-                  <span className="text-xs capitalize text-ink-500">{t.state.replace('_', ' ')}</span>
+            {visibleTables.map((t) => {
+              const mineHere = t.waiter_id === staffId || t.waiter_id === null;
+              const billKey = `bill:${t.table_id}`;
+              const canRequestBill = Boolean(t.session_id && t.session_status === 'open' && !t.bill_requested_at && (t.items_total ?? 0) > 0 && t.items_outstanding === 0);
+              const foodReady = scoped.some((task) => task.task_kind === 'food_ready' && task.session_id === t.session_id);
+              return (
+                <div key={t.table_id} className={`min-w-0 rounded-xl border border-ink-200 p-3 ${tableTone(t)}`}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-1">
+                    <span className="text-base font-bold text-ink-900">Table {t.label}</span>
+                    <span className="text-xs capitalize text-ink-600">{foodReady && !awaitingBill(t) ? 'Food ready' : t.state.replaceAll('_', ' ')}</span>
+                  </div>
+                  {t.session_status && (
+                    <p className="mt-1 text-xs text-ink-600">
+                      {t.items_outstanding ?? 0} to serve · {t.occupied_minutes ?? 0}m
+                      {t.running_total_paise !== null && ` · ${formatPaise(t.running_total_paise)}`}
+                    </p>
+                  )}
+                  {t.waiter_id === null && t.session_status && <span className="mt-1 block text-xs text-ink-500">Unassigned</span>}
+                  {awaitingBill(t) && <p className="mt-2 text-xs font-semibold text-ink-700">Bill requested · cashier notified</p>}
+                  {mineHere && t.session_status === 'open' && !t.ordering_disabled && (
+                    <Link href={`/waiter/order?table=${encodeURIComponent(t.table_id)}`} className="mt-2 flex min-h-[44px] items-center justify-center rounded-lg border border-ink-300 px-3 py-2 text-center text-sm font-semibold surface">Take order</Link>
+                  )}
+                  {mineHere && t.session_status === 'open' && t.session_id && (
+                    <button type="button" disabled={!canRequestBill || busyKeys.has(billKey)}
+                      onClick={() => void run(billKey, async () => {
+                        await requestBill(supabase, t.session_id!);
+                        setTables((old) => old.map((row) => row.table_id === t.table_id ? { ...row, state: 'billing_pending', session_status: 'billing' } : row));
+                      })}
+                      className="mt-2 min-h-[44px] w-full rounded-lg border border-ink-300 px-3 py-2 text-center text-xs font-semibold surface disabled:opacity-40">
+                      {busyKeys.has(billKey) ? 'Requesting…' : 'Request bill'}
+                    </button>
+                  )}
+                  {errors[billKey] && <p role="alert" className="mt-2 text-xs text-err">{errors[billKey]}</p>}
                 </div>
-                {t.session_status && (
-                  <p className="mt-1 text-xs text-ink-500">
-                    {t.items_outstanding ?? 0} to serve · {t.occupied_minutes ?? 0}m
-                    {t.running_total_paise !== null && ` · ${formatPaise(t.running_total_paise)}`}
-                  </p>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </Card>
+      </div>
       </div>
     </div>
   );
