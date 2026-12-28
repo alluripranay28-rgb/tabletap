@@ -92,3 +92,24 @@
 @media screen and (orientation: landscape) and (max-height: 480px) {
   .staff-header { position: relative; top: auto; }
 }
+
+/* Touch screens: avoid blending a sticky translucent layer on every scroll
+   frame. This preserves the header layout and reduces WebView paint work. */
+@media screen and (max-width: 767px), screen and (pointer: coarse) {
+  .staff-header {
+    background: var(--surface) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .staff-shell :where(button, a, summary) { touch-action: manipulation; }
+  .staff-shell .stagger > *,
+  .staff-shell :where(.animate-rise, .animate-pop) {
+    animation: none !important;
+  }
+  body:has(.staff-shell) .staff-adaptive-sheet {
+    animation: none !important;
+  }
+  body:has(.staff-shell) .staff-adaptive-sheet :where(button, a, summary) {
+    touch-action: manipulation;
+  }
+}
