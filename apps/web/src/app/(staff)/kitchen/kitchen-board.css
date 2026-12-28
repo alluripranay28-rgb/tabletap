@@ -1,0 +1,57 @@
+/* Kitchen-only layout; the print documents and customer's menu are untouched. */
+.kds-board { min-width: 0; }
+.kds-toolbar { display: grid; gap: 12px; margin-bottom: 12px; }
+.kds-title-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.kds-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.kds-printer-body { min-width: 0; width: 100%; }
+.kds-view-tabs { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 6px; border-radius: 14px; background: var(--color-ink-100); padding: 5px; }
+.kds-view-tabs button { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 10px; min-width: 0; border-radius: 10px; font-size: 14px; font-weight: 650; color: var(--color-ink-600); }
+.kds-view-tabs button[aria-pressed=true] { background: var(--surface); color: var(--color-ink-900); box-shadow: 0 1px 4px #0002; outline: 1px solid var(--color-ink-200); }
+.kds-view-tabs strong { font-variant-numeric: tabular-nums; border-radius: 6px; background: var(--color-ink-100); padding: 2px 7px; font-size: 14px; }
+.kds-tab-unit { font-size: 11px; font-weight: 500; }
+.kds-station-row { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
+.kds-stations { flex: 1; padding: 3px; overscroll-behavior-inline: contain; }
+.kds-stations > button { flex-shrink: 0; }
+.kds-status-grid { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px; margin-bottom: 14px; }
+.kds-status-button { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 4px; min-width: 0; text-align: left; border: 1px solid var(--color-ink-200); border-radius: 10px; padding: 8px 12px; }
+.kds-status-button[aria-pressed=true] { border-color: var(--action); box-shadow: inset 0 0 0 1px var(--action); background: color-mix(in srgb,var(--action) 6%,var(--surface)); }
+.kds-status-button[data-tone=overdue] { border-color: var(--color-err-soft,var(--color-ink-200)); }
+.kds-lane { min-width: 0; border: 1px solid var(--color-ink-200); border-radius: 12px; background: color-mix(in srgb,var(--color-ink-100) 36%,var(--surface)); }
+.kds-lane-heading { min-height: 48px; border-bottom: 1px solid var(--color-ink-200); }
+.kds-ticket-list { display: flex; flex-direction: column; gap: 9px; padding: 8px; max-height: 69dvh; overflow-y: auto; overscroll-behavior-y: contain; }
+.kds-single-lane .kds-ticket-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,270px),1fr)); align-items: start; max-height: none; overflow: visible; }
+.kds-ticket-header { padding: 10px 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--color-ink-100); }
+.kds-ticket .staff-kitchen-item { padding: 10px 12px; }
+.kds-ticket .staff-kitchen-item > button { min-height: 38px; }
+.kds-print-row button { min-height: 38px; }
+@media (max-width: 767px) {
+  .kds-board { width: 100%; }
+  .kds-toolbar { gap: 9px; }
+  .kds-tools { width: 100%; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; }
+  .kds-tools > button { min-height: 44px; min-width: 0; font-size: 11px; padding: 4px; white-space: normal; text-align: center; line-height: 1.15; }
+  .kds-status-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+  .kds-status-button { padding: 7px 8px; min-height: 62px; }
+  .kds-status-button[data-tone=overdue] { grid-column: span 2; }
+  .kds-status-button > span:first-child { font-size: 11px; }
+  .kds-status-button > span:last-child { font-size: 23px; line-height: 1; }
+  .kds-ticket-list { max-height: none; overflow: visible; padding: 6px; }
+  .kds-ticket .staff-kitchen-item { display: grid; grid-template-columns: 32px minmax(0,1fr); gap: 7px; }
+  .kds-ticket .staff-kitchen-item > button { grid-column: 2; width: 100%; min-height: 44px; }
+  .kds-ticket .staff-kitchen-item > span:last-child { grid-column: 2; justify-self: start; }
+  .kds-tab-unit { display: none; }
+  .kds-station-row { gap: 6px; }
+}
+@media (min-width:768px) and (max-width:1023px) {
+  .kds-ticket-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); max-height:none; overflow:visible; }
+}
+
+/* Touch devices use one vertical scrolling surface. Avoid a nested lane or
+   sideways station scroller retaining the current gesture during tab changes. */
+@media screen and (max-width: 767px), screen and (pointer: coarse) {
+  .kds-board { overflow-anchor: none; }
+  .kds-station-row { flex-wrap: wrap; }
+  .kds-board .kds-stations { flex: 1 1 100%; flex-wrap: wrap; overflow: visible; overscroll-behavior: auto; }
+  .kds-stations > button { white-space: normal; max-width: 100%; }
+  .kds-board .kds-ticket-list { max-height: none; overflow: visible; overscroll-behavior: auto; }
+  .kds-board :where(.kds-ticket, .kds-stations > button, .kds-status-button) { transition: none; animation: none; }
+}

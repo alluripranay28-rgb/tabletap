@@ -23,9 +23,13 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.11",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "tar": "8.2.3"
   },
   "engines": {
     "node": ">=22.6.0"
+  },
+  "overrides": {
+    "tar": "8.2.3"
   }
 }

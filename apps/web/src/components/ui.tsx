@@ -71,14 +71,14 @@ export function Card({
     // tighter corner and a looser inside, on every card of every staff
     // screen at once. The heading is the reference's own h2 at 18/700,
     // which ours had at 14/600: a card title that read as a label.
-    <section className={`rounded-2xl border border-ink-200 surface shadow-sm ${className}`}>
+    <section className={`staff-card min-w-0 rounded-2xl border border-ink-200 surface shadow-sm ${className}`}>
       {(title || action) && (
-        <header className="flex items-center justify-between gap-3 border-b border-ink-100 px-[14px] py-2.5">
+        <header className="staff-card-header flex items-center justify-between gap-3 border-b border-ink-100 px-[14px] py-2.5">
           <h2 className="text-[18px] font-bold text-ink-800">{title}</h2>
           {action}
         </header>
       )}
-      <div className="p-[14px]">{children}</div>
+      <div className="staff-card-body min-w-0 p-[14px]">{children}</div>
     </section>
   );
 }
@@ -89,7 +89,7 @@ export function Stat({ label, value, hint }: { label: string; value: ReactNode; 
     // tabular figures — ours was 600 at 24, heavier-looking but lighter,
     // and the figures shifted as they changed. The label is 13px plain:
     // the uppercase and letter-spacing were ours, not the reference's.
-    <div className="rounded-2xl border border-ink-200 surface p-[14px] shadow-sm">
+    <div className="staff-stat min-w-0 rounded-2xl border border-ink-200 surface p-[14px] shadow-sm">
       <div className="text-[13px] font-medium text-ink-500">{label}</div>
       <div className="mt-1 text-[22px] font-extrabold tabular text-ink-900">{value}</div>
       {hint && <div className="mt-0.5 text-xs text-ink-500">{hint}</div>}

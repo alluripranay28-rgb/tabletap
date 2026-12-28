@@ -1,0 +1,46 @@
+name: Android debug APK
+on:
+  push:
+    branches: [feature/android-business, feature/android-background-voice, feature/android-thermal-printer]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/android-business
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" --list_installed
+          test -d "$SDK_ROOT/platforms/android-35" || "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+      - run: |
+          cp -R . "$RUNNER_TEMP/tabletap-android"
+          cd "$RUNNER_TEMP/tabletap-android"
+          npm install --include=dev --workspaces=false
+          test -x node_modules/.bin/cap
+          if [ ! -d android ]; then ./node_modules/.bin/cap add android; fi
+          cp google-services.json android/app/google-services.json
+          ./node_modules/.bin/cap sync android
+          python3 native-voice/install.py
+      - run: |
+          cd "$RUNNER_TEMP/tabletap-android/android"
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TableTap-Business-Printer-debug
+          path: ${{ runner.temp }}/tabletap-android/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

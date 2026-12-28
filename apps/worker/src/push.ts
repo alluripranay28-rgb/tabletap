@@ -1,9 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { encrypt, vapidHeader } from './webpush.ts';
 import { env } from './env.ts';
+import { sendAndroidPush } from './fcm.ts';
+import { nativeVoiceForDelivery } from './native-voice.ts';
 import { log } from './log.ts';
 
-type Device = { id: string; endpoint: string; p256dh: string; auth: string };
+type Device = { id: string; endpoint: string; p256dh: string | null; auth: string | null; platform?: string };
 type Claimed = {
   delivery_id: number;
   title: string; body: string | null; priority: number;
@@ -25,7 +27,7 @@ type Claimed = {
  * endpoints the push service says are finished.
  */
 export async function sendQueuedPush(client: SupabaseClient): Promise<void> {
-  if (!env.vapidPublicKey || !env.vapidPrivateKey) return; // not configured: see env.ts
+  if ((!env.vapidPublicKey || !env.vapidPrivateKey) && !process.env.GOOGLE_APPLICATION_CREDENTIALS) return; // not configured: see env.ts
 
   const { data, error } = await client.rpc('claim_push_batch', { p_limit: env.pushBatch });
   if (error) {
@@ -39,6 +41,8 @@ export async function sendQueuedPush(client: SupabaseClient): Promise<void> {
   let failed = 0;
 
   for (const item of batch) {
+    const nativeVoice = item.devices.some(d => d.platform === 'android' && !d.p256dh && !d.auth)
+      ? await nativeVoiceForDelivery(client, item.delivery_id) : null;
     const payload = JSON.stringify({
       title: item.title,
       body: item.body ?? '',
@@ -60,6 +64,17 @@ export async function sendQueuedPush(client: SupabaseClient): Promise<void> {
     // phone in the waiter's pocket from buzzing.
     await Promise.all(item.devices.map(async (d) => {
       try {
+        if (d.platform === 'android' && !d.p256dh && !d.auth) {
+          const result = await sendAndroidPush(d.endpoint, JSON.parse(payload), nativeVoice?.devices.includes(d.id) ? nativeVoice.voice : undefined);
+          if (result === 'ok') ok.push(d.id);
+          else if (result === 'gone') gone.push(d.id);
+          else { lastCode = 'fcm_failed'; }
+          return;
+        }
+        if (!d.p256dh || !d.auth || !env.vapidPublicKey || !env.vapidPrivateKey) {
+          lastCode = 'web_push_not_configured';
+          return;
+        }
         const body = encrypt(payload, { p256dh: d.p256dh, auth: d.auth });
         const res = await fetch(d.endpoint, {
           method: 'POST',
@@ -93,7 +108,7 @@ export async function sendQueuedPush(client: SupabaseClient): Promise<void> {
         }
         ok.push(d.id);
       } catch (e) {
-        bad.push(d.id);
+        if (!(d.platform === 'android' && !d.p256dh && !d.auth)) bad.push(d.id);
         lastCode = 'network';
         lastDetail = e instanceof Error ? e.message : String(e);
       }

@@ -1,4 +1,6 @@
 'use client';
+import { openPrintDocument } from '@/lib/native-printer';
+import { AndroidPrinterSetup } from '@/components/android-printer-setup';
 
 import { useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
@@ -18,12 +20,8 @@ type Invoice = { invoice_number: string; restaurant_name_snapshot: string; branc
 
 // Browser printing uses immutable invoice snapshots and textContent, not
 // interpolated HTML. A printout of an unpaid invoice is never a paid receipt.
-function printInvoice(invoice: Invoice, lines: Line[]) {
-  const win = window.open('', '_blank', 'width=480,height=700');
-  if (!win) throw new Error('Allow pop-ups to print the bill.');
-  win.opener = null;
-  const doc = win.document;
-  doc.title = invoice.invoice_number;
+async function printInvoice(invoice: Invoice, lines: Line[]) {
+  const {doc,finish}=openPrintDocument('billing',invoice.invoice_number);
   const style = doc.createElement('style');
   style.textContent = '@page{margin:5mm}body{font:13px monospace;max-width:320px;margin:20px auto;color:#000}h2{text-align:center}p{margin:6px 0}hr{border:0;border-top:1px dashed #333}';
   doc.head.append(style);
@@ -48,7 +46,7 @@ function printInvoice(invoice: Invoice, lines: Line[]) {
   if(Number(invoice.service_charge_paise)) line('Service charge: '+formatPaise(invoice.service_charge_paise));
   if(Number(invoice.rounding_paise)) line('Rounding: '+formatPaise(invoice.rounding_paise));
   line('TOTAL: '+formatPaise(invoice.total_paise));line('Paid: '+formatPaise(invoice.paid_paise));line('Balance: '+formatPaise(invoice.balance_paise));
-  win.focus();win.print();
+  await finish();
 }
 
 export function CardPaymentForm({ invoiceId, amount, splitId, onDone, onCancel }: {
@@ -119,7 +117,8 @@ export function BillActions({row,permissions,onClose,onDone,refreshKey}: {
       <ul className="divide-y divide-ink-100">{data.lines.map((line,i)=><li key={i} className="flex justify-between gap-2 py-2 text-sm"><span>{line.quantity} × {line.description}{line.variant_description?' · '+line.variant_description:''}{line.addons_description?' · '+line.addons_description:''}</span><Money paise={line.total_paise}/></li>)}</ul>
       <div className="grid grid-cols-2 gap-2 text-sm"><span>Tax</span><Money paise={data.invoice.tax_paise}/><span>Total</span><Money paise={data.invoice.total_paise}/><span>Paid</span><Money paise={data.invoice.paid_paise}/><strong>Balance</strong><Money paise={data.invoice.balance_paise}/></div>
       {mode==='review'&&<div className="flex flex-wrap gap-2">
-        <button type="button" className={button} onClick={()=>{try{printInvoice(data.invoice,data.lines);}catch(e){setError(e instanceof Error?e.message:'Print unavailable');}}}>Print Bill</button>
+        <AndroidPrinterSetup kind="billing"/>
+        <button type="button" className={button} onClick={()=>void printInvoice(data.invoice,data.lines).catch(e=>setError(e instanceof Error?e.message:'Print unavailable'))}>Print Bill</button>
         {permissions.card&&row.open_splits===0&&row.balance_paise>0&&<button type="button" className={primary} onClick={()=>setMode('card')}>Card Payment</button>}
         {permissions.discount&&<button type="button" className={button} onClick={()=>setMode('discount')}>Apply Discount</button>}
         {permissions.void&&row.paid_paise===0&&<button type="button" className={button+' text-err'} onClick={()=>setMode('void')}>Cancel Bill</button>}

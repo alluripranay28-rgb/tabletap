@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { acquireSheetLock } from '@/lib/sheet-lock';
 
 /**
  * The one overlay this app gets, taken from the reference's .modal/.sheet.
@@ -42,26 +43,27 @@ export function Sheet({
   children: React.ReactNode;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  useEffect(() => { closeRef.current = onClose; }, [onClose]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    // Callers can create a new onClose on every render. Do not repeatedly
+    // lock/unlock the page or steal focus from the user's controls.
+    const lock = acquireSheetLock(document);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && lock.isTop()) {
+        e.preventDefault();
+        closeRef.current();
+      }
+    };
     document.addEventListener('keydown', onKey);
-
-    // Hold the page still underneath. Kept and restored rather than set to
-    // '', so a sheet opened from inside another screen that had already
-    // locked scrolling does not hand back the wrong value on close.
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    // Move the focus in, so the next Tab lands inside the sheet and a
-    // screen reader starts reading the dialog rather than the page behind.
-    panel.current?.focus();
+    panel.current?.focus({ preventScroll: true });
 
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = previous;
+      lock.release();
     };
-  }, [onClose]);
+  }, []);
 
   /* Rendered into <body>, not where it is written.
    *
@@ -93,9 +95,9 @@ export function Sheet({
         aria-label={labelledBy ? undefined : title}
         aria-labelledby={labelledBy}
         tabIndex={-1}
-        className="animate-sheet surface grid max-h-full w-[min(520px,100%)] gap-2.5 overflow-auto rounded-[20px] p-4 outline-none"
+        className="staff-adaptive-sheet animate-sheet surface grid max-h-full w-[min(520px,100%)] gap-2.5 overflow-auto rounded-[20px] p-4 outline-none"
       >
-        <div className="flex items-center justify-between gap-3">
+        <div className="staff-sheet-header flex items-center justify-between gap-3">
           <h2 className="min-w-0 text-[19px] font-bold text-ink-900">{title}</h2>
           <div className="flex shrink-0 items-center gap-2">
             {aside}

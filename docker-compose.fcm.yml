@@ -1,0 +1,12 @@
+# Opt-in deployment overlay; do not use until the FCM migration is approved.
+services:
+  worker:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-admin.json
+    volumes:
+      - type: bind
+        source: /etc/tabletap/secrets/firebase-admin.json
+        target: /run/secrets/firebase-admin.json
+        read_only: true
+        bind:
+          create_host_path: false

@@ -139,7 +139,7 @@ export function SplitPanel({
               {s.status === 'paid' ? (
                 <Pill tone="success">paid</Pill>
               ) : (
-                <span className="ml-auto flex gap-1.5">
+                <span className="staff-task-actions ml-auto flex gap-1.5">
                   <button
                     type="button" disabled={busy}
                     className="rounded border border-ink-300 px-2 py-1 text-[11px] disabled:opacity-40"
@@ -205,10 +205,10 @@ export function SplitPanel({
         <div className="space-y-1.5 text-sm">
           <p className="text-xs text-ink-500">Tap a dish to move it between guests.</p>
           {lines.map((l) => (
-            <div key={l.id} className="flex items-center gap-2">
+            <div key={l.id} className="staff-split-row flex items-center gap-2">
               <span className="flex-1 truncate text-ink-800">{l.description}</span>
               <span className="tabular text-xs text-ink-500">{formatPaise(l.total_paise)}</span>
-              <span className="flex gap-1">
+              <span className="staff-split-targets flex gap-1">
                 {Array.from({ length: ways }, (_, i) => (
                   <button
                     key={i} type="button"

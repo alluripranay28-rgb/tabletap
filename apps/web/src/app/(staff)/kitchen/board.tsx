@@ -1,4 +1,7 @@
 'use client';
+import { openPrintDocument } from '@/lib/native-printer';
+import { AndroidPrinterSetup } from '@/components/android-printer-setup';
+import './kitchen-board.css';
 
 import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from 'react';
 import type { RealtimeEvent } from '@tabletap/shared';
@@ -98,6 +101,8 @@ export function KitchenBoard({
   // reaches them without one.
   const [queue, setQueue] = useState(initialQueue);
   const [takeawayRefresh,setTakeawayRefresh]=useState(0);
+  const [kitchenView,setKitchenView]=useState<'dine-in'|'takeaway'>('dine-in');
+  const [takeawayCount,setTakeawayCount]=useState<number|null>(null);
   const [station, setStation] = useState<string | 'all'>('all');
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
@@ -113,6 +118,7 @@ export function KitchenBoard({
   const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [printerOpen, setPrinterOpen] = useState(false);
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -282,11 +288,8 @@ export function KitchenBoard({
     const rows = visible.filter(row => row.order_id === orderId);
     const first = rows[0];
     if (!first) return;
-    const popup = window.open('', '_blank', 'width=420,height=640');
-    if (!popup) { setError('Allow pop-ups to print the active KOT.'); return; }
-    popup.opener = null;
-    const doc = popup.document;
-    doc.title = `KOT #${first.order_number}`;
+    try {
+    const {doc,finish}=openPrintDocument('kitchen',`KOT #${first.order_number}`);
     const content = doc.createElement('pre');
     content.style.cssText = 'font: 14px monospace; white-space: pre-wrap; max-width: 76mm; margin: 8px;';
     content.textContent = [
@@ -301,8 +304,8 @@ export function KitchenBoard({
       ]), '--------------------------------',
     ].join('\n');
     doc.body.append(content);
-    popup.focus();
-    popup.print();
+    void finish().catch(e=>setError(e instanceof Error?e.message:'Print failed'));
+    }catch(e){setError(e instanceof Error?e.message:'Print failed');}
   }
 
   async function saveEta(orderId: string, minutes: string) {
@@ -321,43 +324,40 @@ export function KitchenBoard({
   }
 
   return (
-    <div ref={boardRef} className="no-select surface fullscreen:overflow-y-auto fullscreen:p-4">
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <h1 className="text-[22px] font-bold text-ink-900">Kitchen</h1>
-        <ConnectionBadge state={state} />
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => { setError(null); void refresh().catch(() => setError("Could not refresh the kitchen queue.")); }} className="btn-s border border-ink-300 text-ink-700">Refresh</button>
-          <button type="button" onClick={() => void loadHistory()} className="btn-s border border-ink-300 text-ink-700">History</button>
-          <button type="button" onClick={() => void toggleFullscreen()} className="btn-s border border-ink-300 text-ink-700">{fullscreen ? 'Exit Full Screen' : 'Full Screen'}</button>
+    <div ref={boardRef} className="staff-kitchen no-select surface kds-board fullscreen:overflow-y-auto fullscreen:p-4">
+      <header className="kds-toolbar">
+        <div className="kds-title-row">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h1 className="text-[24px] font-bold tracking-tight text-ink-900">Kitchen</h1>
+            <ConnectionBadge state={state} />
+          </div>
+          <div className="kds-tools">
+            <button type="button" onClick={() => { setError(null); void refresh().catch(() => setError("Could not refresh the kitchen queue.")); }} className="btn-s border border-ink-300 text-ink-700">Refresh</button>
+            <button type="button" onClick={() => void loadHistory()} className="btn-s border border-ink-300 text-ink-700">History</button>
+            <button type="button" onClick={() => void toggleFullscreen()} className="btn-s border border-ink-300 text-ink-700">{fullscreen ? 'Exit Full Screen' : 'Full Screen'}</button>
+            <button type="button" aria-expanded={printerOpen} aria-controls="kds-printer-panel"
+              onClick={() => setPrinterOpen(open => !open)} className="btn-s border border-ink-300 text-ink-700">{printerOpen ? 'Close Printer' : 'Printer'}</button>
+          </div>
         </div>
-        <div className="flex w-full gap-1 overflow-x-auto">
-          <StationTab active={station === 'all'} onClick={() => setStation('all')}>
-            All ({optimistic.length})
-          </StationTab>
-          {stations.map((s) => (
-            <StationTab key={s.id} active={station === s.id} onClick={() => setStation(s.id)}>
-              {s.name} ({optimistic.filter((r) => r.station_id === s.id).length})
-            </StationTab>
-          ))}
-        </div>
-      </div>
-
-      <div className="mb-4"><TakeawayTickets mode="kitchen" branchId={branchId} refreshKey={takeawayRefresh} onDone={()=>void refresh()}/></div>
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
-        {([
-          ['all', 'All active', visible.length, 'text-ink-900'],
-          ['to_accept', 'New', summary.to_accept, 'text-warn'],
-          ['preparing', 'Preparing', summary.preparing, 'text-sky-600'],
-          ['ready', 'Ready', summary.ready, 'text-ok'],
-          ['overdue', 'Overdue', summary.overdue, 'text-err'],
-        ] as const).map(([key, label, count, tone]) => (
-          <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}
-            className={`rounded-xl border px-3 py-2 text-left ${filter === key ? 'ring-2 ring-[var(--action)] border-transparent' : 'border-ink-200'}`}>
-            <span className={`block text-xl font-bold tabular ${tone}`}>{count}</span>
-            <span className="text-xs text-ink-600">{label}</span>
+        {printerOpen && (
+          <section id="kds-printer-panel" className="kds-printer-body surface rounded-xl border border-ink-200 p-3">
+            <AndroidPrinterSetup kind="kitchen"/>
+            <p className="text-xs text-ink-500">Android printer setup is available in the printer-enabled app. Other devices use browser printing.</p>
+          </section>
+        )}
+        <div className="kds-view-tabs" aria-label="Kitchen order type">
+          <button type="button" aria-pressed={kitchenView==='dine-in'} onClick={()=>{setPrinterOpen(false);setKitchenView('dine-in');}}>
+            <span>Dine-in</span><strong>{optimistic.length}</strong><span className="kds-tab-unit">items</span>
           </button>
-        ))}
-      </div>
+          <button type="button" aria-pressed={kitchenView==='takeaway'} onClick={()=>{setPrinterOpen(false);setKitchenView('takeaway');}}>
+            <span>Takeaway</span><strong>{takeawayCount===null?'—':takeawayCount}</strong><span className="kds-tab-unit">tickets</span>
+          </button>
+        </div>
+      </header>
+
+      {error && (
+        <p role="alert" className="mb-3 rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">{error}</p>
+      )}
       {historyOpen && <section className="mb-4 rounded-xl border border-ink-200 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-semibold">Recent served dishes · this branch</h2>
@@ -373,10 +373,37 @@ export function KitchenBoard({
           </li>)}</ul>}
       </section>}
 
-      {error && (
-        <p role="alert" className="mb-4 rounded-lg bg-err-tint px-3 py-2 text-sm text-err ring-1 ring-err-soft">{error}</p>
-      )}
-
+      {/* Keep takeaway data and counts live, but do not retain a hidden interactive DOM. */}
+      <TakeawayTickets mode="kitchen" visible={kitchenView==='takeaway'} branchId={branchId} refreshKey={takeawayRefresh} onDone={()=>void refresh()} onActiveCount={setTakeawayCount}/>
+      {kitchenView==='dine-in' && <div>
+      <div className="kds-station-row">
+        <span className="shrink-0 text-xs font-semibold text-ink-600">Station</span>
+        <div className="kds-stations flex min-w-0 gap-1 overflow-x-auto">
+          <StationTab active={station === 'all'} onClick={() => { setPrinterOpen(false); setStation('all'); }}>
+            All ({optimistic.length})
+          </StationTab>
+          {stations.map((s) => (
+            <StationTab key={s.id} active={station === s.id} onClick={() => { setPrinterOpen(false); setStation(s.id); }}>
+              {s.name} ({optimistic.filter((r) => r.station_id === s.id).length})
+            </StationTab>
+          ))}
+        </div>
+      </div>
+      <div className="kds-status-grid" aria-label="Filter kitchen items">
+        {([
+          ['all', 'All active', visible.length, 'text-ink-900'],
+          ['to_accept', 'New', summary.to_accept, 'text-warn'],
+          ['preparing', 'Preparing', summary.preparing, 'text-sky-600'],
+          ['ready', 'Ready', summary.ready, 'text-ok'],
+          ['overdue', 'Overdue', summary.overdue, 'text-err'],
+        ] as const).map(([key, label, count, tone]) => (
+          <button key={key} type="button" aria-pressed={filter === key} onClick={() => { setPrinterOpen(false); setFilter(key); }}
+            className="kds-status-button" data-tone={key}>
+            <span className="text-xs font-semibold text-ink-600">{label}</span>
+            <span className={`block text-2xl font-bold tabular ${tone}`}>{count}</span>
+          </button>
+        ))}
+      </div>
       {total === 0 ? (
         <EmptyState title={filter === 'all' ? "Nothing to cook" : "No matching items"} body={filter === 'all' ? "New orders appear here the moment they are placed." : "Select another filter to see active items."} />
       ) : (
@@ -385,15 +412,15 @@ export function KitchenBoard({
            three columns on a phone gives three unreadable ones. Each lane
            scrolls on its own so a long Preparing list cannot push Ready off
            the screen — the one column a waiter glances at from the pass. */
-        <div className={`grid gap-4 ${lanes.length > 1 ? 'md:grid-cols-3' : ''}`}>
+        <div className={`kds-lanes grid gap-3 ${lanes.length > 1 ? 'lg:grid-cols-3' : 'kds-single-lane'}`}>
           {lanes.map(({ lane, groups, items }) => (
-            <section key={lane.key} className="flex min-w-0 flex-col">
-              <header className={`flex items-baseline gap-2 border-t-4 ${lane.tone} surface rounded-t-lg px-3 py-2`}>
+            <section key={lane.key} className="kds-lane flex min-w-0 flex-col" data-status={lane.key}>
+              <header className={`kds-lane-heading flex items-center gap-2 border-t-4 ${lane.tone} surface rounded-t-lg px-3 py-2`}>
                 <h2 className="text-sm font-semibold text-ink-900">{lane.title}</h2>
                 <span className="rounded-full bg-ink-100 px-2 py-0.5 text-xs font-semibold tabular text-ink-700">
                   {items}
                 </span>
-                <span className="ml-auto truncate text-xs text-ink-500">{lane.blurb}</span>
+                <span className="ml-auto hidden truncate text-xs text-ink-500 xl:block">{lane.blurb}</span>
               </header>
 
               {groups.length === 0 ? (
@@ -401,28 +428,30 @@ export function KitchenBoard({
                   Nothing here
                 </p>
               ) : (
-                <ul className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto py-3">
+                <ul className="staff-kitchen-lane kds-ticket-list">
                   {groups.map(([key, rows]) => {
                     const first = rows[0]!;
                     const overdue = Math.max(...rows.map(late));
                     return (
                       <li key={key}>
                         <article
-                          className={`animate-rise liftable rounded-xl border surface shadow-sm ${
+                          className={`kds-ticket animate-rise liftable rounded-xl border surface shadow-sm ${
                             overdue > 0 ? 'border-err-soft ring-1 ring-err-soft' : 'border-ink-200'
                           }`}
                         >
-                          <header className="flex flex-wrap items-center gap-2 border-b border-ink-100 px-4 py-2.5">
-                            <span className="text-base font-semibold text-ink-900">Table {first.table_label}</span>
-                            <span className="text-xs text-ink-500">#{first.order_number}</span>
+                          <header className="kds-ticket-header">
+                            <div className="min-w-0 flex-1">
+                              <span className="block break-words text-lg font-bold leading-tight text-ink-900">Table {first.table_label}</span>
+                              <span className="block text-xs font-medium text-ink-500">Order #{first.order_number}</span>
+                            </div>
                             {first.is_additional_order && <Pill tone="info">Additional</Pill>}
                             {first.is_priority && <Pill tone="warn">Priority</Pill>}
-                            <span className="ml-auto text-xs tabular text-ink-500">{age(first)}m</span>
+                            <span className="shrink-0 rounded-lg bg-ink-100 px-2 py-1 text-xs font-bold tabular text-ink-700">{age(first)}m</span>
                             {overdue > 0 && <Pill tone="danger">{overdue}m late</Pill>}
                           </header>
 
                           {lane.key !== 'ready' && (
-                            <div className="flex flex-wrap items-center gap-2 border-b border-ink-100 px-4 py-2 text-xs">
+                            <div className="kds-eta-row flex flex-wrap items-center gap-2 border-b border-ink-100 px-3 py-2 text-xs">
                               {first.estimated_ready_at && (
                                 <span className="text-ink-600">ETA {new Date(first.estimated_ready_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
                               )}
@@ -444,7 +473,7 @@ export function KitchenBoard({
                           )}
                           <ul className="divide-y divide-ink-100">
                             {rows.map((row) => (
-                              <li key={row.order_item_id} className="flex items-start gap-3 px-4 py-3">
+                              <li key={row.order_item_id} className="staff-kitchen-item flex items-start gap-3 px-4 py-3">
                                 <span className="mt-0.5 min-w-7 rounded bg-ink-100 px-1.5 py-0.5 text-center text-sm font-semibold tabular text-ink-800">
                                   {row.quantity}
                                 </span>
@@ -544,11 +573,8 @@ export function KitchenBoard({
                               </button>
                             </div>
                           )}
-                          <div className="border-t border-ink-100 px-3 py-2 text-right">
-                            <details className="inline-block text-left">
-                              <summary className="cursor-pointer text-sm font-semibold text-ink-600">More actions</summary>
-                              <button type="button" className="btn-s mt-2 border border-ink-300 text-ink-700" onClick={() => printTicket(first.order_id)}>Print active KOT</button>
-                            </details>
+                          <div className="kds-print-row border-t border-ink-100 px-3 py-2">
+                            <button type="button" className="btn-s w-full border border-ink-300 text-ink-700" onClick={() => printTicket(first.order_id)}>Print KOT</button>
                           </div>
                         </article>
                       </li>
@@ -560,6 +586,7 @@ export function KitchenBoard({
           ))}
         </div>
       )}
+      </div>}
     </div>
   );
 }
@@ -577,6 +604,7 @@ function StationTab({
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${
         active
           ? 'bg-[var(--action)] text-[var(--on-action)]'
