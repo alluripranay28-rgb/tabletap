@@ -552,7 +552,7 @@ export function Worklist({
                   {mineHere && t.session_status === 'open' && !t.ordering_disabled && (
                     <Link href={`/waiter/order?table=${encodeURIComponent(t.table_id)}`} className="mt-2 flex min-h-[44px] items-center justify-center rounded-lg border border-ink-300 px-3 py-2 text-center text-sm font-semibold surface">Take order</Link>
                   )}
-                  {mineHere && t.session_status === 'open' && t.session_id && (
+                  {t.waiter_id === staffId && t.session_status === 'open' && t.session_id && (
                     <button type="button" disabled={!canRequestBill || busyKeys.has(billKey)}
                       onClick={() => void run(billKey, async () => {
                         await requestBill(supabase, t.session_id!);
