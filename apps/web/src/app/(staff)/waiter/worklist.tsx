@@ -548,7 +548,7 @@ export function Worklist({
                     </p>
                   )}
                   {t.waiter_id === null && t.session_status && <span className="mt-1 block text-xs text-ink-500">Unassigned</span>}
-                  {awaitingBill(t) && <p className="mt-2 text-xs font-semibold text-ink-700">Bill requested · cashier notified</p>}
+                  {awaitingBill(t) && <p className="mt-2 text-xs font-semibold text-ink-700">Bill requested · awaiting payment</p>}
                   {mineHere && t.session_status === 'open' && !t.ordering_disabled && (
                     <Link href={`/waiter/order?table=${encodeURIComponent(t.table_id)}`} className="mt-2 flex min-h-[44px] items-center justify-center rounded-lg border border-ink-300 px-3 py-2 text-center text-sm font-semibold surface">Take order</Link>
                   )}
