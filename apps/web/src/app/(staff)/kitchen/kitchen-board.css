@@ -3,10 +3,7 @@
 .kds-toolbar { display: grid; gap: 12px; margin-bottom: 12px; }
 .kds-title-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .kds-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.kds-printer-tools { position: relative; }
-.kds-printer-tools summary { list-style: none; display: flex; align-items: center; justify-content: center; }
-.kds-printer-tools summary::-webkit-details-marker { display: none; }
-.kds-printer-body { position: absolute; right: 0; top: calc(100% + 6px); width: min(340px, 82vw); z-index: 30; }
+.kds-printer-body { min-width: 0; width: 100%; }
 .kds-view-tabs { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 6px; border-radius: 14px; background: var(--color-ink-100); padding: 5px; }
 .kds-view-tabs button { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 10px; min-width: 0; border-radius: 10px; font-size: 14px; font-weight: 650; color: var(--color-ink-600); }
 .kds-view-tabs button[aria-pressed=true] { background: var(--surface); color: var(--color-ink-900); box-shadow: 0 1px 4px #0002; outline: 1px solid var(--color-ink-200); }
@@ -31,7 +28,7 @@
   .kds-board { width: 100%; }
   .kds-toolbar { gap: 9px; }
   .kds-tools { width: 100%; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; }
-  .kds-tools > button, .kds-printer-tools summary { min-height: 44px; min-width: 0; font-size: 11px; padding: 4px; white-space: normal; text-align: center; line-height: 1.15; }
+  .kds-tools > button { min-height: 44px; min-width: 0; font-size: 11px; padding: 4px; white-space: normal; text-align: center; line-height: 1.15; }
   .kds-status-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
   .kds-status-button { padding: 7px 8px; min-height: 62px; }
   .kds-status-button[data-tone=overdue] { grid-column: span 2; }
@@ -46,4 +43,15 @@
 }
 @media (min-width:768px) and (max-width:1023px) {
   .kds-ticket-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); max-height:none; overflow:visible; }
+}
+
+/* Touch devices use one vertical scrolling surface. Avoid a nested lane or
+   sideways station scroller retaining the current gesture during tab changes. */
+@media screen and (max-width: 767px), screen and (pointer: coarse) {
+  .kds-board { overflow-anchor: none; }
+  .kds-station-row { flex-wrap: wrap; }
+  .kds-board .kds-stations { flex: 1 1 100%; flex-wrap: wrap; overflow: visible; overscroll-behavior: auto; }
+  .kds-stations > button { white-space: normal; max-width: 100%; }
+  .kds-board .kds-ticket-list { max-height: none; overflow: visible; overscroll-behavior: auto; }
+  .kds-board :where(.kds-ticket, .kds-stations > button, .kds-status-button) { transition: none; animation: none; }
 }

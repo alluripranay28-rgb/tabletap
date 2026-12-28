@@ -32,7 +32,7 @@ async function printTicket(ticket:Ticket,kot=false){
  await finish();
 }
 
-export function TakeawayTickets({mode,branchId,refreshKey,onDone,onActiveCount}:{mode:TicketMode;branchId:string;refreshKey:number;onDone:()=>void;onActiveCount?:(count:number|null)=>void}){
+export function TakeawayTickets({mode,branchId,refreshKey,onDone,onActiveCount,visible=true}:{mode:TicketMode;branchId:string;refreshKey:number;onDone:()=>void;onActiveCount?:(count:number|null)=>void;visible?:boolean}){
  const [client]=useState(createClient);const [tickets,setTickets]=useState<Ticket[]>([]);const [err,setErr]=useState('');const [busy,setBusy]=useState(false);const [history,setHistory]=useState(false);const [attempt,setAttempt]=useState(0);
  const [selected,setSelected]=useState<string|null>(null);const [method,setMethod]=useState<'upi'|'card'|'cash'>('cash');const [reference,setReference]=useState('');const [received,setReceived]=useState('');const [confirmed,setConfirmed]=useState(false);const [reject,setReject]=useState<string|null>(null);const [reason,setReason]=useState('');
  const lock=useRef(false);
@@ -52,6 +52,7 @@ export function TakeawayTickets({mode,branchId,refreshKey,onDone,onActiveCount}:
  const chosen=tickets.find(t=>t.id===selected);const cash=parseRupeesToPaise(received);
  const paymentValid=!!chosen&&(method==='cash'?cash!==null&&cash>=chosen.total_paise:confirmed&&reference.trim().length>=4&&(method!=='upi'||!!chosen.upi_vpa));
  function print(t:Ticket,kot=false){void printTicket(t,kot).catch(e=>setErr(e instanceof Error?e.message:'Print failed'));}
+ if(!visible)return null;
  return <Card title={mode==='kitchen'?'Takeaway kitchen tickets':'Takeaway tickets'}>
   <AndroidPrinterSetup kind="kitchen"/>{mode==='cashier'&&<AndroidPrinterSetup kind="billing"/>}
   <div className="mb-3 flex flex-wrap gap-2"><button className={button} type="button" onClick={()=>setHistory(false)} aria-pressed={!history}>Active</button>{mode==='cashier'&&<button className={button} type="button" onClick={()=>setHistory(true)} aria-pressed={history}>Recent completed</button>}<button className={button} type="button" onClick={()=>setAttempt(n=>n+1)}>Refresh</button></div>

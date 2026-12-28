@@ -118,6 +118,7 @@ export function KitchenBoard({
   const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [printerOpen, setPrinterOpen] = useState(false);
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -334,20 +335,21 @@ export function KitchenBoard({
             <button type="button" onClick={() => { setError(null); void refresh().catch(() => setError("Could not refresh the kitchen queue.")); }} className="btn-s border border-ink-300 text-ink-700">Refresh</button>
             <button type="button" onClick={() => void loadHistory()} className="btn-s border border-ink-300 text-ink-700">History</button>
             <button type="button" onClick={() => void toggleFullscreen()} className="btn-s border border-ink-300 text-ink-700">{fullscreen ? 'Exit Full Screen' : 'Full Screen'}</button>
-            <details className="kds-printer-tools">
-              <summary className="btn-s cursor-pointer border border-ink-300 text-ink-700">Printer</summary>
-              <div className="kds-printer-body surface rounded-xl border border-ink-200 p-3 shadow-lg">
-                <AndroidPrinterSetup kind="kitchen"/>
-                <p className="text-xs text-ink-500">Android printer setup is available in the printer-enabled app. Other devices use browser printing.</p>
-              </div>
-            </details>
+            <button type="button" aria-expanded={printerOpen} aria-controls="kds-printer-panel"
+              onClick={() => setPrinterOpen(open => !open)} className="btn-s border border-ink-300 text-ink-700">{printerOpen ? 'Close Printer' : 'Printer'}</button>
           </div>
         </div>
+        {printerOpen && (
+          <section id="kds-printer-panel" className="kds-printer-body surface rounded-xl border border-ink-200 p-3">
+            <AndroidPrinterSetup kind="kitchen"/>
+            <p className="text-xs text-ink-500">Android printer setup is available in the printer-enabled app. Other devices use browser printing.</p>
+          </section>
+        )}
         <div className="kds-view-tabs" aria-label="Kitchen order type">
-          <button type="button" aria-pressed={kitchenView==='dine-in'} onClick={()=>setKitchenView('dine-in')}>
+          <button type="button" aria-pressed={kitchenView==='dine-in'} onClick={()=>{setPrinterOpen(false);setKitchenView('dine-in');}}>
             <span>Dine-in</span><strong>{optimistic.length}</strong><span className="kds-tab-unit">items</span>
           </button>
-          <button type="button" aria-pressed={kitchenView==='takeaway'} onClick={()=>setKitchenView('takeaway')}>
+          <button type="button" aria-pressed={kitchenView==='takeaway'} onClick={()=>{setPrinterOpen(false);setKitchenView('takeaway');}}>
             <span>Takeaway</span><strong>{takeawayCount===null?'—':takeawayCount}</strong><span className="kds-tab-unit">tickets</span>
           </button>
         </div>
@@ -371,19 +373,17 @@ export function KitchenBoard({
           </li>)}</ul>}
       </section>}
 
-      {/* Keep both queues mounted so takeaway refreshes even while dine-in is visible. */}
-      <div hidden={kitchenView!=='takeaway'}>
-        <TakeawayTickets mode="kitchen" branchId={branchId} refreshKey={takeawayRefresh} onDone={()=>void refresh()} onActiveCount={setTakeawayCount}/>
-      </div>
-      <div hidden={kitchenView!=='dine-in'}>
+      {/* Keep takeaway data and counts live, but do not retain a hidden interactive DOM. */}
+      <TakeawayTickets mode="kitchen" visible={kitchenView==='takeaway'} branchId={branchId} refreshKey={takeawayRefresh} onDone={()=>void refresh()} onActiveCount={setTakeawayCount}/>
+      {kitchenView==='dine-in' && <div>
       <div className="kds-station-row">
         <span className="shrink-0 text-xs font-semibold text-ink-600">Station</span>
         <div className="kds-stations flex min-w-0 gap-1 overflow-x-auto">
-          <StationTab active={station === 'all'} onClick={() => setStation('all')}>
+          <StationTab active={station === 'all'} onClick={() => { setPrinterOpen(false); setStation('all'); }}>
             All ({optimistic.length})
           </StationTab>
           {stations.map((s) => (
-            <StationTab key={s.id} active={station === s.id} onClick={() => setStation(s.id)}>
+            <StationTab key={s.id} active={station === s.id} onClick={() => { setPrinterOpen(false); setStation(s.id); }}>
               {s.name} ({optimistic.filter((r) => r.station_id === s.id).length})
             </StationTab>
           ))}
@@ -397,7 +397,7 @@ export function KitchenBoard({
           ['ready', 'Ready', summary.ready, 'text-ok'],
           ['overdue', 'Overdue', summary.overdue, 'text-err'],
         ] as const).map(([key, label, count, tone]) => (
-          <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}
+          <button key={key} type="button" aria-pressed={filter === key} onClick={() => { setPrinterOpen(false); setFilter(key); }}
             className="kds-status-button" data-tone={key}>
             <span className="text-xs font-semibold text-ink-600">{label}</span>
             <span className={`block text-2xl font-bold tabular ${tone}`}>{count}</span>
@@ -586,7 +586,7 @@ export function KitchenBoard({
           ))}
         </div>
       )}
-      </div>
+      </div>}
     </div>
   );
 }
