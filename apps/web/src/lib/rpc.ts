@@ -741,3 +741,15 @@ export const markItemComplimentary = (client: SupabaseClient, itemId: string, re
     p_item_id: itemId,
     p_reason: reason,
   });
+
+
+export const setCashierBillHold = (client: SupabaseClient, invoiceId: string, hold: boolean) =>
+  call<{ held: boolean }>(client, 'set_cashier_bill_hold', {
+    p_invoice_id: invoiceId, p_hold: hold,
+  });
+
+export const recordCardPayment = (client: SupabaseClient, invoiceId: string, expectedPaise: number, reference: string, splitId?: string) =>
+  call<{ payment_id: string; already: boolean; invoice_status: string; balance_paise: number }>(client, 'record_card_payment', {
+    p_invoice_id: invoiceId, p_expected_paise: expectedPaise,
+    p_terminal_reference: reference, p_split_id: splitId ?? null,
+  });

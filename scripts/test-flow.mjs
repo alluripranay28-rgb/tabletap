@@ -7668,6 +7668,113 @@ await test('the sweep is still a net, and finds nothing the trigger already did'
   await db.query(`delete from push_subscriptions where endpoint = $1`, [probe2]);
 });
 
+// --- Cashier workflow (0112) -----------------------------------------------
+console.log('\nCashier workflow');
+let cardBill, cardSplitBill;
+await test('cashier hold is shared queue metadata, never a financial change', async () => {
+  cardBill = await billedTable([{item_id:'88888888-0000-0000-0000-000000000002',quantity:1}], 'cashier-card-0112');
+  await actAs(AUTH.cashier);
+  const hold = await one('select set_cashier_bill_hold($1,true) as r',[cardBill.invoiceId]);
+  assertEq(hold.r.held,true,'held');
+  const row=await one('select cashier_held_at,balance_paise,status from v_cashier_queue where invoice_id=$1',[cardBill.invoiceId]);
+  assert(row.cashier_held_at,'shared hold timestamp');
+  assertEq(row.balance_paise,cardBill.total,'unchanged total');
+  assertEq(row.status,'issued','unchanged status');
+  await actAs(RIVAL_AUTH);
+  await expectError(()=>db.query('select set_cashier_bill_hold($1,false)',[cardBill.invoiceId]),'not permitted','cross tenant hold denied');
+  await actAs(AUTH.cashier);
+  await db.query('select set_cashier_bill_hold($1,false)',[cardBill.invoiceId]);
+  assertEq((await one('select cashier_held_at from v_cashier_queue where invoice_id=$1',[cardBill.invoiceId])).cashier_held_at,null,'resumed');
+});
+await test('card recording requires cashier authority, exact amount and verified terminal reference',async()=>{
+  await actAsGuest(cardBill.sessionId);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total]),'permission denied','guest blocked');
+  await actAs(RIVAL_AUTH);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total]),'not permitted','tenant blocked');
+  await actAs(AUTH.kitchen);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total]),'payment.collect_cash','permission blocked');
+  await actAs(AUTH.waiter1);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total]),'bill.generate','waiter cannot record terminal payments');
+  await actAs(AUTH.cashier);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'X')",[cardBill.invoiceId,cardBill.total]),'terminal transaction reference','reference required');
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total-1]),'Amount changed','stale balance blocked');
+  const upi=await one('select create_upi_payment_request($1) as p',[cardBill.invoiceId]);
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardBill.invoiceId,cardBill.total]),'Resolve outstanding','live UPI is not silently cancelled');
+  await db.query("select verify_payment($1,false,null,'No credit, guest chose card')",[upi.p.payment_id]);
+  const done=await one("select record_card_payment($1,$2,'TEST-CARD-0112') as r",[cardBill.invoiceId,cardBill.total]);
+  assertEq(done.r.invoice_status,'paid','settled');
+  assertEq(done.r.balance_paise,0,'no balance');
+  const again=await one("select record_card_payment($1,$2,'test-card-0112') as r",[cardBill.invoiceId,cardBill.total]);
+  assertEq(again.r.already,true,'idempotent retry');
+  assertEq(again.r.payment_id,done.r.payment_id,'same payment');
+  await actAsService();
+  const rc=await one('select payment_methods from receipts where invoice_id=$1',[cardBill.invoiceId]);
+  assert(rc.payment_methods.includes('card'),'real receipt created by normal settlement');
+  assertEq((await one("select count(*) n from payments where invoice_id=$1 and status='verified'",[cardBill.invoiceId])).n,1,'one payment');
+});
+await test('card split is bounded, blocks pending cash, and cannot reuse reference across invoices',async()=>{
+  cardSplitBill=await billedTable([{item_id:'88888888-0000-0000-0000-000000000002',quantity:2}], 'cashier-split-card-0112');
+  await actAs(AUTH.cashier);
+  const ss=(await one("select split_invoice($1,'equal',2) as r",[cardSplitBill.invoiceId])).r.splits;
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-0112')",[cardSplitBill.invoiceId,cardSplitBill.total]),'already been recorded','reuse denied');
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-SPLIT-0112')",[cardSplitBill.invoiceId,cardSplitBill.total]),'specific split','unsplit debit refused');
+  const req=(await one('select request_cash_payment($1,$2) as r',[cardSplitBill.invoiceId,ss[0].id])).r;
+  await expectError(()=>db.query("select record_card_payment($1,$2,'TEST-CARD-SPLIT-0112',$3)",[cardSplitBill.invoiceId,Number(ss[1].amount_paise),ss[1].id]),'Resolve outstanding','pending cash cannot be bypassed');
+  await db.query('select confirm_cash_collection($1,$2)',[req.cash_collection_id,Number(ss[0].amount_paise)]);
+  const result=await one("select record_card_payment($1,$2,'TEST-CARD-SPLIT-0112',$3) as r",[cardSplitBill.invoiceId,Number(ss[1].amount_paise),ss[1].id]);
+  assertEq(result.r.invoice_status,'paid','cash + card settlement');
+  await actAsService();
+  const rc=await one('select payment_methods from receipts where invoice_id=$1',[cardSplitBill.invoiceId]);
+  assert(rc.payment_methods.includes('cash')&&rc.payment_methods.includes('card'),'combined receipt methods');
+});
+
+// --- Standalone takeaway POS -------------------------------------------------
+console.log('\nStandalone takeaway POS');
+let takeaway;
+const takeawayRequest='01130000-0000-4000-8000-000000000001';
+const takeawayItem='88888888-0000-0000-0000-000000000002';
+await test('takeaway has branch authorization, server prices and no dining table allocation',async()=>{
+  await actAsService();
+  // Earlier closing tests deliberately closed this disposable test day.
+  await db.query('delete from daily_closings where branch_id=$1',[BRANCH]);
+  await db.query('update branches set ordering_paused=false where id=$1',[BRANCH]);
+  await db.query("update menu_items set is_active=true,is_available=true,unavailable_until=null,available_from=null,available_to=null,available_days='{0,1,2,3,4,5,6}' where id=$1",[takeawayItem]);
+  await db.query("update menu_categories set is_active=true,is_paused=false,available_from=null,available_to=null,available_days='{0,1,2,3,4,5,6}' where id=(select category_id from menu_items where id=$1)",[takeawayItem]);
+  const before=await one('select count(*) n from dining_sessions where branch_id=$1',[BRANCH]);
+  const cart=JSON.stringify([{item_id:takeawayItem,quantity:1,unit_price_paise:1}]);
+  await actAs(AUTH.waiter1);
+  await expectError(()=>db.query('select create_takeaway_order($1,$2,$3::jsonb)',[BRANCH,takeawayRequest,cart]),'Not permitted','waiter denied');
+  await actAs(RIVAL_AUTH);
+  await expectError(()=>db.query('select create_takeaway_order($1,$2,$3::jsonb)',[BRANCH,takeawayRequest,cart]),'Not permitted','foreign branch denied');
+  await actAs(AUTH.cashier);
+  takeaway=(await one('select create_takeaway_order($1,$2,$3::jsonb) r',[BRANCH,takeawayRequest,cart])).r;
+  assert(takeaway.total_paise>1,'server prices not client price');
+  const again=(await one('select create_takeaway_order($1,$2,$3::jsonb) r',[BRANCH,takeawayRequest,cart])).r;
+  assertEq(again.id,takeaway.id,'idempotent cart retry');
+  await actAsService();
+  assertEq((await one('select count(*) n from dining_sessions where branch_id=$1',[BRANCH])).n,before.n,'zero dining sessions created');
+});
+await test('takeaway requires kitchen preparation, verified payment and pickup',async()=>{
+  await actAs(AUTH.cashier);
+  await expectError(()=>db.query("select pay_takeaway($1,$2,'card','TA-TERM-0113')",[takeaway.id,takeaway.total_paise]),'must be ready','cannot pay before ready');
+  await expectError(()=>db.query("select transition_takeaway($1,'ready')",[takeaway.id]),'Not permitted','cashier cannot mark kitchen ready');
+  await actAs(AUTH.kitchen);
+  await expectError(()=>db.query("select transition_takeaway($1,'ready')",[takeaway.id]),'Invalid transition','no skipped preparation');
+  await db.query("select transition_takeaway($1,'preparing')",[takeaway.id]);
+  await db.query("select transition_takeaway($1,'ready')",[takeaway.id]);
+  await actAs(AUTH.cashier);
+  await expectError(()=>db.query("select transition_takeaway($1,'picked_up')",[takeaway.id]),'Invalid transition','unpaid pickup refused');
+  await expectError(()=>db.query("select pay_takeaway($1,$2,'card','TA-TERM-0113')",[takeaway.id,takeaway.total_paise-1]),'amount changed','stale total denied');
+  await expectError(()=>db.query("select pay_takeaway($1,$2,'card','TEST-CARD-0112')",[takeaway.id,takeaway.total_paise]),'Bank reference already recorded','dine-in credit cannot be reused');
+  await db.query("select pay_takeaway($1,$2,'card','TA-TERM-0113')",[takeaway.id,takeaway.total_paise]);
+  await db.query("select pay_takeaway($1,$2,'card','TA-TERM-0113')",[takeaway.id,takeaway.total_paise]);
+  await db.query("select transition_takeaway($1,'picked_up')",[takeaway.id]);
+  await actAsService();
+  assertEq((await one('select count(*) n from takeaway_payments where order_id=$1',[takeaway.id])).n,1,'one payment only');
+  assertEq((await one('select status from takeaway_orders where id=$1',[takeaway.id])).status,'picked_up','picked up');
+  assert((await one("select collected_paise from v_daily_collections where branch_id=$1 and method='card' order by business_date desc limit 1",[BRANCH])).collected_paise>=takeaway.total_paise,'combined collection totals');
+});
+
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);
 
 if (failed) {

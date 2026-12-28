@@ -50,6 +50,15 @@ export default async function CashierPage() {
       initialPayments={(payments.data ?? []) as PaymentRow[]}
       initialCash={(cash.data ?? []) as CashRow[]}
       canOverride={identity ? can(identity, 'bill.override_eligibility') : false}
+      permissions={{
+        discount: can(identity, 'bill.discount'),
+        void: can(identity, 'bill.void'),
+        card: can(identity, 'payment.collect_cash') && can(identity, 'bill.generate'),
+        transfer: can(identity, 'table.transfer'),
+        merge: can(identity, 'table.merge'),
+        shift: can(identity, 'ops.manage_shift'),
+      }}
     />
   );
 }
+
