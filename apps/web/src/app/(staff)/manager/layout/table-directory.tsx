@@ -7,13 +7,14 @@ import { createClient } from '@/lib/supabase/client';
 import { Card, EmptyState, Pill } from '@/components/ui';
 import { useRealtimeFeed } from '@/lib/realtime';
 import { useRefreshQueue } from '@/lib/use-refresh-queue';
+import { canPauseTableOrdering } from '../../owner/dashboard-data';
 
 type Table = {id:string;label:string;zone:string|null;seats:number;state:string;is_active:boolean;ordering_disabled:boolean;current_session_id:string|null};
 type Form = {label:string;zone:string;seats:string;count:string};
 const blank:Form={label:'',zone:'Indoor',seats:'4',count:'1'};
 
 export function TableDirectory({branchId, restaurantId}:{branchId:string;restaurantId:string}) {
-  const supabase=useMemo(createClient,[]);
+  const supabase=useMemo(() => createClient(), []);
   const router=useRouter();
   const [rows,setRows]=useState<Table[]>([]);
   const [loaded,setLoaded]=useState(false);
@@ -70,7 +71,7 @@ export function TableDirectory({branchId, restaurantId}:{branchId:string;restaur
   }
   async function toggle(t:Table){
     if(busy)return;
-    if(t.current_session_id||t.state!=='available'){setError('Only free tables can change ordering availability here.');return;}
+    if(!canPauseTableOrdering(t)){setError('Only free tables can change ordering availability here.');return;}
     setBusy(true);setError('');setNote('');
     try{
       const {data,error}=await supabase.from('restaurant_tables').update({ordering_disabled:!t.ordering_disabled})
@@ -111,7 +112,7 @@ export function TableDirectory({branchId, restaurantId}:{branchId:string;restaur
         <p className="text-sm text-ink-600">{t.seats} seats · {t.zone||'No section'}</p>
         <div className="flex flex-wrap gap-2 mt-3">
           <button type="button" disabled={busy} className="owner-action" onClick={()=>start('edit',t)}>Edit</button>
-          <button type="button" disabled={busy||!!t.current_session_id||t.state!=='available'} className="owner-action" onClick={()=>void toggle(t)}>{t.ordering_disabled?'Enable':'Disable'}</button>
+          <button type="button" disabled={busy||!canPauseTableOrdering(t)} className="owner-action" onClick={()=>void toggle(t)}>{t.ordering_disabled?'Enable':'Disable'}</button>
           <Link className="owner-action" href="/settings">QR</Link>
         </div>
       </div>)}

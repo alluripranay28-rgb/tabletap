@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { aggregateDailySales } from './dashboard-data';
 import { createClient } from '@/lib/supabase/server';
 import { can, getStaffIdentity } from '@/lib/auth';
 import { Card, EmptyState, Money, Stat } from '@/components/ui';
@@ -11,6 +13,8 @@ export const dynamic = 'force-dynamic';
 /** Owner dashboard (modules 37, 47, 66). */
 export default async function OwnerPage() {
   const identity = await getStaffIdentity();
+  if (!identity) redirect('/login');
+  if (identity.role !== 'owner') redirect('/');
   const supabase = await createClient();
 
   // One clock reading for the whole render. Date.now() called inside the
@@ -79,7 +83,7 @@ export default async function OwnerPage() {
     supabase.from('branches').select('id, name').eq('is_active', true).order('name'),
   ]);
 
-  const days = week ?? [];
+  const days = aggregateDailySales(week ?? []);
   const todayRow = days.find((d) => d.business_date === today);
 
   const byMethod = new Map<string, number>();
@@ -111,6 +115,18 @@ export default async function OwnerPage() {
   const avgPrepLabel =
     avgPrep === null ? '—' : avgPrep === 0 ? 'under a minute' : `${avgPrep} min`;
 
+  const salesChart = (
+    <Card title="Sales, last 7 days">
+          <Cols
+            rows={Array.from({ length: 7 }, (_, n) => {
+              const date = dayBefore(6 - n);
+              const row = days.find((d) => d.business_date === date);
+              return [date.slice(8), Number(row?.total_paise ?? 0)] as [string, number];
+            })}
+          />
+        </Card>
+  );
+
   return (
     <div className="staff-dashboard space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -122,25 +138,14 @@ export default async function OwnerPage() {
         </div>
       </div>
 
-      {/* .stats — auto-fill from 150px, 10px gap, so nine of these wrap to
-          the width they are given instead of to a column count we guessed. */}
       <div className="staff-stats owner-kpis">
         <Stat label="Collected today" value={<Money paise={Number(todayRow?.collected_paise ?? 0)} />} />
         <Stat label="Paid orders today" value={todayRow?.paid_invoices ?? 0} />
-        <Stat label="Average order value" value={<Money paise={Number(todayRow?.average_order_paise ?? 0)} />} />
         <Stat label="Occupied tables" value={occupied} />
-        <Stat label="Available tables" value={available} />
-        <Stat label="Pending orders" value={pendingItems ?? 0} />
         <Stat label="Pending payments" value={unpaid} />
-        <Stat label="Google review taps" value={reviewTaps ?? 0} hint="last 30 days" />
-        <Stat
-          label="Average preparation"
-          value={avgPrepLabel}
-          hint={avgPrep === null ? 'nothing timed yet' : undefined}
-        />
       </div>
 
-      {identity?.role === 'owner' && <OwnerLive branches={branches ?? []} initialBranchId={identity.branchId} />}
+      {identity?.role === 'owner' && <OwnerLive branches={branches ?? []} initialBranchId={identity.branchId} salesChart={salesChart} />}
 
       {identity?.role === 'owner' && <Card title="Quick actions">
         <div className="owner-quick-links">
@@ -152,6 +157,14 @@ export default async function OwnerPage() {
           ].map(([href,label]) => <Link key={href} href={href} className="owner-action">{label}</Link>)}
         </div>
       </Card>}
+
+      <div className="staff-stats owner-kpis">
+        <Stat label="Average order value" value={<Money paise={Number(todayRow?.average_order_paise ?? 0)} />} />
+        <Stat label="Available tables" value={available} />
+        <Stat label="Pending orders" value={pendingItems ?? 0} />
+        <Stat label="Google review taps" value={reviewTaps ?? 0} hint="last 30 days" />
+        <Stat label="Average preparation" value={avgPrepLabel} hint={avgPrep === null ? 'nothing timed yet' : undefined} />
+      </div>
 
       {canDecide && identity && (
         <div id="approvals"><Approvals branchId={identity.branchId ?? ''} initialRows={(approvals ?? []) as ApprovalRow[]} /></div>
@@ -172,15 +185,7 @@ export default async function OwnerPage() {
           <HBars rows={[...byMethod.entries()]} empty="Nothing collected yet." />
         </Card>
 
-        <Card title="Sales, last 7 days">
-          <Cols
-            rows={Array.from({ length: 7 }, (_, n) => {
-              const date = dayBefore(6 - n);
-              const row = days.find((d) => d.business_date === date);
-              return [date.slice(8), Number(row?.total_paise ?? 0)] as [string, number];
-            })}
-          />
-        </Card>
+        
       </div>
 
       <Card title="Staff" action={can(identity, 'staff.manage') ? (

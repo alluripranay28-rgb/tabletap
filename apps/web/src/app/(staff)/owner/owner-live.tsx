@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Card, EmptyState, Money, StatusPill } from '@/components/ui';
 import { createClient } from '@/lib/supabase/client';
@@ -10,9 +10,9 @@ type Branch = { id: string; name: string };
 type Floor = { table_id: string; label: string; zone: string | null; state: string; ordering_disabled: boolean; session_id: string | null; running_total_paise: number };
 type Item = { order_item_id: string; order_number: number; table_label: string; item_name_snapshot: string; quantity: number; status: string; age_minutes: number; minutes_overdue: number };
 type Bill = { invoice_id: string; status: string; balance_paise: number };
-export function OwnerLive({ branches, initialBranchId }: { branches: Branch[]; initialBranchId: string | null }) {
+export function OwnerLive({ branches, initialBranchId, salesChart }: { branches: Branch[]; initialBranchId: string | null; salesChart: ReactNode }) {
   const [branchId,setBranchId] = useState(branches.find(b => b.id === initialBranchId)?.id ?? branches[0]?.id ?? '');
-  if (!branchId) return <EmptyState title="No active restaurant branch" />;
+  if (!branchId) return <>{salesChart}<EmptyState title="No active restaurant branch" /></>;
   return <section className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-lg font-semibold text-ink-900">Live operations</h2>
@@ -22,11 +22,11 @@ export function OwnerLive({ branches, initialBranchId }: { branches: Branch[]; i
         </select>
       </label>
     </div>
-    <LiveBranch key={branchId} branchId={branchId} />
+    <LiveBranch key={branchId} branchId={branchId} salesChart={salesChart} />
   </section>;
 }
-function LiveBranch({branchId}: {branchId:string}) {
-  const supabase = useMemo(createClient, []);
+function LiveBranch({branchId, salesChart}: {branchId:string; salesChart:ReactNode}) {
+  const supabase = useMemo(() => createClient(), []);
   const [floor,setFloor]=useState<Floor[]>([]);
   const [items,setItems]=useState<Item[]>([]);
   const [bills,setBills]=useState<Bill[]>([]);
@@ -58,13 +58,7 @@ function LiveBranch({branchId}: {branchId:string}) {
     </div>
     {error && <p role="alert" className="text-sm text-err">{error}</p>}
     <div className="owner-dashboard-columns">
-      <Card title="Recent kitchen items" action={<Link href="/kitchen" className="owner-action">View kitchen</Link>}>
-        {!loaded ? <p className="text-sm text-ink-500">Connecting to live data…</p> : items.length===0 ? <EmptyState title="No active kitchen items" /> :
-          <ul className="divide-y divide-ink-200">{items.slice(0,6).map(item=><li key={item.order_item_id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-            <div><strong className="text-sm">#{item.order_number} · {item.item_name_snapshot} × {item.quantity}</strong><p className="text-xs text-ink-500">Table {item.table_label} · {item.age_minutes} min</p></div>
-            <StatusPill status={item.status} />
-          </li>)}</ul>}
-      </Card>
+      {salesChart}
       <Card title="Live restaurant floor" action={<Link href={'/manager/layout?branch='+encodeURIComponent(branchId)} className="owner-action">Manage tables</Link>}>
         {!loaded ? <p className="text-sm text-ink-500">Loading tables…</p> : floor.length===0 ? <EmptyState title="No active tables" /> :
           <div className="owner-table-grid">{floor.map(t=><div className="owner-table-tile" key={t.table_id} data-state={t.ordering_disabled?'disabled':t.state}>
@@ -73,6 +67,14 @@ function LiveBranch({branchId}: {branchId:string}) {
           </div>)}</div>}
       </Card>
     </div>
+    <div className="owner-dashboard-columns">
+      <Card title="Recent kitchen items" action={<Link href="/kitchen" className="owner-action">View kitchen</Link>}>
+        {!loaded ? <p className="text-sm text-ink-500">Connecting to live data…</p> : items.length===0 ? <EmptyState title="No active kitchen items" /> :
+          <ul className="divide-y divide-ink-200">{items.slice(0,6).map(item=><li key={item.order_item_id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+            <div><strong className="text-sm">#{item.order_number} · {item.item_name_snapshot} × {item.quantity}</strong><p className="text-xs text-ink-500">Table {item.table_label} · {item.age_minutes} min</p></div>
+            <StatusPill status={item.status} />
+          </li>)}</ul>}
+      </Card>
     <Card title="Needs attention">
       {!loaded ? <span className="text-sm text-ink-500">Waiting for live snapshot</span> : <div className="owner-quick-links">
         <Link className="owner-action" href="/cashier">{bills.length} unpaid bills · <Money paise={pending} /></Link>
@@ -81,5 +83,6 @@ function LiveBranch({branchId}: {branchId:string}) {
         <Link className="owner-action" href="/owner#approvals">Owner approvals</Link>
       </div>}
     </Card>
+    </div>
   </div>;
 }
