@@ -1,0 +1,36 @@
+/* The approved desktop layout is restricted to owner sessions and screens. */
+.owner-sidebar { display:none; }
+.owner-main { max-width: 1600px; margin-inline:auto; }
+.owner-action { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:9px 13px; border:1px solid var(--color-ink-200); border-radius:8px; background:var(--surface); font-size:13px; font-weight:600; }
+.owner-action:hover { border-color:var(--action); color:var(--action); }
+.owner-action-primary { background:var(--action); color:#fff; border-color:var(--action); }
+.owner-action-primary:hover { color:#fff; }
+.owner-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:12px; }
+.owner-dashboard-columns { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; }
+.owner-quick-links { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.owner-table-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(105px,1fr)); gap:8px; }
+.owner-table-tile { border:1px solid var(--color-ink-200); border-radius:8px; min-width:0; padding:12px 8px; text-align:center; display:flex; flex-direction:column; gap:4px; }
+.owner-table-tile[data-state="available"] { background:#e9f7ed; color:#246c3e; }
+.owner-table-tile[data-state="occupied"] { background:#fff2d8; color:#89620e; }
+.owner-table-tile[data-state="billing_pending"] { background:#fde9e6; color:#b42330; }
+.owner-table-tile[data-state="reserved"] { background:#e9f0fb; color:#275cb2; }
+.owner-table-tile[data-state="unavailable"],.owner-table-tile[data-state="disabled"] { background:#efeeeb; color:#625d55; }
+@media screen and (min-width:1024px) {
+  .owner-shell .staff-nav-slot { display:none; }
+  .owner-shell .staff-header-inner { max-width:none; padding-inline:28px; min-height:66px; }
+  .owner-workspace { display:grid; grid-template-columns:242px minmax(0,1fr); flex:1; align-items:start; }
+  .owner-sidebar { display:flex; flex-direction:column; gap:12px; position:sticky; top:66px; max-height:calc(100dvh - 66px); overflow:auto; background:var(--surface); border-right:1px solid var(--color-ink-200); min-height:calc(100dvh - 66px); padding:22px 14px; }
+  .owner-logo { font-size:24px; font-weight:800; letter-spacing:-.8px; display:flex; align-items:center; gap:10px; padding:0 6px 10px; }
+  .owner-logo span { background:var(--action); color:#fff; display:grid; place-items:center; width:38px; height:38px; border-radius:10px; }
+  .owner-restaurant { background:var(--color-ink-50); border:1px solid var(--color-ink-200); border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:3px; }
+  .owner-restaurant small { color:var(--color-ink-500); font-size:12px; }
+  .owner-group-label { font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:1px; color:var(--color-ink-500); padding:6px 10px; }
+  .owner-nav-link { display:flex; gap:10px; align-items:center; padding:9px 10px; font-size:13px; border-radius:8px; color:var(--color-ink-700); font-weight:600; }
+  .owner-nav-link span { min-width:18px; text-align:center; font-size:16px; }
+  .owner-nav-link:hover, .owner-nav-link.is-active { background:color-mix(in srgb,var(--action) 10%,var(--surface)); color:var(--action); }
+  .owner-main { padding:26px 28px; }
+  .owner-kpis { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .owner-dashboard-columns { grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); }
+  .owner-quick-links { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+@media print { .owner-sidebar { display:none !important; } .owner-workspace { display:block !important; } }

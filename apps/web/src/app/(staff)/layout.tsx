@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import './staff-mobile.css';
+import './owner/desktop.css';
+import { OwnerNav } from './owner/owner-nav';
 import { themeFor } from '@tabletap/shared';
 import { StaffNav } from '@/components/staff-nav';
 import { InstallApp } from '@/components/install-app';
@@ -96,7 +98,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
     // on a guest's own phone for ten minutes, and it is not the owner's to
     // make for their staff from a menu-appearance screen.
     <div
-      className="staff-shell flex min-h-dvh flex-col"
+      className={`staff-shell flex min-h-dvh flex-col ${identity.role === 'owner' ? 'owner-shell' : ''}`}
       style={
         {
           '--action': actionColour,
@@ -166,7 +168,15 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         </div>
       </header>
 
-      <main className="staff-content mx-auto w-full max-w-7xl flex-1 px-4 py-6">{children}</main>
+      {identity.role === 'owner' ? (
+        <div className="owner-workspace">
+          <OwnerNav restaurantName={identity.restaurantName} branchName={identity.branchName}
+            items={items.map((i) => ({ href: i.href, label: i.label }))} />
+          <main className="staff-content owner-main w-full min-w-0 flex-1 px-4 py-6">{children}</main>
+        </div>
+      ) : (
+        <main className="staff-content mx-auto w-full max-w-7xl flex-1 px-4 py-6">{children}</main>
+      )}
     </div>
   );
 }
