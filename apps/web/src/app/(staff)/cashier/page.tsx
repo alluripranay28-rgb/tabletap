@@ -35,7 +35,7 @@ export default async function CashierPage() {
     supabase
       .from('payments')
       .select('*')
-      .in('status', ['requested', 'awaiting_verification'])
+      .eq('status', 'awaiting_verification')
       .order('created_at', { ascending: true }),
     supabase
       .from('cash_collections')
