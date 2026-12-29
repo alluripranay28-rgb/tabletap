@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { can, getStaffIdentity } from '@/lib/auth';
 import { LayoutEditor, type LayoutTable } from '../layout-editor';
+import { TableDirectory } from './table-directory';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +31,7 @@ export default async function FloorLayoutPage({
   const asked = (await searchParams).branch;
   const branchId = asked ?? identity.branchId ?? (all.length === 1 ? all[0]!.id : null);
 
-  if (!branchId) {
+  if (!branchId || !all.some((b) => b.id === branchId)) {
     return (
       <main className="space-y-4">
         <h1 className="text-[22px] font-bold text-ink-900">Floor plan</h1>
@@ -59,7 +60,9 @@ export default async function FloorLayoutPage({
         <h1 className="text-[22px] font-bold text-ink-900">Floor plan</h1>
         <Link href="/manager" className="text-sm underline">Back to the floor</Link>
       </div>
-      <LayoutEditor
+      {identity.role === 'owner' && <TableDirectory branchId={branchId} restaurantId={identity.restaurantId} />}
+      <LayoutEditor key={(tables ?? []).map(t => t.id).join(',')}
+        
         tables={(tables ?? []) as LayoutTable[]}
         branchId={branchId}
         branchName={all.find((b) => b.id === branchId)?.name ?? 'this branch'}
