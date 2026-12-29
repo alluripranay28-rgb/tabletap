@@ -149,12 +149,12 @@ export default async function OwnerPage() {
 
       {identity?.role === 'owner' && <Card title="Quick actions">
         <div className="owner-quick-links">
-          {[
+          {([
             ['/manager', 'Live floor'], ['/manager/layout', 'Tables & QR'], ['/settings', 'QR design & review settings'],
             ['/menu', 'Manage menu'], ['/staff', 'Manage staff'], ['/cashier', 'Billing & POS'],
             ['/inventory', 'Inventory & expenses'], ['/reports', 'Analytics'], ['/diary', 'Reservations'],
             ['/closing', 'Day closing'], ['/attendance', 'Attendance'], ['/offers', 'Offers'],
-          ].map(([href,label]) => <Link key={href} href={href} className="owner-action">{label}</Link>)}
+          ] as const).map(([href,label]) => <Link key={href} href={href} className="owner-action">{label}</Link>)}
         </div>
       </Card>}
 
@@ -219,3 +219,4 @@ export default async function OwnerPage() {
     </div>
   );
 }
+

@@ -47,7 +47,7 @@ function LiveBranch({branchId, salesChart}: {branchId:string; salesChart:ReactNo
   },[supabase,branchId]);
   const refresh=useRefreshQueue(load);
   useEffect(() => { void refresh(); }, [refresh]);
-  const connection=useRealtimeFeed({scope:'branch',scopeId:branchId,snapshotOnly:true,onRecover:refresh,onEvent:() => {void refresh();}});
+  const {state:connection}=useRealtimeFeed({scope:'branch',scopeId:branchId,snapshotOnly:true,onRecover:refresh,onEvent:() => {void refresh();}});
   const overdue=items.filter(i=>Number(i.minutes_overdue)>0).length;
   const pending=bills.reduce((sum,b)=>sum+Number(b.balance_paise),0);
   return <div className="space-y-3">
@@ -86,3 +86,4 @@ function LiveBranch({branchId, salesChart}: {branchId:string; salesChart:ReactNo
     </div>
   </div>;
 }
+
