@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useRef, useState } from 'react';
 import { DeskFloor } from './desk-floor';
-import { buildDeskTiles, filterSession } from './desk-data';
+import { buildDeskTiles, filterSession, cashierEventTargets } from './desk-data';
 import { readDesk } from './desk-read';
 import { formatPaise, parseRupeesToPaise } from '@tabletap/shared';
 import { createClient } from '@/lib/supabase/client';
@@ -88,6 +88,9 @@ export function CashierBoard({
   // screen at once is how a cashier takes money against the wrong table.
   const [splitFor, setSplitFor] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  // Takeaway tickets have their own read path; do not wait for billing totals.
+  const [takeawayRefreshKey, setTakeawayRefreshKey] = useState(0);
+  const refreshTakeaway = useCallback(() => setTakeawayRefreshKey(k => k + 1), []);
   const [overrideFor, setOverrideFor] = useState<string | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
   const [received, setReceived] = useState<Record<string, string>>({});
@@ -110,7 +113,8 @@ export function CashierBoard({
   const seq = useRef(0);
   const readSnapshot = useCallback(async () => {
     const mine = ++seq.current;
-    const [q, a, p, c, d] = await Promise.all([
+    const deskRead = readDesk(supabase, branchId).catch(() => null);
+    const [q, a, p, c] = await Promise.all([
       supabase.from('v_cashier_queue').select('*').order('bill_requested_at', { ascending: true }),
       supabase
         .from('v_session_bill_preview')
@@ -123,14 +127,13 @@ export function CashierBoard({
       supabase
         .from('payments')
         .select('*')
-        .in('status', ['requested', 'awaiting_verification'])
+        .eq('status', 'awaiting_verification')
         .order('created_at', { ascending: true }),
       supabase
         .from('cash_collections')
         .select('id, invoice_id, session_id, amount_due_paise, requested_at, status')
         .eq('status', 'requested')
         .order('requested_at', { ascending: true }),
-      readDesk(supabase, branchId),
     ]);
     if (mine !== seq.current) return;
     // Bumped on every committed refresh so an open split panel re-reads with
@@ -140,11 +143,12 @@ export function CashierBoard({
     // same money twice.
     setRefreshKey((k) => k + 1);
     setSnapshotError(Boolean(q.error || a.error || p.error || c.error));
-    setDesk(previous=>({...d, floor:d.floor??previous.floor, branches:d.branches??previous.branches, totals:d.totals??previous.totals}));
     if (q.data) setQueue(q.data as QueueRow[]);
     if (a.data) setAwaiting(a.data as AwaitingRow[]);
     if (p.data) setPayments(p.data as PaymentRow[]);
     if (c.data) setCash(c.data as CashRow[]);
+    const d = await deskRead;
+    if (d && mine === seq.current) setDesk(previous=>({...d, floor:d.floor??previous.floor, branches:d.branches??previous.branches, totals:d.totals??previous.totals}));
   }, [supabase, branchId]);
 
   const refresh = useRefreshQueue(readSnapshot);
@@ -153,21 +157,13 @@ export function CashierBoard({
     scope: 'branch',
     scopeId: branchId,
     enabled: Boolean(branchId),
-    onRecover: refresh,
+    onRecover: () => { refreshTakeaway(); return refresh(); },
     snapshotOnly: true,
     onEvent: (event, replayed) => {
       if (replayed) return;
-      const key = event.event_key;
-      if (
-        key.startsWith('bill.') ||
-        key.startsWith('invoice.') ||
-        key.startsWith('payment.') ||
-        key.startsWith('item.') ||
-        key.startsWith('order.') ||
-        key.startsWith('table.') || key.startsWith('session.') || key.startsWith('shift.') || key.startsWith('cash.') || key.startsWith('cleaning.')
-      ) {
-        void refresh();
-      }
+      const targets = cashierEventTargets(event.event_key);
+      if (targets.tickets) refreshTakeaway();
+      if (targets.billing) void refresh();
     },
   });
 
@@ -213,7 +209,7 @@ export function CashierBoard({
         <div><h1>Billing desk</h1><p className="text-sm text-ink-500">{restaurantName}{branchName?' · '+branchName:''}</p></div>
         <div className="flex flex-wrap items-center gap-2">
           {branchId?<ConnectionBadge state={state}/>:<Pill tone="neutral">All accessible branches</Pill>}
-          <button type="button" className="cashier-desk-button" onClick={()=>void refresh()}>Refresh</button>
+          <button type="button" className="cashier-desk-button" onClick={()=>{refreshTakeaway();void refresh();}}>Refresh</button>
           <button type="button" className="rounded-lg bg-[var(--action)] text-[var(--on-action)] px-4 py-2 font-semibold" onClick={()=>setSection('takeaway')}>+ Takeaway order</button>
         </div>
       </div>
@@ -233,7 +229,7 @@ export function CashierBoard({
       </div>
       {snapshotError&&<p role="alert" className="rounded-lg border border-ink-200 p-3 text-sm text-err">Some billing data could not refresh. Last successful rows retained; recheck before collecting payment.</p>}
       {(section==='floor'||section==='history')&&<CounterTools mode={section} branchId={branchId} permissions={permissions} refreshKey={refreshKey} onDone={()=>void refresh()}/>}
-      {section==='takeaway'&&<TakeawayPos branchId={branchId} refreshKey={refreshKey} onDone={()=>void refresh()}/>}
+      {section==='takeaway'&&<TakeawayPos branchId={branchId} refreshKey={takeawayRefreshKey} onDone={()=>{refreshTakeaway();void refresh();}}/>}
       {section==='billing'&&<>
       <div className="staff-billing-filters flex flex-wrap gap-2">
         {([['all','All',awaiting.length+queue.length+claimed.length+cash.length],['requested','Bill requests',awaiting.length],['upi','UPI verification',claimed.length],['open','Open bills',queue.length],['cash','Cash requests',cash.length],['held','Held bills',held.length]] as const).map(([value,label,count])=><button key={value} type="button" aria-pressed={filter===value} onClick={()=>{choose(null);setFilter(value);}} className={`rounded-full border px-3 py-2 text-xs font-semibold ${filter===value?'bg-[var(--action)] text-[var(--on-action)]':'border-ink-300 text-ink-700'}`}>{label}{value!=='all'?' · '+count:''}</button>)}
