@@ -75,12 +75,14 @@ export function CardPaymentForm({ invoiceId, amount, splitId, onDone, onCancel }
   </div>;
 }
 
-export function BillActions({row,permissions,onClose,onDone,refreshKey}: {
-  row: QueueRow; permissions: BillPermissions; onClose:()=>void; onDone:()=>void; refreshKey:number;
+export type BillMode = 'review'|'discount'|'void'|'card';
+
+export function BillActions({row,permissions,onClose,onDone,refreshKey,inline=false,initialMode='review',onOpen}: {
+  row: QueueRow; permissions: BillPermissions; onClose:()=>void; onDone:()=>void; refreshKey:number; inline?:boolean; initialMode?:BillMode; onOpen?:(mode:BillMode)=>void;
 }) {
   const [client]=useState(createClient);
   const [data,setData]=useState<{invoice:Invoice;lines:Line[]}|null>(null);
-  const [mode,setMode]=useState<'review'|'discount'|'void'|'card'>('review');
+  const [mode,setMode]=useState<BillMode>(initialMode);
   const [kind,setKind]=useState<'percent'|'flat'>('percent');
   const [value,setValue]=useState('');
   const [reason,setReason]=useState('');
@@ -108,29 +110,31 @@ export function BillActions({row,permissions,onClose,onDone,refreshKey}: {
     finally{lock.current=false;setBusy(false);}
   }
   const amount=parseRupeesToPaise(value);
-  return <Sheet title={`Bill ${row.invoice_number}`} onClose={()=>{if(!busy)onClose();}}>
+  const content = <>
     {error&&<p role="alert" className="mb-3 text-sm text-err">{error}</p>}
     {message&&<p role="status" className="mb-3 text-sm text-ok">{message}</p>}
     {!data?<p className="text-sm text-ink-500">Loading invoice…</p>:<div className="space-y-3">
       <p className="font-semibold">{data.invoice.restaurant_name_snapshot}</p>
       <p className="text-xs text-ink-500">{data.invoice.table_label_snapshot} · {data.invoice.status}</p>
       <ul className="divide-y divide-ink-100">{data.lines.map((line,i)=><li key={i} className="flex justify-between gap-2 py-2 text-sm"><span>{line.quantity} × {line.description}{line.variant_description?' · '+line.variant_description:''}{line.addons_description?' · '+line.addons_description:''}</span><Money paise={line.total_paise}/></li>)}</ul>
-      <div className="grid grid-cols-2 gap-2 text-sm"><span>Tax</span><Money paise={data.invoice.tax_paise}/><span>Total</span><Money paise={data.invoice.total_paise}/><span>Paid</span><Money paise={data.invoice.paid_paise}/><strong>Balance</strong><Money paise={data.invoice.balance_paise}/></div>
+      <div className="grid grid-cols-2 gap-2 text-sm"><span>Gross subtotal</span><Money paise={data.invoice.gross_paise}/>{Number(data.invoice.bill_discount_paise)+Number(data.invoice.item_discount_paise)>0&&<><span>Discount</span><Money paise={Number(data.invoice.bill_discount_paise)+Number(data.invoice.item_discount_paise)}/></>}<span>Tax</span><Money paise={data.invoice.tax_paise}/>{Number(data.invoice.service_charge_paise)!==0&&<><span>Service charge</span><Money paise={data.invoice.service_charge_paise}/></>}{Number(data.invoice.rounding_paise)!==0&&<><span>Rounding</span><Money paise={data.invoice.rounding_paise}/></>}<strong>Total</strong><Money paise={data.invoice.total_paise}/><span>Paid</span><Money paise={data.invoice.paid_paise}/><strong>Balance due</strong><Money paise={data.invoice.balance_paise}/></div>
       {mode==='review'&&<div className="flex flex-wrap gap-2">
         <AndroidPrinterSetup kind="billing"/>
         <button type="button" className={button} onClick={()=>void printInvoice(data.invoice,data.lines).catch(e=>setError(e instanceof Error?e.message:'Print unavailable'))}>Print Bill</button>
-        {permissions.card&&row.open_splits===0&&row.balance_paise>0&&<button type="button" className={primary} onClick={()=>setMode('card')}>Card Payment</button>}
-        {permissions.discount&&<button type="button" className={button} onClick={()=>setMode('discount')}>Apply Discount</button>}
-        {permissions.void&&row.paid_paise===0&&<button type="button" className={button+' text-err'} onClick={()=>setMode('void')}>Cancel Bill</button>}
+        {permissions.card&&row.open_splits===0&&row.balance_paise>0&&<button type="button" className={primary} onClick={()=>inline?onOpen?.('card'):setMode('card')}>Card Payment</button>}
+        {permissions.discount&&<button type="button" className={button} onClick={()=>inline?onOpen?.('discount'):setMode('discount')}>Apply Discount</button>}
+        {permissions.void&&row.paid_paise===0&&<button type="button" className={button+' text-err'} onClick={()=>inline?onOpen?.('void'):setMode('void')}>Cancel Bill</button>}
       </div>}
-      {mode==='card'&&<CardPaymentForm key={data.invoice.balance_paise} invoiceId={row.invoice_id} amount={Number(data.invoice.balance_paise)} onDone={()=>{onDone();onClose();}} onCancel={()=>setMode('review')}/>}
-      {mode==='discount'&&<div className="space-y-2">
+      {mode!=='review'&&((mode==='card'&&(!permissions.card||row.open_splits!==0||row.balance_paise<=0))||(mode==='discount'&&!permissions.discount)||(mode==='void'&&(!permissions.void||row.paid_paise!==0)))&&<p role="alert" className="text-sm text-err">This action is no longer available for this invoice.</p>}
+      {mode==='card'&&permissions.card&&row.open_splits===0&&row.balance_paise>0&&<CardPaymentForm key={data.invoice.balance_paise} invoiceId={row.invoice_id} amount={Number(data.invoice.balance_paise)} onDone={()=>{onDone();onClose();}} onCancel={()=>setMode('review')}/>}
+      {mode==='discount'&&permissions.discount&&<div className="space-y-2">
         <label className="block text-sm">Discount type<select className={field} value={kind} onChange={e=>setKind(e.target.value as 'percent'|'flat')}><option value="percent">Percentage</option><option value="flat">Fixed ₹</option></select></label>
         <label className="block text-sm">{kind==='percent'?'Percentage':'Amount ₹'}<input className={field} inputMode="decimal" value={value} onChange={e=>setValue(e.target.value)}/></label>
         <label className="block text-sm">Required reason<input className={field} value={reason} onChange={e=>setReason(e.target.value)} maxLength={250}/></label>
         <div className="flex gap-2"><button type="button" className={primary} disabled={busy||amount===null||amount<=0||(kind==='percent'&&amount>10000)||reason.trim().length<3} onClick={()=>void mutate(async()=>{const r=await applyBillDiscount(client,row.invoice_id,kind,amount!,reason);return r.applied?'Discount applied.':'Discount sent for approval; the bill was not changed.';})}>Apply</button><button type="button" className={button} onClick={()=>setMode('review')}>Cancel</button></div>
       </div>}
-      {mode==='void'&&<div className="space-y-2"><p className="text-sm text-err">Void this unpaid invoice? The authorization and reason are recorded. Paid bills must use the correction/refund workflow.</p><label className="block text-sm">Required reason<input className={field} value={reason} maxLength={250} onChange={e=>setReason(e.target.value)}/></label><div className="flex gap-2"><button type="button" disabled={busy||reason.trim().length<3} className={primary} onClick={()=>void mutate(async()=>{await voidInvoice(client,row.invoice_id,reason);onClose();return 'Invoice voided.';})}>Confirm void</button><button type="button" className={button} onClick={()=>setMode('review')}>Cancel</button></div></div>}
+      {mode==='void'&&permissions.void&&row.paid_paise===0&&<div className="space-y-2"><p className="text-sm text-err">Void this unpaid invoice? The authorization and reason are recorded. Paid bills must use the correction/refund workflow.</p><label className="block text-sm">Required reason<input className={field} value={reason} maxLength={250} onChange={e=>setReason(e.target.value)}/></label><div className="flex gap-2"><button type="button" disabled={busy||reason.trim().length<3} className={primary} onClick={()=>void mutate(async()=>{await voidInvoice(client,row.invoice_id,reason);onClose();return 'Invoice voided.';})}>Confirm void</button><button type="button" className={button} onClick={()=>setMode('review')}>Cancel</button></div></div>}
     </div>}
-  </Sheet>;
+  </>;
+  return inline ? <div className="cashier-inline-invoice">{content}</div> : <Sheet title={`Bill ${row.invoice_number}`} onClose={()=>{if(!busy)onClose();}}>{content}</Sheet>;
 }
