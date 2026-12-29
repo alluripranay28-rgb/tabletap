@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { log } from './log.ts';
+import { postPublic } from './public-http.ts';
 
 type ClaimedPush = {
   record_id: string;
@@ -66,14 +67,9 @@ export async function pushPosSyncs(client: SupabaseClient): Promise<void> {
     try {
       // A bill is not worth hanging the whole sweep on: a POS that has not
       // answered in fifteen seconds is not going to.
-      const response = await fetch(row.base_url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(row.request_payload),
-        signal: AbortSignal.timeout(15_000),
-      });
-
-      const text = await response.text();
+      const response = await postPublic(row.base_url, 'pos', headers,
+        JSON.stringify(row.request_payload), 64 * 1024);
+      const text = response.text;
       let parsed: unknown = null;
       try {
         parsed = text ? JSON.parse(text) : null;
@@ -103,7 +99,7 @@ export async function pushPosSyncs(client: SupabaseClient): Promise<void> {
 
       await report(client, row, true, reference, parsed, null, null);
     } catch (cause) {
-      const reason = cause instanceof Error ? cause.message : String(cause);
+      const reason = cause instanceof Error && /timeout|abort/i.test(cause.message) ? 'timeout' : 'outbound_request_rejected';
       await report(client, row, false, null, null,
         reason.includes('timeout') || reason.includes('abort') ? 'timeout' : 'network',
         reason.slice(0, 500));

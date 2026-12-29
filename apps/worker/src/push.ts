@@ -4,10 +4,11 @@ import { env } from './env.ts';
 import { sendAndroidPush } from './fcm.ts';
 import { nativeVoiceForDelivery } from './native-voice.ts';
 import { log } from './log.ts';
+import { postPublic } from './public-http.ts';
 
 type Device = { id: string; endpoint: string; p256dh: string | null; auth: string | null; platform?: string };
 type Claimed = {
-  delivery_id: number;
+  delivery_id: number; claim_attempt: number;
   title: string; body: string | null; priority: number;
   deep_link: string | null; event_key: string | null;
   devices: Device[];
@@ -27,20 +28,30 @@ type Claimed = {
  * endpoints the push service says are finished.
  */
 export async function sendQueuedPush(client: SupabaseClient): Promise<void> {
-  if ((!env.vapidPublicKey || !env.vapidPrivateKey) && !process.env.GOOGLE_APPLICATION_CREDENTIALS) return; // not configured: see env.ts
+  if ((!env.vapidPublicKey || !env.vapidPrivateKey) && !process.env.GOOGLE_APPLICATION_CREDENTIALS) return;
+  // Do not lease a large backlog before we have capacity to attempt it.
+  let remaining = Math.max(1, Math.min(500, Math.floor(env.pushBatch) || 50));
+  while (remaining > 0) {
+    const limit = Math.min(remaining, 4);
+    const count = await sendBatch(client, limit);
+    if (count < limit) break;
+    remaining -= count;
+  }
+}
 
-  const { data, error } = await client.rpc('claim_push_batch', { p_limit: env.pushBatch });
+async function sendBatch(client: SupabaseClient, limit: number): Promise<number> {
+  const { data, error } = await client.rpc('claim_push_batch_phase7', { p_limit: limit });
   if (error) {
     log.error('could not claim push deliveries', { reason: error.message });
-    return;
+    return 0;
   }
   const batch = (data ?? []) as Claimed[];
-  if (batch.length === 0) return;
+  if (batch.length === 0) return 0;
 
   let sent = 0;
   let failed = 0;
 
-  for (const item of batch) {
+  await Promise.all(batch.map(async (item) => {
     const nativeVoice = item.devices.some(d => d.platform === 'android' && !d.p256dh && !d.auth)
       ? await nativeVoiceForDelivery(client, item.delivery_id) : null;
     const payload = JSON.stringify({
@@ -62,7 +73,9 @@ export async function sendQueuedPush(client: SupabaseClient): Promise<void> {
 
     // Each device is its own request; one dead tablet must not stop the
     // phone in the waiter's pocket from buzzing.
-    await Promise.all(item.devices.map(async (d) => {
+    // A bounded parallel group avoids one account creating unlimited sockets.
+    for (let offset = 0; offset < item.devices.length; offset += 8) {
+    await Promise.all(item.devices.slice(offset, offset + 8).map(async (d) => {
       try {
         if (d.platform === 'android' && !d.p256dh && !d.auth) {
           const result = await sendAndroidPush(d.endpoint, JSON.parse(payload), nativeVoice?.devices.includes(d.id) ? nativeVoice.voice : undefined);
@@ -76,9 +89,7 @@ export async function sendQueuedPush(client: SupabaseClient): Promise<void> {
           return;
         }
         const body = encrypt(payload, { p256dh: d.p256dh, auth: d.auth });
-        const res = await fetch(d.endpoint, {
-          method: 'POST',
-          headers: {
+        const res = await postPublic(d.endpoint, 'push', {
             'Content-Encoding': 'aes128gcm',
             'Content-Type': 'application/octet-stream',
             // Four weeks is the push services' maximum. A service request
@@ -89,9 +100,7 @@ export async function sendQueuedPush(client: SupabaseClient): Promise<void> {
             Urgency: item.priority <= 1 ? 'high' : 'normal',
             Authorization: vapidHeader(d.endpoint, env.vapidSubject,
               env.vapidPublicKey!, env.vapidPrivateKey!),
-          },
-          body: new Uint8Array(body),
-        });
+          }, new Uint8Array(body), 4096);
 
         if (res.status === 404 || res.status === 410) {
           // The subscription is finished, not failing. 0074 retires it.
@@ -103,36 +112,37 @@ export async function sendQueuedPush(client: SupabaseClient): Promise<void> {
         if (!res.ok) {
           bad.push(d.id);
           lastCode = String(res.status);
-          lastDetail = (await res.text().catch(() => '')).slice(0, 300);
+          lastDetail = 'push service rejected the delivery';
           return;
         }
         ok.push(d.id);
-      } catch (e) {
+      } catch {
         if (!(d.platform === 'android' && !d.p256dh && !d.auth)) bad.push(d.id);
         lastCode = 'network';
-        lastDetail = e instanceof Error ? e.message : String(e);
+        lastDetail = 'outbound delivery failed or was refused';
       }
     }));
+    }
 
     if (ok.length > 0) sent++; else failed++;
 
-    const { error: resultError } = await client.rpc('record_push_result', {
+    const { error: resultError } = await client.rpc('record_push_result_phase7', {
       p_delivery_id: item.delivery_id,
+      p_claim_attempt: item.claim_attempt,
       p_sent: ok.length,
       p_error_code: lastCode,
       p_error_detail: lastDetail,
       p_gone: gone,
       p_succeeded: ok,
+      p_failed: bad,
     });
     if (resultError) {
       log.error('could not record a push result', {
         delivery: item.delivery_id, reason: resultError.message,
       });
     }
-    if (bad.length > 0) {
-      await client.rpc('record_push_failures', { p_failed: bad });
-    }
-  }
+  }));
 
   log.info('push sent', { deliveries: batch.length, sent, failed });
+  return batch.length;
 }

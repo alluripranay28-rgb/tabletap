@@ -7835,6 +7835,57 @@ await test('takeaway requires kitchen preparation, verified payment and pickup',
 
 });
 
+
+// --- Phase 7 query and worker contracts (local database only) -------------------
+console.log('\nPhase 7 backend hardening');
+await test('consolidated reports preserve seven panel results, tenant isolation and financial masking', async () => {
+  for (const actor of [AUTH.owner, AUTH.manager, AUTH.waiter1, RIVAL_AUTH]) {
+    await actAs(actor);
+    const args = [WIDE[0],WIDE[1],'null::uuid'].join(',');
+    const r = (await one(`select report_dashboard_phase7(${args}) as r`)).r;
+    for (const [key,fn] of [['items','report_items'],['categories','report_categories'],
+      ['busy','report_busy'],['staff','report_staff'],['tables','report_tables']]) {
+      const check = await one(`select coalesce(jsonb_agg(to_jsonb(q)),'[]'::jsonb) as expected from ${fn}(${args}) q`);
+      assertEq(r[key].length,check.expected.length,key+' panel row count');
+      const normalize = a => a.map(x=>JSON.stringify(x)).sort().join('|');
+      assertEq(normalize(r[key]),normalize(check.expected), key+' panel equivalent');
+    }
+    for (const [key,view] of [['daily','v_daily_sales'],['collections','v_daily_collections']]) {
+      const check = await one(`select count(*)::int as n from ${view} where business_date between ${WIDE[0]} and ${WIDE[1]}`);
+      assertEq(r[key].length,check.n,key+' panel row count');
+    }
+    if(actor===AUTH.waiter1||actor===RIVAL_AUTH)
+      assert(Object.values(r).every(rows=>rows.length===0),'no unauthorized data');
+    if(actor===AUTH.manager) assert(r.daily.every(row=>row.gross_paise===null && row.tax_paise===null),'financial masking remains');
+  }
+  await actAsAnon();
+  await expectError(()=>db.query('select report_dashboard_phase7(current_date,current_date)'),'permission denied','anon cannot read report');
+});
+await test('Phase 7 push leases recover abandoned claims and reject stale acknowledgements', async () => {
+  await actAsService();
+  await db.query("update notification_deliveries set status='skipped' where channel='web_push' and status='queued'");
+  const device = await subscribeDevice(STAFF.waiter1,'https://push.example/phase7-lease');
+  const n = await notifyStaff(STAFF.waiter1,'Phase 7 lease test');
+  await db.query('select app.sweep_push_queue()');
+  const first = (await one('select claim_push_batch_phase7(4) r')).r.find(x=>x.title==='Phase 7 lease test');
+  assert(first,'claim returned');
+  const again = (await one('select claim_push_batch_phase7(4) r')).r;
+  assert(!again.some(x=>x.delivery_id===first.delivery_id),'active lease not reissued');
+  await db.query("update notification_deliveries set phase7_claimed_at=now()-interval '6 minutes' where id=$1",[first.delivery_id]);
+  const retried=(await one('select claim_push_batch_phase7(4) r')).r.find(x=>x.delivery_id===first.delivery_id);
+  assert(retried,'fresh abandoned notification reclaimed');
+  assertEq(retried.claim_attempt,first.claim_attempt+1,'new attempt');
+  const finish = x=>one("select record_push_result_phase7($1,$2,1,null,null,'{}',$3::uuid[],'{}') as ok",[x.delivery_id,x.claim_attempt,[device]]);
+  assertEq((await finish(first)).ok,false,'stale acknowledgement ignored');
+  assertEq((await finish(retried)).ok,true,'current acknowledgement accepted');
+  assertEq((await finish(retried)).ok,false,'duplicate acknowledgement ignored');
+  assertEq((await one('select status from notification_deliveries where notification_id=$1',[n])).status,'sent','one final result');
+  await actAs(AUTH.waiter1);
+  await expectError(()=>db.query('select claim_push_batch_phase7(4)'),'permission denied','staff cannot claim worker jobs');
+  await actAsAnon();
+  await expectError(()=>db.query("select record_push_result_phase7($1,$2,1,null,null,'{}','{}','{}')",[retried.delivery_id,retried.claim_attempt]),'permission denied','anonymous cannot acknowledge jobs');
+  await actAsService();
+});
 console.log(`\n${passed + failed} tests · ${green(`${passed} passed`)}${failed ? ` · ${red(`${failed} failed`)}` : ''}\n`);
 
 if (failed) {
