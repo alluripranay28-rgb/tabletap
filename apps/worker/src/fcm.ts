@@ -3,11 +3,21 @@ import { readFile } from 'node:fs/promises';
 import { createSign } from 'node:crypto';
 
 type Credential = { project_id: string; client_email: string; private_key: string };
-let cached: { token: string; expires: number } | undefined;
+let cached: { token: string; expires: number; identity: string } | undefined;
+const refreshing = new Map<string, Promise<string>>();
 const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 async function accessToken(c: Credential): Promise<string> {
-  if (cached && cached.expires > Date.now() + 60000) return cached.token;
+  const identity = c.project_id + ':' + c.client_email;
+  if (cached?.identity === identity && cached.expires > Date.now() + 60000) return cached.token;
+  const pending = refreshing.get(identity);
+  if (pending) return pending;
+  const promise = exchangeToken(c, identity);
+  refreshing.set(identity, promise);
+  try { return await promise; } finally { refreshing.delete(identity); }
+}
+
+async function exchangeToken(c: Credential, identity: string): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const unsigned = b64({alg:'RS256',typ:'JWT'}) + '.' + b64({
     iss:c.client_email, scope:'https://www.googleapis.com/auth/firebase.messaging',
@@ -21,7 +31,7 @@ async function accessToken(c: Credential): Promise<string> {
   });
   if (!res.ok) throw new Error('FCM authentication failed: '+res.status);
   const data = await res.json() as {access_token:string;expires_in:number};
-  cached = {token:data.access_token,expires:Date.now()+data.expires_in*1000};
+  cached = {token:data.access_token,expires:Date.now()+data.expires_in*1000,identity};
   return cached.token;
 }
 

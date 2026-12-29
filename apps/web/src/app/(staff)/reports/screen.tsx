@@ -125,6 +125,27 @@ export function ReportsScreen({
 
     void (async () => {
     const args = { p_from: from, p_to: to, p_branch: branch || null };
+    const dashboard = await supabase.rpc('report_dashboard_phase7', args);
+    if (cancelled) return;
+    if (!dashboard.error && dashboard.data && typeof dashboard.data === 'object') {
+      const d = dashboard.data as {
+        daily: DailyRow[]; collections: CollectionRow[]; items: ItemRow[];
+        categories: CategoryRow[]; busy: BusyRow[]; staff: StaffRow[]; tables: TableRow[];
+      };
+      setError(null);
+      setDaily(d.daily ?? []);
+      setCollections(d.collections ?? []);
+      setItems(d.items ?? []);
+      setCategories(d.categories ?? []);
+      setBusy(d.busy ?? []);
+      setStaff(d.staff ?? []);
+      setTables(d.tables ?? []);
+      setLoadedFor(periodKey);
+      return;
+    }
+    // A rollback or a partial migration must not strand an already-open report.
+    // Preserve the former per-panel results and error reporting on failure.
+
     let sales = supabase.from('v_daily_sales').select('*')
       .gte('business_date', from).lte('business_date', to).order('business_date');
     let coll = supabase.from('v_daily_collections').select('*')
