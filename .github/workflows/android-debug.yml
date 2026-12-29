@@ -1,7 +1,7 @@
 name: Android debug APK
 on:
   push:
-    branches: [feature/android-business, feature/android-background-voice, feature/android-thermal-printer]
+    branches: [feature/android-business, feature/android-background-voice, feature/android-thermal-printer, release/android-business-branded]
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,12 +35,13 @@ jobs:
           cp google-services.json android/app/google-services.json
           ./node_modules/.bin/cap sync android
           python3 native-voice/install.py
+          python3 native-brand/install.py
       - run: |
           cd "$RUNNER_TEMP/tabletap-android/android"
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: TableTap-Business-Printer-debug
+          name: TableTap-Business-Branded-debug
           path: ${{ runner.temp }}/tabletap-android/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
