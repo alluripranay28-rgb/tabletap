@@ -21,7 +21,10 @@ export function buildDeskTiles(floor: FloorRow[], queue: QueueRow[], awaiting: A
   }
   const requests = new Map(awaiting.map(row => [row.session_id, row]));
   const represented = new Set<string>();
-  const tasks = new Set([...payments.map(p => p.session_id), ...cash.map(c => c.session_id)]);
+  // An unclaimed QR is not a cashier task. Open invoices already have tiles.
+  // Keep claimed payments visible even without a physical table for reconciliation.
+  const claimed = payments.filter(p => p.status === 'awaiting_verification');
+  const tasks = new Set([...claimed.map(p => p.session_id), ...cash.map(c => c.session_id)]);
   const tiles: DeskTile[] = floor.map(row => {
     const sessionId = row.session_id;
     if (sessionId) represented.add(sessionId);
@@ -40,7 +43,7 @@ export function buildDeskTiles(floor: FloorRow[], queue: QueueRow[], awaiting: A
   });
   // Takeaways and merged/other sessions can have no visible physical table.
   // They must remain actionable and must never be joined by display label.
-  for (const row of [...queue, ...awaiting, ...payments, ...cash]) {
+  for (const row of [...queue, ...awaiting, ...claimed, ...cash]) {
     if (represented.has(row.session_id)) continue;
     represented.add(row.session_id);
     const bills = bySession.get(row.session_id) ?? [];
@@ -51,7 +54,7 @@ export function buildDeskTiles(floor: FloorRow[], queue: QueueRow[], awaiting: A
       branchId: null, zone: null, status: 'due',
       stateLabel: bills.length ? 'Open bill' : request ? 'Bill requested' : 'Payment request',
       amount: bills.length ? bills.reduce((sum, bill) => sum + Number(bill.balance_paise), 0) :
-        Number(request?.estimated_total_paise ?? payments.find(p => p.session_id === row.session_id)?.amount_paise ??
+        Number(request?.estimated_total_paise ?? claimed.find(p => p.session_id === row.session_id)?.amount_paise ??
           cash.find(c => c.session_id === row.session_id)?.amount_due_paise ?? 0),
       floor: null,
     });
@@ -76,4 +79,13 @@ export function dailyTotals(now: Date, branches: CashierBranch[], sales: DailySa
 export function filterSession<T extends { session_id: string }>(rows: T[], tile: DeskTile | null): T[] {
   if (!tile) return rows;
   return tile.sessionId ? rows.filter(row => row.session_id === tile.sessionId) : [];
+}
+
+/** Reuse the existing private branch broadcast: no extra socket or polling. */
+export function cashierEventTargets(key: string): { tickets: boolean; billing: boolean } {
+  const tickets = key === 'order.takeaway_placed' || key === 'order.takeaway_status' || key === 'payment.takeaway_verified';
+  return {
+    tickets,
+    billing: tickets ? key === 'payment.takeaway_verified' : ['bill.', 'invoice.', 'payment.', 'item.', 'order.', 'table.', 'session.', 'shift.', 'cash.', 'cleaning.'].some(prefix => key.startsWith(prefix)),
+  };
 }
