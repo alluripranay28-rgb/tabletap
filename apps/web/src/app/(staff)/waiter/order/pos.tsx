@@ -147,12 +147,14 @@ export function Pos({
   tables,
   staffId,
   branchId,
+  initialTableId,
 }: {
   categories: PosCategory[];
   items: PosItem[];
   tables: PosTable[];
   staffId: string;
   branchId: string;
+  initialTableId?: string;
 }) {
   const supabase = useMemo(() => createClient(), []);
 
@@ -165,6 +167,11 @@ export function Pos({
     // A waiter's own table first: the common case is taking an order at a
     // table already being served. With none, nothing is preselected rather
     // than guessing, because an order on the wrong table is worse than a tap.
+    // An explicit table link must resolve to an open, orderable session.
+    // Do not silently fall back to a different table if that session ended.
+    if (initialTableId) {
+      return seated.find((t) => t.table_id === initialTableId && !t.ordering_disabled)?.table_id ?? '';
+    }
     const mine = seated.find((t) => t.waiter_id === staffId);
     return mine?.table_id ?? (seated.length === 1 ? (seated[0]?.table_id ?? '') : '');
   });

@@ -56,3 +56,19 @@ export type CashRow = {
   status: string;
 };
 
+export type FloorRow = {
+  table_id: string;
+  branch_id: string;
+  label: string;
+  zone: string | null;
+  state: string;
+  ordering_disabled: boolean;
+  session_id: string | null;
+  running_total_paise: number;
+  items_total: number;
+  items_outstanding: number;
+};
+export type CashierBranch = { id: string; name: string; timezone: string };
+export type DailySalesRow = { branch_id: string; business_date: string; paid_invoices: number };
+export type DailyCollectionRow = { branch_id: string; business_date: string; collected_paise: number };
+export type CashierTotals = { collectedPaise: number; paidInvoices: number };
