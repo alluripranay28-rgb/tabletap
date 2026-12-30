@@ -34,6 +34,7 @@ const NAV: NavItem[] = [
   { href: '/kitchen', label: 'Kitchen', permission: 'order.update_kitchen' },
   { href: '/waiter', label: 'Service', permission: 'order.mark_served' },
   { href: '/cashier', label: 'Billing', permission: 'bill.generate' },
+  { href: '/cashier/history', label: 'Transactions', roles: ['owner','manager','cashier'], anyOf: ['bill.generate','reports.view'] },
   { href: '/manager', label: 'Floor', permission: 'table.transfer' },
   /* Tables had no nav entry at all — not on a phone and not on a desktop.
      The only way to the floor-plan editor, where tables are created, was a

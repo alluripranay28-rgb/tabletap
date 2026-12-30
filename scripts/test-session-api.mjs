@@ -122,6 +122,54 @@ try {
   const manager = await makeStaff('manager','manager',tenant,branch);
   const waiter = await makeStaff('waiter','waiter',tenant,branch);
   const otherManager = await makeStaff('other','manager',other.data.id);
+  // Staff history is independent of expired guest receipt tokens. Create
+  // synthetic paid snapshots on the explicitly disposable database only.
+  const cashier = await makeStaff('cashier','cashier',tenant,branch);
+  const issuedAt='2025-06-05T10:30:23.000Z';
+  const fixtureInvoice = await admin.from('invoices').insert({
+    restaurant_id:tenant,branch_id:branch,session_id:first.session_id,
+    invoice_number:'HISTORY-CI-001',status:'paid',restaurant_name_snapshot:'History test',
+    table_label_snapshot:'8',gross_paise:12500,total_paise:12500,paid_paise:12500,
+    issued_at:issuedAt,settled_at:issuedAt,
+  }).select('id').single();
+  assert(!fixtureInvoice.error,fixtureInvoice.error?.message);
+  const line=await admin.from('invoice_lines').insert({restaurant_id:tenant,invoice_id:fixtureInvoice.data.id,
+    description:'Test meal',quantity:1,unit_price_paise:12500,gross_paise:12500,total_paise:12500,taxable_paise:12500});
+  assert(!line.error,line.error?.message);
+  const receipt=await admin.from('receipts').insert({restaurant_id:tenant,branch_id:branch,invoice_id:fixtureInvoice.data.id,
+    session_id:first.session_id,receipt_number:'HISTORY-CI-R1',public_token:'ci_expired_history_receipt_001',
+    total_paise:12500,payment_methods:['cash','upi'],issued_at:issuedAt,expires_at:'2025-06-06T00:00:00Z'}).select('id').single();
+  assert(!receipt.error,receipt.error?.message);
+  const history=(actor,params={})=>fetch(origin+'/api/staff/transactions?'+new URLSearchParams(params),{
+    headers:actor?{cookie:actor.cookie}:{},signal:AbortSignal.timeout(30_000)});
+  assert.equal((await history(null)).status,401);
+  assert.equal((await history(waiter)).status,403);
+  for(const actor of [owner,manager,cashier]){
+    const res=await history(actor,{from:'2025-06-05T10:30:00.000Z',to:'2025-06-05T10:31:00.000Z',method:'upi',search:'HISTORY-CI-001'});
+    assert.equal(res.status,200);
+    assert.match(res.headers.get('cache-control'),/no-store/);
+    const body=await res.json();
+    assert.equal(body.rows.length,1);
+    assert.equal(body.rows[0].id,receipt.data.id);
+    assert.equal(body.rows[0].invoices.table_label_snapshot,'8');
+    assert(!JSON.stringify(body).includes('public_token'));
+    const detail=await history(actor,{receipt:receipt.data.id});
+    assert.equal(detail.status,200);
+    const d=(await detail.json()).receipt;
+    assert.equal(d.invoice_number,'HISTORY-CI-001');
+    assert.equal(d.lines[0].description,'Test meal');
+    assert.deepEqual(d.payment_methods,['cash','upi']);
+    assert.equal(d.review_url,null);
+    assert(!JSON.stringify(d).includes('public_token'));
+  }
+  assert.equal((await history(otherManager,{receipt:receipt.data.id})).status,404);
+  assert.equal((await history(cashier,{branch:randomUUID()})).status,403);
+  assert.equal((await history(owner,{from:'2025-06-05T10:31:00.000Z',to:'2025-06-05T10:30:00.000Z'})).status,400);
+  const outOfRange=await history(owner,{from:'2025-06-06T00:00:00.000Z',search:'HISTORY-CI-001'});
+  assert.equal((await outOfRange.json()).rows.length,0);
+  const otherList=await history(otherManager,{search:'HISTORY-CI-001'});
+  assert.equal((await otherList.json()).rows.length,0);
+  console.log('PASS: staff transaction history roles, date/time, mixed payment, expired guest receipt and tenant/branch isolation');
   const reset = (actor,target,headers={}) => fetch(origin+'/api/staff/reset-password',{
     method:'POST',headers:{'content-type':'application/json',...(actor?{cookie:actor.cookie}:{}),...headers},
     body:JSON.stringify({staffId:target}),signal:AbortSignal.timeout(30_000),

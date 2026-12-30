@@ -14,7 +14,7 @@ const GROUPS: Array<{ title: string; links: Array<[string, string, string]> }> =
     ['/diary', 'Bookings', '◷'], ['/inventory', 'Inventory & expenses', '□'],
   ] },
   { title: 'Business', links: [
-    ['/reports', 'Analytics', '↗'], ['/closing', 'Day closing', '✓'],
+    ['/cashier/history', 'Transaction history', '₹'], ['/reports', 'Analytics', '↗'], ['/closing', 'Day closing', '✓'],
     ['/attendance', 'Attendance', '◷'], ['/offers', 'Offers', '☆'],
     ['/settings', 'Settings & reviews', '⚙'], ['/support', 'Help', '?'],
   ] },
