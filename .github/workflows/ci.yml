@@ -63,6 +63,9 @@ jobs:
       - name: Same-tab staff print previews
         run: node scripts/test-staff-print-browser.cjs
 
+      - name: Staff transaction history on mobile and desktop
+        run: node scripts/test-transaction-history-browser.cjs
+
       - name: Mobile order tracking
         run: node scripts/test-tracking-browser.cjs
 
