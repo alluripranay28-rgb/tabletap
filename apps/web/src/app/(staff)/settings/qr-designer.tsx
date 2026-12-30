@@ -1,4 +1,5 @@
 'use client';
+import { openBrowserPrintDocument } from '@/lib/native-printer';
 
 import dynamic from 'next/dynamic';
 import { useCallback, useMemo, useState } from 'react';
@@ -174,7 +175,7 @@ export function QrDesigner({
   );
 
   /**
-   * Every unprinted code on one sheet, opened in a window the browser can
+   * Every unprinted code on one sheet, opened in a same-tab preview the browser can
    * print or save as PDF. Generating real PDF bytes would mean carrying a
    * PDF library to produce something the browser already makes from the same
    * SVG — and the owner wants paper, not a file.
@@ -182,23 +183,28 @@ export function QrDesigner({
   const printSheet = useCallback(() => {
     const rows = visible.filter((c) => includePrinted || c.needs_printing);
     if (rows.length === 0) { setError('nothing is waiting to be printed'); return; }
-    const w = window.open('', '_blank');
-    if (!w) { setError('the browser blocked the print window'); return; }
-    w.document.write(`<!doctype html><html><head><title>QR codes</title><style>
+    const {doc,finish}=openBrowserPrintDocument('QR codes');
+    const style=doc.createElement('style');
+    style.textContent=`
       @page { size: A4; margin: 10mm; }
       body { margin: 0; font-family: system-ui, sans-serif; }
       .sheet { display: flex; flex-wrap: wrap; gap: 8mm; align-items: flex-start; }
-      .cell { break-inside: avoid; }
-      .cell svg { display: block; width: 88mm; height: auto; }
+      .cell { break-inside: avoid; max-width: 100%; }
+      .cell svg { display: block; width: 88mm; max-width: 100%; height: auto; }
       .cap { font-size: 9pt; color: #555; margin-top: 2mm; }
-    </style></head><body><div class="sheet">
-      ${rows.map((c) => `<div class="cell">${svgFor(c)}
-        <div class="cap">Table ${c.table_label}${c.zone ? ` · ${c.zone}` : ''} · ${c.public_code}</div>
-      </div>`).join('')}
-    </div></body></html>`);
-    w.document.close();
-    w.focus();
-    w.print();
+    `;
+    doc.head.append(style);
+    const sheet=doc.createElement('div');sheet.className='sheet';
+    for(const c of rows){
+      const cell=doc.createElement('div');cell.className='cell';
+      const svg=new DOMParser().parseFromString(svgFor(c),'image/svg+xml').documentElement;
+      if(svg.localName!=='svg'){setError('Could not generate a QR code.');return;}
+      const cap=doc.createElement('div');cap.className='cap';
+      cap.textContent=`Table ${c.table_label}${c.zone ? ` · ${c.zone}` : ''} · ${c.public_code}`;
+      cell.append(doc.importNode(svg,true),cap);sheet.append(cell);
+    }
+    doc.body.append(sheet);
+    void finish().catch(e=>setError(e instanceof Error?e.message:'Print preview unavailable.'));
   }, [visible, includePrinted, svgFor]);
 
   return (

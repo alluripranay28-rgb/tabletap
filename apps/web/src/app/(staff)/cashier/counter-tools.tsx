@@ -1,11 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
-import { nativePrinter,readPrinter,sendThermal } from '@/lib/native-printer';
+import { nativePrinter,readPrinter,sendThermal,openBrowserPrintDocument } from '@/lib/native-printer';
 import { AndroidPrinterSetup } from '@/components/android-printer-setup';
 import { formatPaise } from '@tabletap/shared';
-import { receiptDate } from '@/lib/receipt-pdf';
+import { receiptDate,downloadReceiptPdf } from '@/lib/receipt-pdf';
 import type { ReceiptData } from '@/app/r/[token]/receipt';
 import { createClient } from '@/lib/supabase/client';
 import { completeTableCleaning, issueInvoice, mergeSessions, transferTable } from '@/lib/rpc';
@@ -29,10 +28,10 @@ export function CounterTools({mode,branchId,permissions,refreshKey,onDone}:{
   const [printNote,setPrintNote]=useState('');
   const printLock=useRef(false);
   useEffect(()=>{let active=true;queueMicrotask(()=>{if(active)setAndroid(!!nativePrinter());});return ()=>{active=false;};},[]);
-  async function printReceipt(token:string){
+  async function printReceipt(token:string,thermal=false,trigger?:HTMLElement){
     if(printLock.current)return;
-    const profile=readPrinter('billing');
-    if(!profile){setPrintNote('Configure the Android bill printer first.');return;}
+    const profile=thermal?readPrinter('billing'):null;
+    if(thermal&&!profile){setPrintNote('Configure the Android bill printer first.');return;}
     printLock.current=true;setPrinting(true);setPrintNote('');
     try{
       const {data,error}=await client.rpc('receipt_by_token',{p_token:token});
@@ -47,7 +46,12 @@ export function CounterTools({mode,branchId,permissions,refreshKey,onDone}:{
         ...(sum!==Number(r.total_paise)?['Net bill adjustments: '+formatPaise(Number(r.total_paise)-sum)]:[]),
         'TOTAL PAID: '+formatPaise(r.total_paise),'Payment: '+r.payment_methods.join(' + '),'PAID · Restaurant confirmed',
         r.thank_you_message||'Thank you! Visit again.'].filter(Boolean).join('\n');
-      await sendThermal(profile,text);setPrintNote('Receipt sent. Check the printed paper.');
+      if(thermal&&profile){await sendThermal(profile,text);setPrintNote('Receipt sent. Check the printed paper.');}
+      else{
+        const {doc,finish}=openBrowserPrintDocument('Receipt '+(r.invoice_number??r.receipt_number),()=>downloadReceiptPdf(r),trigger);
+        const pre=doc.createElement('pre');pre.style.cssText='font:14px monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-width:76mm;margin:16px auto;color:#000';pre.textContent=text;doc.body.append(pre);
+        await finish();
+      }
     }catch(e){setPrintNote(e instanceof Error?e.message:'Receipt print failed');}
     finally{printLock.current=false;setPrinting(false);}
   }
@@ -94,8 +98,8 @@ export function CounterTools({mode,branchId,permissions,refreshKey,onDone}:{
       {receiptError?<p role="alert" className="mt-2 text-err">{receiptError}</p>:!filtered.length?<EmptyState title="No matching paid receipts"/>:<ul className="divide-y divide-ink-100">{filtered.map(r=><li key={r.id} className="flex flex-wrap items-center gap-3 py-3">
         <div className="min-w-0 flex-1"><p className="font-semibold">{r.invoices?.invoice_number??r.receipt_number} · {r.invoices?.table_label_snapshot}</p><p className="text-xs text-ink-500">{new Date(r.issued_at).toLocaleString()} · {r.payment_methods.join(', ')}</p></div>
         <Money paise={r.total_paise}/><Pill tone="success">Paid</Pill>
-        {(!r.expires_at||new Date(r.expires_at)>new Date())&&<Link href={`/r/${encodeURIComponent(r.public_token)}`} target="_blank" rel="noopener noreferrer" className={button}>View / Reprint Receipt</Link>}
-        {android&&(!r.expires_at||new Date(r.expires_at)>new Date())&&<button type="button" className={button} disabled={printing} onClick={()=>void printReceipt(r.public_token)}>Thermal receipt</button>}
+        {(!r.expires_at||new Date(r.expires_at)>new Date())&&<button type="button" className={button} disabled={printing} onClick={e=>void printReceipt(r.public_token,false,e.currentTarget)}>View / Reprint Receipt</button>}
+        {android&&(!r.expires_at||new Date(r.expires_at)>new Date())&&<button type="button" className={button} disabled={printing} onClick={()=>void printReceipt(r.public_token,true)}>Thermal receipt</button>}
       </li>)}</ul>}
     </Card>;
   }

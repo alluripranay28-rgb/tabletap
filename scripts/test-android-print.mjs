@@ -5,6 +5,11 @@ let storage=new Map();globalThis.localStorage={getItem:k=>storage.get(k)??null};
 for(const kind of ['kitchen','billing'])assert.throws(()=>openPrintDocument(kind,'ticket'),/Configure and save/);assert.equal(calls,0);console.log('PASS android unconfigured kitchen and billing');
 window.Capacitor={...android,Plugins:{}};assert.throws(()=>openPrintDocument('kitchen','ticket'),/latest TableTap/);assert.equal(calls,0);console.log('PASS Android plugin absent');
 window.Capacitor=android;for(const kind of ['kitchen','billing']){storage.set('tabletap-printer-v1:'+kind,JSON.stringify({transport:'bluetooth',address:'test',width:384}));const job=openPrintDocument(kind,'ticket');assert.notEqual(job.doc,document);await job.finish();}assert.equal(sent.length,2);assert.equal(calls,0);console.log('PASS configured native kitchen and billing');
-window.Capacitor=undefined;window.open=()=>window;window.document=document;assert.throws(()=>openPrintDocument('kitchen','ticket'),/separate print window/);assert.equal(document.title,'dashboard');console.log('PASS same-window fallback guard');
-window.open=()=>({document,focus(){},print(){}});assert.throws(()=>openPrintDocument('billing','ticket'),/separate print window/);console.log('PASS same-document guard');
-let prints=0;window.open=()=>({document:{title:''},focus(){},print(){prints++}});const job=openPrintDocument('billing','invoice');await job.finish();assert.equal(prints,1);assert.equal(job.doc.title,'invoice'); console.log('PASS separate browser printing');
+window.Capacitor=undefined;
+for(const kind of ['kitchen','billing']){
+ const job=openPrintDocument(kind,'invoice');
+ assert.notEqual(job.doc,document);
+ assert.equal(job.doc.title,'invoice');
+}
+assert.equal(calls,0);assert.equal(document.title,'dashboard');
+console.log('PASS browser jobs use isolated documents, never window.open');

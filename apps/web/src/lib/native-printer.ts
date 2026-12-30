@@ -27,12 +27,56 @@ export function openPrintDocument(kind:PrinterKind,title:string) {
    const text=Array.from(doc.body.children).map(el=>el.tagName==='HR'?'--------------------------------':el.textContent??'').join('\n');
    await sendThermal(profile,text);
  }};}
- const popup=window.open('','_blank','width=480,height=700');
- if(!popup)throw new Error('Allow pop-ups or configure an Android thermal printer.');
- const doc=popup.document;
- // Some embedded browsers return the current page for a new-window request.
- // Never hand a live staff dashboard document to a receipt renderer.
- if(popup===window||doc===document)throw new Error('This device cannot open a separate print window. Use the configured Android printer or a browser.');
- popup.opener=null;doc.title=title;
- return {doc,finish:async()=>{popup.focus();popup.print();}};
+ return openBrowserPrintDocument(title);
+}
+
+/** Render only the job, never the staff dashboard. No new windows or routes. */
+export function openBrowserPrintDocument(title:string,downloadPdf?:()=>void,trigger?:HTMLElement){
+ const doc=document.implementation.createHTMLDocument(title);
+ return {doc,finish:async()=>showPrintPreview(doc,downloadPdf,trigger)};
+}
+
+function showPrintPreview(doc:Document,downloadPdf?:()=>void,initiator?:HTMLElement){
+ const previous=document.querySelector<HTMLDialogElement>('dialog[data-staff-print-preview]');
+ // One preview at a time, even if several asynchronous jobs finish together.
+ if(previous?.open)throw new Error('Close the current print preview first.');
+ const trigger=initiator??(document.activeElement instanceof HTMLElement?document.activeElement:null);
+ const dialog=document.createElement('dialog');
+ dialog.dataset.staffPrintPreview='';
+ dialog.setAttribute('aria-label', 'Print preview: '+doc.title);
+ dialog.className='m-auto w-[calc(100%_-_1rem)] max-w-2xl rounded-xl border border-ink-200 bg-white p-0 text-ink-900 shadow-xl backdrop:bg-black/50';
+ const panel=document.createElement('div');
+ panel.className='flex h-[min(85dvh,46rem)] min-h-0 flex-col';
+ const header=document.createElement('header');
+ header.className='flex flex-wrap items-center justify-between gap-2 border-b border-ink-200 px-4 py-3';
+ const heading=document.createElement('h2');heading.className='min-w-0 break-words text-lg font-bold';heading.textContent=doc.title;
+ const controls=document.createElement('div');controls.className='flex flex-wrap gap-2';
+ const button=(label:string,primary=false)=>{
+  const b=document.createElement('button');b.type='button';b.textContent=label;
+  b.className='min-h-11 rounded-lg px-4 py-2 text-sm font-semibold '+(primary?'bg-ink-900 text-white disabled:opacity-40':'border border-ink-300');
+  controls.append(b);return b;
+ };
+ const print=button('Print',true);print.disabled=true;
+ const close=button('Close');close.autofocus=true;
+ const frame=document.createElement('iframe');frame.title='Printable '+doc.title;
+ // Local static HTML only. Allow the browser print dialog, but not scripts or navigation.
+ frame.setAttribute('sandbox','allow-same-origin allow-modals');
+ frame.className='min-h-0 w-full flex-1 border-0 bg-white';
+ const error=document.createElement('p');error.className='px-4 py-2 text-sm text-err';error.setAttribute('role','alert');error.hidden=true;
+ const report=(message:string)=>{error.textContent=message;error.hidden=false;};
+ print.addEventListener('click',()=>{
+  try{error.hidden=true;const target=frame.contentWindow;if(!target)throw Error();
+   target.focus();target.print();print.focus({preventScroll:true});
+  }catch{report('Printing is unavailable on this device. Try another browser.');}
+ });
+ if(downloadPdf){const pdf=button('Download PDF');pdf.addEventListener('click',()=>{
+  try{error.hidden=true;downloadPdf();}catch{report('Could not download the receipt. Please try again.');}
+ });}
+ frame.addEventListener('load',()=>{print.disabled=false;},{once:true});
+ close.addEventListener('click',()=>dialog.close());
+ dialog.addEventListener('close',()=>{dialog.remove();if(trigger?.isConnected)trigger.focus({preventScroll:true});},{once:true});
+ header.append(heading,controls);panel.append(header,error,frame);dialog.append(panel);
+ frame.srcdoc='<!doctype html>'+doc.documentElement.outerHTML;
+ document.body.append(dialog);
+ try{dialog.showModal();}catch(e){dialog.remove();throw e;}
 }
