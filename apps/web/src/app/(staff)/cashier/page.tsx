@@ -1,6 +1,8 @@
 import { createClient } from '@/lib/supabase/server';
 import { can, getStaffIdentity } from '@/lib/auth';
 import { CashierBoard } from './board';
+import { readDesk } from './desk-read';
+import './desk.css';
 import type { AwaitingRow, CashRow, PaymentRow, QueueRow } from './types';
 
 export const dynamic = 'force-dynamic';
@@ -17,7 +19,7 @@ export default async function CashierPage() {
   const identity = await getStaffIdentity();
   const supabase = await createClient();
 
-  const [queue, awaiting, payments, cash] = await Promise.all([
+  const [queue, awaiting, payments, cash, desk] = await Promise.all([
     supabase.from('v_cashier_queue').select('*').order('bill_requested_at', { ascending: true }),
     // Tables that asked for the bill and have no invoice yet. The same view
     // the guest reads, which is why the cashier's count and the guest's
@@ -33,13 +35,14 @@ export default async function CashierPage() {
     supabase
       .from('payments')
       .select('*')
-      .in('status', ['requested', 'awaiting_verification'])
+      .eq('status', 'awaiting_verification')
       .order('created_at', { ascending: true }),
     supabase
       .from('cash_collections')
       .select('id, invoice_id, session_id, amount_due_paise, requested_at, status')
       .eq('status', 'requested')
       .order('requested_at', { ascending: true }),
+    readDesk(supabase, identity?.branchId ?? ''),
   ]);
 
   return (
@@ -49,6 +52,9 @@ export default async function CashierPage() {
       initialAwaiting={(awaiting.data ?? []) as AwaitingRow[]}
       initialPayments={(payments.data ?? []) as PaymentRow[]}
       initialCash={(cash.data ?? []) as CashRow[]}
+      initialDesk={desk}
+      restaurantName={identity?.restaurantName ?? 'TableTap'}
+      branchName={identity?.branchName ?? null}
       canOverride={identity ? can(identity, 'bill.override_eligibility') : false}
       permissions={{
         discount: can(identity, 'bill.discount'),
@@ -61,4 +67,3 @@ export default async function CashierPage() {
     />
   );
 }
-

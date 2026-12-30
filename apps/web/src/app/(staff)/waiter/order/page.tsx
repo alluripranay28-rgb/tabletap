@@ -28,7 +28,8 @@ export const dynamic = 'force-dynamic';
  * restaurant's menu, a few hundred rows at most, and a waiter standing at a
  * table cannot wait for a round trip each time they change category.
  */
-export default async function WaiterOrderPage() {
+export default async function WaiterOrderPage({ searchParams }: { searchParams: Promise<{ table?: string | string[] }> }) {
+  const { table } = await searchParams;
   const identity = await getStaffIdentity();
   if (!identity) redirect('/login');
 
@@ -77,6 +78,7 @@ export default async function WaiterOrderPage() {
       tables={(tables.data ?? []) as unknown as PosTable[]}
       staffId={identity.staffId}
       branchId={identity.branchId ?? ''}
+      initialTableId={typeof table === 'string' ? table : undefined}
     />
   );
 }

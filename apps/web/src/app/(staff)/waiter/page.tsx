@@ -21,7 +21,10 @@ export default async function WaiterPage() {
   const identity = await getStaffIdentity();
   const supabase = await createClient();
 
-  const [work, floor] = await Promise.all([
+  let acknowledgements = supabase.from('service_requests').select('id').eq('status', 'acknowledged');
+  if (identity?.branchId) acknowledgements = acknowledgements.eq('branch_id', identity.branchId);
+
+  const [work, floor, ack] = await Promise.all([
     supabase
       .from('v_waiter_worklist')
       .select('*')
@@ -30,18 +33,23 @@ export default async function WaiterPage() {
     supabase
       .from('v_floor_plan')
       .select(
-        'table_id, label, state, session_status, running_total_paise, items_outstanding, occupied_minutes, waiter_id',
+        'table_id, label, state, session_status, session_id, bill_requested_at, items_total, ordering_disabled, running_total_paise, items_outstanding, occupied_minutes, waiter_id',
       )
       .order('label'),
+    acknowledgements,
   ]);
 
   return (
     <Worklist
       staffId={identity?.staffId ?? ''}
+      staffName={identity?.fullName ?? ''}
       branchId={identity?.branchId ?? ''}
       initialTasks={(work.data ?? []) as Task[]}
       initialTables={(floor.data ?? []) as FloorTable[]}
       canCollectCash={identity ? can(identity, 'payment.collect_cash') : false}
+      canManageRequests={identity ? can(identity, 'ops.resolve_complaints') || can(identity, 'table.assign_waiter') : false}
+      initialAcknowledged={(ack.data ?? []).map((row) => row.id)}
+      initialReadFailed={Boolean(work.error || floor.error || ack.error)}
     />
   );
 }
