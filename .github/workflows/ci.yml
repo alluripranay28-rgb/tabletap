@@ -60,6 +60,9 @@ jobs:
           npm install --no-save --package-lock=false --ignore-scripts playwright@1.62.1
           npx playwright install --with-deps chromium
 
+      - name: Same-tab staff print previews
+        run: node scripts/test-staff-print-browser.cjs
+
       - name: Mobile order tracking
         run: node scripts/test-tracking-browser.cjs
 
